@@ -1,0 +1,154 @@
+extends CanvasLayer
+## "Darkness chasing the player" system.
+##
+## After a grace period without a successful step, darkness rises. Each step
+## knocks it back, so continuous climbing pushes it away. The ColorRect above
+## runs the vignette shader; when darkness reaches catch_threshold (0.9 by
+## default, i.e. 90%) the screen goes black, the CAUGHT text appears, and
+## main.gd restarts the climb when a step button is pressed.
+##
+## The DreadPlayer is an audio hook: assign a looping stream either here or on
+## the node, and its volume follows the darkness automatically.
+
+signal caught
+
+@export_group("Darkness")
+## Darkness level (0-1) at which the player is caught. 0.9 = 90%.
+@export_range(0.1, 1.0, 0.01) var catch_threshold := 0.9
+@export_range(0.0, 10.0, 0.1) var grace_time := 1.5
+@export_range(0.0, 2.0, 0.005) var rise_speed := 0.12
+@export_range(0.0, 1.0, 0.005) var step_recovery := 0.12
+
+@export_group("Vignette")
+@export_range(0.0, 1.0, 0.01) var max_desaturation := 0.55
+@export_range(0.0, 5.0, 0.05) var pulse_speed := 1.1
+@export_range(0.0, 1.0, 0.01) var pulse_strength := 0.35
+@export_range(0.0, 1.0, 0.01) var pulse_threshold := 0.55
+
+@export_group("Dread audio")
+## Assign a looping low drone here, or directly on the DreadPlayer node.
+@export var dread_stream: AudioStream
+@export var dread_player_path: NodePath
+@export_range(-80.0, 0.0, 0.5) var dread_max_db := -6.0
+@export_range(-80.0, 0.0, 0.5) var dread_quiet_db := -60.0
+
+@export_group("Debug UI")
+@export var debug_label_path: NodePath
+
+@onready var vignette: ColorRect = $Vignette
+@onready var caught_ui: Control = $CaughtUI
+
+var _darkness := 0.0
+var _time_since_step := 0.0
+var _time := 0.0
+var _caught := false
+var _paused := false
+var _material: ShaderMaterial
+var _debug_label: Label
+var _dread_player: AudioStreamPlayer
+
+func _ready() -> void:
+	_material = vignette.material as ShaderMaterial
+	_debug_label = get_node_or_null(debug_label_path) as Label
+	_dread_player = get_node_or_null(dread_player_path) as AudioStreamPlayer
+	if _dread_player and dread_stream and _dread_player.stream == null:
+		_dread_player.stream = dread_stream
+	caught_ui.visible = false
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
+
+func _process(delta: float) -> void:
+	_time += delta
+	if _caught or _paused:
+		return
+
+	_time_since_step += delta
+	if _time_since_step >= grace_time:
+		_darkness = minf(catch_threshold, _darkness + rise_speed * delta)
+
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
+
+	if _darkness >= catch_threshold:
+		_set_caught()
+
+# --- Public API used by main.gd ------------------------------------------
+
+## Call whenever a successful step is taken.
+func on_step_taken() -> void:
+	_time_since_step = 0.0
+	if not _caught:
+		_darkness = maxf(0.0, _darkness - step_recovery)
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
+
+func is_caught() -> bool:
+	return _caught
+
+## main.gd pauses darkness once the summit is reached.
+func set_paused(value: bool) -> void:
+	_paused = value
+
+## Restart support: clear darkness and hide the caught screen.
+func reset_darkness() -> void:
+	_caught = false
+	_paused = false
+	_darkness = 0.0
+	_time_since_step = 0.0
+	caught_ui.visible = false
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
+
+# --- Internals ------------------------------------------------------------
+
+func _set_caught() -> void:
+	_caught = true
+	_darkness = catch_threshold
+	caught_ui.visible = true
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
+	caught.emit()
+
+func _apply_visuals() -> void:
+	if _material == null:
+		return
+
+	# The edge heartbeat only appears once darkness is high.
+	var pulse := 0.0
+	if _darkness > pulse_threshold:
+		var t := clampf(
+			(_darkness - pulse_threshold) / maxf(0.0001, catch_threshold - pulse_threshold),
+			0.0, 1.0)
+		pulse = (0.5 + 0.5 * sin(_time * TAU * pulse_speed)) * pulse_strength * t
+
+	# At the catch threshold the shader is forced to full black; before that it
+	# uses the actual darkness value so the vignette closes in gradually.
+	var visual_darkness := 1.0 if _caught else _darkness
+	_material.set_shader_parameter("darkness", visual_darkness)
+	_material.set_shader_parameter("desaturation", max_desaturation * visual_darkness)
+	_material.set_shader_parameter("pulse", pulse)
+
+func _update_debug_label() -> void:
+	if _debug_label == null:
+		return
+	var text := "Darkness: %.2f" % _darkness
+	if _caught:
+		text += "   CAUGHT"
+	_debug_label.text = text
+
+func _update_dread_audio() -> void:
+	if _dread_player == null:
+		return
+
+	_dread_player.volume_db = lerpf(dread_quiet_db, dread_max_db, _darkness)
+	if _dread_player.stream == null:
+		return
+	if _darkness > 0.01 and not _dread_player.playing:
+		_dread_player.play()
+	elif _darkness <= 0.01 and _dread_player.playing:
+		_dread_player.stop()

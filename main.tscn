@@ -1,0 +1,256 @@
+[gd_scene load_steps=15 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
+[ext_resource type="Script" path="res://feet.gd" id="3_feet"]
+[ext_resource type="Script" path="res://lighting.gd" id="4_lighting"]
+[ext_resource type="Script" path="res://stamina.gd" id="5_stamina"]
+[ext_resource type="Script" path="res://darkness.gd" id="6_darkness"]
+[ext_resource type="Shader" path="res://vignette.gdshader" id="7_vignette"]
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 1
+background_color = Color(0.004, 0.005, 0.008, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.35, 0.4, 0.5, 1)
+ambient_light_energy = 0.06
+tonemap_mode = 2
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.02
+volumetric_fog_albedo = Color(0.7, 0.65, 0.6, 1)
+volumetric_fog_anisotropy = 0.25
+volumetric_fog_length = 48.0
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_floor"]
+albedo_color = Color(0.16, 0.17, 0.18, 1)
+roughness = 0.95
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+material = SubResource("StandardMaterial3D_floor")
+size = Vector3(300, 0.5, 300)
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_boot"]
+albedo_color = Color(0.1, 0.075, 0.055, 1)
+roughness = 0.8
+
+[sub_resource type="BoxMesh" id="BoxMesh_boot"]
+material = SubResource("StandardMaterial3D_boot")
+size = Vector3(0.16, 0.1, 0.3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ankle"]
+material = SubResource("StandardMaterial3D_boot")
+size = Vector3(0.13, 0.14, 0.14)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_vignette"]
+shader = ExtResource("7_vignette")
+shader_parameter/darkness = 0.0
+shader_parameter/desaturation = 0.0
+shader_parameter/pulse = 0.0
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_main")
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.25, -100)
+mesh = SubResource("BoxMesh_floor")
+
+[node name="Stairs" type="Node3D" parent="."]
+script = ExtResource("2_stairs")
+
+[node name="Lighting" type="Node3D" parent="."]
+script = ExtResource("4_lighting")
+target_path = NodePath("../Player")
+spotlight_path = NodePath("Spotlight")
+world_environment_path = NodePath("../WorldEnvironment")
+follow_offset = Vector3(0, 3.2, -0.6)
+spot_range_m = 9.0
+spot_angle_deg = 26.0
+spot_energy = 6.0
+fog_density = 0.02
+flicker_amount = 0.06
+flicker_speed = 0.8
+
+[node name="Spotlight" type="SpotLight3D" parent="Lighting"]
+position = Vector3(0, 3.2, -0.4)
+rotation = Vector3(-1.5708, 0, 0)
+light_color = Color(1, 0.78, 0.58, 1)
+light_energy = 6.0
+light_volumetric_fog_energy = 2.5
+spot_range = 9.0
+spot_angle = 26.0
+shadow_enabled = true
+shadow_blur = 1.0
+
+[node name="Player" type="Node3D" parent="."]
+position = Vector3(0, 0, 0.2)
+
+[node name="Head" type="Node3D" parent="Player"]
+position = Vector3(0, 1.6, 0)
+
+[node name="CameraBob" type="Node3D" parent="Player/Head"]
+
+[node name="Camera" type="Camera3D" parent="Player/Head/CameraBob"]
+current = true
+fov = 75.0
+near = 0.05
+far = 500.0
+
+[node name="Feet" type="Node3D" parent="Player"]
+script = ExtResource("3_feet")
+
+[node name="LeftFoot" type="MeshInstance3D" parent="Player/Feet"]
+position = Vector3(-0.15, 0.05, -0.02)
+rotation = Vector3(0, 0.10472, 0)
+mesh = SubResource("BoxMesh_boot")
+
+[node name="Ankle" type="MeshInstance3D" parent="Player/Feet/LeftFoot"]
+position = Vector3(0, 0.12, 0.08)
+mesh = SubResource("BoxMesh_ankle")
+
+[node name="RightFoot" type="MeshInstance3D" parent="Player/Feet"]
+position = Vector3(0.15, 0.05, 0.02)
+rotation = Vector3(0, -0.10472, 0)
+mesh = SubResource("BoxMesh_boot")
+
+[node name="Ankle" type="MeshInstance3D" parent="Player/Feet/RightFoot"]
+position = Vector3(0, 0.12, 0.08)
+mesh = SubResource("BoxMesh_ankle")
+
+[node name="Stamina" type="Node" parent="."]
+script = ExtResource("5_stamina")
+stamina_bar_path = NodePath("../UI/StaminaBar")
+breath_player_path = NodePath("BreathPlayer")
+
+[node name="BreathPlayer" type="AudioStreamPlayer" parent="Stamina"]
+volume_db = -80.0
+
+[node name="DarknessLayer" type="CanvasLayer" parent="."]
+layer = 1
+script = ExtResource("6_darkness")
+debug_label_path = NodePath("../UI/DarknessLabel")
+dread_player_path = NodePath("DreadPlayer")
+
+[node name="Vignette" type="ColorRect" parent="DarknessLayer"]
+material = SubResource("ShaderMaterial_vignette")
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(1, 1, 1, 1)
+
+[node name="CaughtUI" type="Control" parent="DarknessLayer"]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="CaughtLabel" type="Label" parent="DarknessLayer/CaughtUI"]
+anchor_right = 1.0
+anchor_top = 0.38
+anchor_bottom = 0.5
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.85, 0.1, 0.08, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 10
+theme_override_font_sizes/font_size = 72
+text = "CAUGHT"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CaughtHint" type="Label" parent="DarknessLayer/CaughtUI"]
+anchor_right = 1.0
+anchor_top = 0.52
+anchor_bottom = 0.6
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.92, 0.86, 0.78, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 20
+text = "Press any step button to restart"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="DreadPlayer" type="AudioStreamPlayer" parent="DarknessLayer"]
+volume_db = -80.0
+
+[node name="UI" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="DebugLabel" type="Label" parent="UI"]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 900.0
+offset_bottom = 48.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 22
+text = "Step 0 / 100"
+
+[node name="ControlsLabel" type="Label" parent="UI"]
+offset_left = 16.0
+offset_top = 52.0
+offset_right = 900.0
+offset_bottom = 96.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+text = "Left mouse / L1 = left foot   |   Right mouse / L2 = right foot
+Mouse = look   |   Esc = free mouse   |   Click = recapture"
+
+[node name="StaminaLabel" type="Label" parent="UI"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -270.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = 38.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+text = "STAMINA"
+horizontal_alignment = 2
+
+[node name="StaminaBar" type="ProgressBar" parent="UI"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -270.0
+offset_top = 40.0
+offset_right = -16.0
+offset_bottom = 62.0
+grow_horizontal = 0
+mouse_filter = 2
+max_value = 100.0
+value = 100.0
+show_percentage = true
+theme_override_font_sizes/font_size = 14
+
+[node name="DarknessLabel" type="Label" parent="UI"]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -270.0
+offset_top = 68.0
+offset_right = -16.0
+offset_bottom = 92.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 15
+text = "Darkness: 0.00"
+horizontal_alignment = 2
