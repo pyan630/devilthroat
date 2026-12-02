@@ -1,0 +1,232 @@
+extends Node3D
+## Shared base for reusable stair obstacles.
+##
+## An obstacle knows its step number, the main controller, the stairs, the
+## upgrades node and the two screen-edge warning labels. It owns its silhouette
+## meshes and warning beep; subclasses only build their detail visuals and
+## implement step/hit logic. SectionOne and ObstacleSpawner instantiate the same
+## scene files and call configure() before adding them to the tree.
+
+const Stairs := preload("res://stairs.gd")
+
+@export_group("Placement")
+@export var step_number := 1
+## The random spawner will not place this obstacle before this step.
+@export var min_spawn_step := 1
+
+@export_group("References")
+@export var main_path: NodePath
+@export var stairs_path: NodePath
+@export var upgrades_path: NodePath
+@export var right_arrow_path: NodePath
+@export var top_arrow_path: NodePath
+
+@export_group("Silhouette")
+@export_range(0.0, 1.0, 0.01) var silhouette_strength := 0.16
+@export_range(0, 12, 1) var silhouette_distance_steps := 6
+
+@export_group("Warning beep")
+@export var beep_hz := 880.0
+@export var beep_duration := 0.12
+
+var _main: Node
+var _stairs: Node3D
+var _upgrades: Node
+var _right_arrow: Label
+var _top_arrow: Label
+var _configured := false
+
+var _silhouettes: Array[MeshInstance3D] = []
+var _silhouette_materials: Array[StandardMaterial3D] = []
+var _detail_visible := false
+var _beep_player: AudioStreamPlayer
+
+func configure(p_step: int, p_main: Node, p_stairs: Node3D, p_upgrades: Node,
+		p_right: Label, p_top: Label, p_strength: float, p_distance: int) -> void:
+	step_number = p_step
+	_main = p_main
+	_stairs = p_stairs
+	_upgrades = p_upgrades
+	_right_arrow = p_right
+	_top_arrow = p_top
+	silhouette_strength = p_strength
+	silhouette_distance_steps = p_distance
+	_configured = true
+
+func _ready() -> void:
+	if not _configured:
+		_main = get_node_or_null(main_path)
+		_stairs = get_node_or_null(stairs_path) as Node3D
+		_upgrades = get_node_or_null(upgrades_path)
+		_right_arrow = get_node_or_null(right_arrow_path) as Label
+		_top_arrow = get_node_or_null(top_arrow_path) as Label
+	_build_beep()
+	_build()
+
+func _process(delta: float) -> void:
+	if _main == null:
+		return
+	_process_obstacle(delta)
+	_update_silhouettes()
+
+# --- Subclass hooks -------------------------------------------------------
+
+func _build() -> void:
+	pass
+
+func _process_obstacle(_delta: float) -> void:
+	pass
+
+func _on_step_reached(_step_count: int) -> void:
+	pass
+
+func _reset_obstacle() -> void:
+	pass
+
+# --- Step events / reset --------------------------------------------------
+
+func on_step_reached(step_count: int) -> void:
+	_on_step_reached(step_count)
+
+func reset_obstacle() -> void:
+	show_right_warning(false)
+	show_top_warning(false)
+	if _beep_player:
+		_beep_player.stop()
+	_detail_visible = false
+	for silhouette in _silhouettes:
+		silhouette.visible = false
+	_reset_obstacle()
+
+# --- Shared stair / spotlight helpers ------------------------------------
+
+func _step_node(step: int) -> MeshInstance3D:
+	if _stairs == null or step < 1 or step > _stairs.get_child_count():
+		return null
+	return _stairs.get_child(step - 1) as MeshInstance3D
+
+func _step_top(node: MeshInstance3D) -> float:
+	var box := node.mesh as BoxMesh
+	return node.global_position.y + box.size.y * 0.5
+
+func _step_z(step: int) -> float:
+	var node := _step_node(step)
+	return node.global_position.z if node else 0.0
+
+func _main_step() -> int:
+	return int(_main.get("_step_count")) if _main else 0
+
+func _is_caught() -> bool:
+	return bool(_main.get("_caught")) if _main else false
+
+func _is_in_spotlight(world_position: Vector3) -> bool:
+	if _main == null:
+		return false
+	var spot := _main.get_node_or_null("Lighting/Spotlight") as SpotLight3D
+	if spot == null:
+		return false
+	var local := spot.to_local(world_position)
+	var distance := local.length()
+	if distance > spot.spot_range:
+		return false
+	if distance < 0.01:
+		return true
+	var angle := rad_to_deg(local.normalized().angle_to(Vector3(0.0, 0.0, -1.0)))
+	return angle <= spot.spot_angle
+
+# --- Big-stride hazard helpers -------------------------------------------
+
+func is_striding_over(step: int) -> bool:
+	return bool(_main.call("is_striding_over", step)) if _main else false
+
+## Steps this obstacle occupies/reserves for spawner overlap checks.
+func get_reserved_range() -> Vector2i:
+	return Vector2i(step_number, step_number)
+
+func apply_hit(steps_back: int, stamina_loss: float) -> void:
+	if _main:
+		_main.call("apply_hit", steps_back, stamina_loss)
+
+## Used by a missing stair: the fall must not be cancelled by Iron Shell.
+func apply_hit_ignore_iron(steps_back: int, stamina_loss: float) -> void:
+	if _main:
+		_main.call("apply_hit", steps_back, stamina_loss, true)
+
+## Interrupt a big stride at an intermediate step, then apply the hit there.
+func apply_hit_at_step(step: int, steps_back: int, stamina_loss: float) -> void:
+	if _main:
+		_main.call("apply_hit_at_step", step, steps_back, stamina_loss)
+
+# --- Silhouettes ----------------------------------------------------------
+
+func add_silhouette(mesh: Mesh, color: Color) -> MeshInstance3D:
+	var material := StandardMaterial3D.new()
+	# Deliberate exception to normal-lit obstacle materials: a silhouette must
+	# be faintly visible before the spotlight reaches it.
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(color.r, color.g, color.b, silhouette_strength)
+	material.no_depth_test = false
+	_silhouette_materials.append(material)
+
+	var silhouette := MeshInstance3D.new()
+	silhouette.mesh = mesh
+	silhouette.material_override = material
+	silhouette.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	silhouette.visible = false
+	add_child(silhouette)
+	_silhouettes.append(silhouette)
+	return silhouette
+
+func _update_silhouettes() -> void:
+	var player_step := _main_step()
+	var steps_ahead := step_number - player_step
+	var in_silhouette_range := steps_ahead >= 1 and steps_ahead <= silhouette_distance_steps
+	for material in _silhouette_materials:
+		material.albedo_color.a = silhouette_strength
+	for silhouette in _silhouettes:
+		silhouette.visible = in_silhouette_range and not _detail_visible
+
+# --- Warnings / beep ------------------------------------------------------
+
+func show_right_warning(value: bool) -> void:
+	if _right_arrow:
+		_right_arrow.visible = value
+
+func show_top_warning(value: bool) -> void:
+	if _top_arrow:
+		_top_arrow.visible = value
+
+func warning_bonus() -> float:
+	return float(_upgrades.call("get_warning_bonus")) if _upgrades else 0.0
+
+func _build_beep() -> void:
+	_beep_player = AudioStreamPlayer.new()
+	_beep_player.name = "WarningBeep"
+	_beep_player.volume_db = -8.0
+	add_child(_beep_player)
+	_beep_player.stream = _make_beep_stream()
+
+func _make_beep_stream() -> AudioStreamWAV:
+	var mix_rate := 22050
+	var sample_count := int(mix_rate * beep_duration)
+	var data := PackedByteArray()
+	for i in sample_count:
+		var t := float(i) / float(mix_rate)
+		var attack := clampf(float(i) / (mix_rate * 0.01), 0.0, 1.0)
+		var release := clampf(float(sample_count - i) / (mix_rate * 0.03), 0.0, 1.0)
+		var sample := sin(TAU * beep_hz * t) * 0.35 * minf(attack, release)
+		var value := int(clampf(sample, -1.0, 1.0) * 32767.0)
+		data.append(value & 0xFF)
+		data.append((value >> 8) & 0xFF)
+
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = mix_rate
+	stream.stereo = false
+	stream.data = data
+	return stream
+
+func beep() -> void:
+	if _beep_player:
+		_beep_player.play()

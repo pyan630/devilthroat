@@ -33,6 +33,7 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.1, 1.5, 0.01) var big_step_hold_time := 0.35
 @export_range(1.0, 5.0, 0.05) var big_step_stamina_multiplier := 2.5
 @export_range(0.0, 1.0, 0.01) var wet_slip_chance := 0.5
+@export_range(0.0, 2.0, 0.01) var wet_normal_slip_interval := 0.5
 @export_range(0.1, 2.0, 0.01) var big_step_time_multiplier := 1.5
 @export_range(0.0, 0.5, 0.01) var big_step_charge_lift := 0.22
 @export_range(0.0, 15.0, 0.1) var big_step_camera_lean_deg := 3.0
@@ -47,6 +48,7 @@ enum State { IDLE, STEPPING, STUMBLING }
 @onready var darkness: Node = $DarknessLayer
 @onready var section: Node = $SectionOne
 @onready var shrine: Node = $Shrine
+@onready var obstacle_spawner: Node = $ObstacleSpawner
 @onready var upgrades: Node = $Upgrades
 @onready var debug_label: Label = $UI/DebugLabel
 
@@ -73,6 +75,8 @@ var _hold_time := 0.0
 var _brace_active := false
 var _charge_tween: Tween
 var _is_big_step := false
+var _stride_start := -1
+var _stride_end := -1
 
 # --- Lifecycle ------------------------------------------------------------
 
@@ -118,7 +122,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# While caught, any step button restarts even if the mouse is currently free.
 	if _caught and (event.is_action_pressed("step_left") or event.is_action_pressed("step_right")):
-		_restart_from_bottom()
+		_restart_after_caught()
 		return
 
 	# Clicking a released window captures the mouse again without taking a step.
@@ -131,12 +135,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# for bracing and must never become a big step.
 	if event.is_action_pressed("step_left"):
 		if _caught:
-			_restart_from_bottom()
+			_restart_after_caught()
 		else:
 			_on_foot_pressed(Foot.LEFT)
 	elif event.is_action_pressed("step_right"):
 		if _caught:
-			_restart_from_bottom()
+			_restart_after_caught()
 		else:
 			_on_foot_pressed(Foot.RIGHT)
 	elif event.is_action_released("step_left"):
@@ -236,6 +240,10 @@ func _begin_brace() -> void:
 	_end_hold_cue()
 	_update_debug_label()
 
+## Used by wind gusts (and any future content) to test the reserved brace.
+func is_bracing() -> bool:
+	return _brace_active
+
 func _begin_hold_cue(foot: int) -> void:
 	if _charge_tween and _charge_tween.is_valid():
 		_charge_tween.kill()
@@ -283,8 +291,20 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 		return
 
 	var use_big_step := wants_big_step and _can_use_big_step()
+	# A shrine is a landing, never something a stride can skip.
+	if use_big_step:
+		var next_shrine := int(shrine.call("next_shrine_step", _step_count))
+		if next_shrine > _step_count and _step_count + 2 > next_shrine:
+			use_big_step = false
 	if use_big_step and _is_current_step_wet() and randf() < wet_slip_chance:
 		# A wet big step slips. Sure Footing can absorb the slip entirely.
+		if not bool(upgrades.call("consume_sure_footing")):
+			_stumble(foot)
+		_update_debug_label()
+		return
+	if not use_big_step and _is_current_step_wet() \
+			and float(stamina.get("_time_since_step")) < wet_normal_slip_interval:
+		# Wet normal steps also slip when rushed faster than the cadence.
 		if not bool(upgrades.call("consume_sure_footing")):
 			_stumble(foot)
 		_update_debug_label()
@@ -297,12 +317,49 @@ func _can_use_big_step() -> bool:
 		return false
 	return bool(stamina.call("can_afford_step", big_step_stamina_multiplier))
 
+## True while a big stride is currently crossing an intermediate step.
+func is_striding_over(step_number: int) -> bool:
+	return _state == State.STEPPING and _is_big_step \
+		and _stride_start >= 0 \
+		and step_number > _stride_start and step_number < _stride_end
+
+## Stop a stride at the intermediate step it just collided with. The caller then
+## applies the obstacle's hit from that step.
+func interrupt_stride_at(step_number: int) -> void:
+	if _state != State.STEPPING or not _is_big_step:
+		return
+	if step_number <= _stride_start or step_number >= _stride_end:
+		return
+	if _step_tween and _step_tween.is_valid():
+		_step_tween.kill()
+	_step_count = step_number
+	player.position = _start_position + Vector3(
+		0.0,
+		_step_count * Stairs.STEP_HEIGHT,
+		-_step_count * Stairs.STEP_DEPTH
+	)
+	_state = State.IDLE
+	_last_foot = -1
+	_is_big_step = false
+	_stride_start = -1
+	_stride_end = -1
+	feet.call("reset_feet")
+	_update_debug_label()
+
+## Called by boulder/rock scenes when a stride crosses their step during a hit.
+func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
+		ignore_iron_shell: bool = false) -> void:
+	interrupt_stride_at(step_number)
+	apply_hit(steps_back, stamina_loss, ignore_iron_shell)
+
 func _is_current_step_wet() -> bool:
 	return bool(section.call("is_step_wet", _step_count))
 
 func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false) -> void:
 	_state = State.STEPPING
 	_step_count += step_size
+	_stride_start = _step_count - step_size
+	_stride_end = _step_count
 	_last_foot = foot
 	_is_big_step = is_big_step
 	_update_debug_label()
@@ -339,12 +396,15 @@ func _on_step_finished() -> void:
 	if _state == State.STEPPING:
 		_state = State.IDLE
 	_is_big_step = false
+	_stride_start = -1
+	_stride_end = -1
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
 		darkness.call("set_paused", true)
 
-	# Section 1 hazards and the shrine checkpoint.
+	# Section 1 fixed hazards, random spawner hazards, and the shrine.
 	section.call("on_step_reached", _step_count)
+	obstacle_spawner.call("on_step_reached", _step_count)
 	shrine.call("on_step_reached", _step_count)
 	_update_debug_label()
 
@@ -459,6 +519,8 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 		)
 		_last_foot = -1
 		_is_big_step = false
+		_stride_start = -1
+		_stride_end = -1
 		_state = State.IDLE
 		feet.call("reset_feet")
 
@@ -490,8 +552,40 @@ func _play_camera_jolt() -> void:
 
 # --- Restart --------------------------------------------------------------
 
+func _restart_after_caught() -> void:
+	if bool(shrine.call("has_checkpoint")):
+		_restart_at_checkpoint()
+	else:
+		_restart_from_bottom()
+
 func _restart_from_bottom() -> void:
-	# Kill any visual tweens so nothing overrides the reset transforms.
+	_prepare_restart_position(0)
+	upgrades.call("reset_upgrades")
+	section.call("reset_section")
+	obstacle_spawner.call("reseed_run")
+	shrine.call("reset_shrine")
+	feet.call("reset_feet")
+	stamina.call("reset_stamina")
+	darkness.call("reset_darkness")
+	obstacle_spawner.call("on_step_reached", 0)
+	_capture_mouse()
+	_update_debug_label()
+
+func _restart_at_checkpoint() -> void:
+	var checkpoint: int = int(shrine.call("checkpoint_step"))
+	_prepare_restart_position(checkpoint)
+	upgrades.call("restore_save_state", shrine.call("checkpoint_items"))
+	section.call("reset_section")
+	obstacle_spawner.call("reroll_after", checkpoint)
+	shrine.call("prepare_checkpoint_restart", checkpoint)
+	feet.call("reset_feet")
+	stamina.call("reset_stamina")
+	darkness.call("reset_darkness")
+	obstacle_spawner.call("on_step_reached", checkpoint)
+	_capture_mouse()
+	_update_debug_label()
+
+func _prepare_restart_position(step: int) -> void:
 	_cancel_hold()
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
@@ -500,29 +594,22 @@ func _restart_from_bottom() -> void:
 	if _sag_tween and _sag_tween.is_valid():
 		_sag_tween.kill()
 
-	player.position = _start_position
+	player.position = _start_position + Vector3(
+		0.0, step * Stairs.STEP_HEIGHT, -step * Stairs.STEP_DEPTH)
 	head.position = _head_base_position
 	camera_bob.position = Vector3.ZERO
 	camera_bob.rotation = Vector3.ZERO
 
-	_step_count = 0
+	_step_count = step
 	_last_foot = -1
 	_state = State.IDLE
 	_is_big_step = false
+	_stride_start = -1
+	_stride_end = -1
 	_caught = false
 	_yaw = 0.0
 	_pitch = 0.0
 	_apply_look()
-
-	upgrades.call("reset_upgrades")
-	section.call("reset_section")
-	shrine.call("reset_shrine")
-	feet.call("reset_feet")
-	stamina.call("reset_stamina")
-	darkness.call("reset_darkness")
-
-	_capture_mouse()
-	_update_debug_label()
 
 # --- Debug UI -------------------------------------------------------------
 
@@ -551,4 +638,14 @@ func _update_debug_label() -> void:
 			text += "    holding %s" % ("left" if _hold_foot == Foot.LEFT else "right")
 		elif _brace_active:
 			text += "    bracing"
+
+	var section_number := 1
+	var run_seed := 0
+	if obstacle_spawner:
+		section_number = int(obstacle_spawner.call("get_section_number", _step_count))
+		run_seed = int(obstacle_spawner.get("run_seed"))
+	var dark_speed := float(darkness.call("get_effective_rise_speed")) if darkness else 0.0
+	var checkpoint := "yes" if bool(shrine.call("has_checkpoint")) else "no"
+	text += "\nSection %d    Darkness speed %.3f    Seed %d    Checkpoint: %s" \
+		% [section_number, dark_speed, run_seed, checkpoint]
 	debug_label.text = text

@@ -1,0 +1,123 @@
+extends "res://obstacles/obstacle.gd"
+## Swinging boulder. The player is hit while standing on the boulder step, or
+## while a big stride is crossing it at the hit angle. A stride that crosses the
+## step while the boulder is away passes safely.
+
+@export_group("Swinging boulder")
+@export var boulder_swing_period := 3.6
+@export var boulder_swing_angle_deg := 60.0
+@export var boulder_rope_length := 4.0
+@export var boulder_hit_angle_deg := 10.0
+@export var boulder_warning_lead := 1.5
+@export var boulder_knockback := 5
+@export var boulder_stamina_loss := 25.0
+
+var _boulder_pivot: Node3D
+var _boulder_silhouette: MeshInstance3D
+var _boulder_time := 0.0
+var _boulder_last_warned_center := -999
+var _boulder_cooldown := 0.0
+
+func _build() -> void:
+	var step := _step_node(step_number)
+	if step == null:
+		return
+
+	_boulder_pivot = Node3D.new()
+	_boulder_pivot.name = "BoulderPivot"
+	add_child(_boulder_pivot)
+	_boulder_pivot.global_position = Vector3(
+		0.0,
+		_step_top(step) + boulder_rope_length + 1.2,
+		step.global_position.z - 1.2)
+
+	var rope_mesh := BoxMesh.new()
+	rope_mesh.size = Vector3(0.05, boulder_rope_length, 0.05)
+	var rope := MeshInstance3D.new()
+	rope.mesh = rope_mesh
+	rope.position = Vector3(0.0, -boulder_rope_length * 0.5, 0.0)
+	rope.material_override = _stone_material(Color(0.16, 0.14, 0.12))
+	_boulder_pivot.add_child(rope)
+
+	var boulder_mesh := SphereMesh.new()
+	boulder_mesh.radius = 0.42
+	boulder_mesh.height = 0.84
+	var boulder := MeshInstance3D.new()
+	boulder.mesh = boulder_mesh
+	boulder.position = Vector3(0.0, -boulder_rope_length, 0.0)
+	boulder.material_override = _stone_material(Color(0.14, 0.12, 0.10))
+	_boulder_pivot.add_child(boulder)
+
+	var silhouette_mesh := SphereMesh.new()
+	silhouette_mesh.radius = 0.44
+	silhouette_mesh.height = 0.88
+	_boulder_silhouette = add_silhouette(silhouette_mesh, Color(0.24, 0.20, 0.16))
+
+	_boulder_pivot.rotation.z = deg_to_rad(boulder_swing_angle_deg)
+
+func _process_obstacle(delta: float) -> void:
+	if _boulder_pivot == null:
+		return
+
+	_boulder_cooldown = maxf(0.0, _boulder_cooldown - delta)
+	_boulder_time += delta
+
+	var period := maxf(0.2, boulder_swing_period)
+	var half := period * 0.5
+	var phase := fmod(_boulder_time, period) / period * TAU
+	var angle := deg_to_rad(boulder_swing_angle_deg) * cos(phase)
+	_boulder_pivot.rotation.z = angle
+
+	var step_count := _main_step()
+	var caught := _is_caught()
+	var on_step := step_count == step_number and not caught
+	var striding := is_striding_over(step_number) and not caught
+
+	# Early warning still belongs to the player standing on the boulder step.
+	var center_index := int(floor((_boulder_time - period * 0.25) / half)) + 1
+	var next_center := period * 0.25 + center_index * half
+	var to_center := next_center - _boulder_time
+	var lead := boulder_warning_lead + warning_bonus()
+	if on_step and to_center <= lead:
+		show_right_warning(true)
+		if _boulder_last_warned_center != center_index:
+			_boulder_last_warned_center = center_index
+			beep()
+	else:
+		show_right_warning(false)
+		if not on_step:
+			_boulder_last_warned_center = -999
+
+	var boulder_position := _boulder_pivot.to_global(
+		Vector3(0.0, -boulder_rope_length, 0.0))
+	_detail_visible = _is_in_spotlight(boulder_position)
+	_boulder_pivot.visible = _detail_visible
+	if _boulder_silhouette:
+		_boulder_silhouette.global_position = boulder_position
+
+	if caught or not (on_step or striding):
+		return
+	if absf(angle) >= deg_to_rad(boulder_hit_angle_deg):
+		return
+	if _boulder_cooldown > 0.0:
+		return
+
+	_boulder_cooldown = 1.0
+	show_right_warning(false)
+	if on_step:
+		apply_hit(boulder_knockback, boulder_stamina_loss)
+	elif striding:
+		apply_hit_at_step(step_number, boulder_knockback, boulder_stamina_loss)
+
+func _reset_obstacle() -> void:
+	_boulder_time = 0.0
+	_boulder_cooldown = 0.0
+	_boulder_last_warned_center = -999
+	if _boulder_pivot:
+		_boulder_pivot.rotation.z = 0.0
+
+func _stone_material(color: Color) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.95
+	return material

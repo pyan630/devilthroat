@@ -4,7 +4,7 @@ extends Node3D
 ## Keeping the 100 steps in code keeps main.tscn small and makes the stair
 ## dimensions easy to change. The player controller reads the same constants.
 
-const STEP_COUNT := 100
+const STEP_COUNT := 500
 const STEP_HEIGHT := 0.3   # rise per stair (steep)
 const STEP_DEPTH := 0.4    # tread depth
 const STEP_WIDTH := 2.0    # stair width

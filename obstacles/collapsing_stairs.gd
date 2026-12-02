@@ -1,0 +1,88 @@
+extends "res://obstacles/obstacle.gd"
+## Collapsing stairs. Once the player reaches the trigger step, a low rumble
+## warns, then a collapse front climbs the stairs behind the player. The front
+## is faster than normal stepping, so big strides are needed to stay ahead.
+
+enum CollapseState { IDLE, RUMBLING, COLLAPSING, SPENT }
+
+@export_group("Collapsing stairs")
+@export var rumble_time := 1.5
+@export var collapse_speed_steps_per_sec := 5.0
+@export var collapse_length_steps := 15
+@export var head_start_offset := 2
+@export var fall_back_steps := 10
+@export var stamina_loss := 20.0
+
+var _state := CollapseState.IDLE
+var _front := 0.0
+var _collapse_end := 0.0
+var _hidden_steps: Array[MeshInstance3D] = []
+
+func _build() -> void:
+	if _step_node(step_number) == null:
+		return
+	# Low rumble comes from the base beep player; set by the scene defaults.
+	var marker_mesh := BoxMesh.new()
+	marker_mesh.size = Vector3(Stairs.STEP_WIDTH, 0.12, 0.4)
+	var marker := add_silhouette(marker_mesh, Color(0.40, 0.12, 0.08))
+	marker.position = Vector3(
+		0.0, _step_top(_step_node(step_number)) + 0.03,
+		_step_node(step_number).global_position.z)
+
+func _on_step_reached(step_count: int) -> void:
+	if _state == CollapseState.IDLE and step_count >= step_number:
+		_start_collapse()
+
+func _start_collapse() -> void:
+	_state = CollapseState.RUMBLING
+	beep()
+	await get_tree().create_timer(rumble_time).timeout
+	if _state != CollapseState.RUMBLING:
+		return
+	_state = CollapseState.COLLAPSING
+	_front = float(step_number - head_start_offset)
+	_collapse_end = _front + collapse_length_steps
+
+func _process_obstacle(delta: float) -> void:
+	if _state != CollapseState.COLLAPSING:
+		return
+	_front += collapse_speed_steps_per_sec * delta
+	_hide_steps_through(int(floor(_front)))
+
+	# The front catches the player if it reaches their current step.
+	if _main_step() <= int(floor(_front)):
+		_state = CollapseState.SPENT
+		apply_hit(fall_back_steps, stamina_loss)
+		return
+
+	if _front >= _collapse_end:
+		_state = CollapseState.SPENT
+
+func _hide_steps_through(last_step: int) -> void:
+	var first := step_number - head_start_offset
+	for step in range(first, last_step + 1):
+		if step < 1 or step > Stairs.STEP_COUNT:
+			continue
+		var node := _step_node(step)
+		if node and node.visible:
+			node.visible = false
+			_hidden_steps.append(node)
+
+func get_reserved_range() -> Vector2i:
+	var start := step_number - head_start_offset
+	return Vector2i(start, start + collapse_length_steps)
+
+func _reset_obstacle() -> void:
+	_state = CollapseState.IDLE
+	_front = 0.0
+	_collapse_end = 0.0
+	_restore_steps()
+
+func _exit_tree() -> void:
+	_restore_steps()
+
+func _restore_steps() -> void:
+	for node in _hidden_steps:
+		if is_instance_valid(node):
+			node.visible = true
+	_hidden_steps.clear()

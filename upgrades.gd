@@ -111,6 +111,40 @@ func reset_upgrades() -> void:
 	_apply_effects()
 	_update_label()
 
+## In-memory checkpoint snapshot: active item ids and charge counts.
+func make_save_state() -> Dictionary:
+	var ids: Array[String] = []
+	for item in active_items:
+		ids.append(str(item.id))
+	return {
+		"ids": ids,
+		"sure_charges": _sure_footing_charges,
+		"sure_stacks": _sure_footing_stacks,
+		"iron_charges": _iron_shell_charges,
+		"iron_stacks": _iron_shell_stacks,
+	}
+
+## Restore the active items and charges saved at the save shrine.
+func restore_save_state(state: Dictionary) -> void:
+	reset_upgrades()
+	var ids: Array = state.get("ids", [])
+	for id in ids:
+		var item := _find_item(str(id))
+		if item:
+			add_item(item)
+	_sure_footing_stacks = int(state.get("sure_stacks", 0))
+	_sure_footing_charges = int(state.get("sure_charges", 0))
+	_iron_shell_stacks = int(state.get("iron_stacks", 0))
+	_iron_shell_charges = int(state.get("iron_charges", 0))
+	_apply_effects()
+	_update_label()
+
+func _find_item(id: String) -> ItemData:
+	for item in item_pool:
+		if str(item.id) == id:
+			return item
+	return null
+
 # --- Effects --------------------------------------------------------------
 
 func _apply_effects() -> void:

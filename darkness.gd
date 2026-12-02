@@ -48,6 +48,7 @@ var _time := 0.0
 var _caught := false
 var _paused := false
 var _rise_speed_multiplier := 1.0
+var _height_speed_multiplier := 1.0
 var _stumble_pulse := 0.0
 var _fade_tween: Tween
 var _material: ShaderMaterial
@@ -74,7 +75,8 @@ func _process(delta: float) -> void:
 
 	_time_since_step += delta
 	if _time_since_step >= grace_time:
-		_darkness = minf(catch_threshold, _darkness + rise_speed * _rise_speed_multiplier * delta)
+		_darkness = minf(catch_threshold,
+			_darkness + rise_speed * _rise_speed_multiplier * _height_speed_multiplier * delta)
 
 	_apply_visuals()
 	_update_debug_label()
@@ -116,6 +118,13 @@ func set_paused(value: bool) -> void:
 ## Item hook: Deep Lungs makes darkness creep faster.
 func set_rise_speed_multiplier(value: float) -> void:
 	_rise_speed_multiplier = maxf(0.0, value)
+
+## Height difficulty hook, set by the spawner per section.
+func set_height_speed_multiplier(value: float) -> void:
+	_height_speed_multiplier = maxf(0.0, value)
+
+func get_effective_rise_speed() -> float:
+	return rise_speed * _rise_speed_multiplier * _height_speed_multiplier
 
 ## Shrine hook: pause the chase and fade the vignette back to zero.
 func fade_to_zero(duration: float) -> void:

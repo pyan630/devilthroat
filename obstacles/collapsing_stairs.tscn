@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://obstacles/collapsing_stairs.gd" id="1_collapse"]
+
+[node name="CollapsingStairs" type="Node3D"]
+script = ExtResource("1_collapse")
+min_spawn_step = 200
+beep_hz = 60.0
+beep_duration = 0.5

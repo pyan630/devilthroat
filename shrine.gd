@@ -1,20 +1,28 @@
 extends Node3D
-## Shrine checkpoint at step 50.
+## Shrine manager for the 500-step biome.
 ##
-## Builds a wide landing + left platform + shrine cube + small warm light.
-## On arrival it locks input, refills stamina, pauses and fades darkness to 0,
-## turns the camera left, and offers two random items. The player picks with
-## the normal left/right step buttons. After a confirmation the camera returns
-## and darkness/control resume.
+## Shrines appear every `shrine_interval` steps starting at `first_shrine_step`.
+## Each has a hidden rock alcove, a locked countdown before choices, and its own
+## one-time item choice. The shrine nearest `save_shrine_target_step` saves an
+## in-memory checkpoint (step + active item state).
 
 const Stairs := preload("res://stairs.gd")
 
-@export_group("Shrine")
-@export var shrine_step := 50
+@export_group("Shrines")
+@export var first_shrine_step := 50
+@export var shrine_interval := 70
+@export var save_shrine_target_step := 250
+@export var choice_lock_time := 1.5
+@export var save_message_time := 2.0
 @export var landing_width := 6.0
 @export var darkness_fade_time := 1.0
 @export var camera_turn_time := 0.8
 @export var confirmation_time := 1.4
+
+@export_group("Hidden alcove")
+@export var wall_width := 3.4
+@export var wall_height := 2.8
+@export var wall_offset := 1.15
 
 @export_group("References")
 @export var main_path: NodePath
@@ -38,17 +46,27 @@ var _upgrades: Node
 var _ui: Control
 var _choices_root: Control
 var _confirmation: Label
+var _title: Label
 var _left_name: Label
 var _left_desc: Label
 var _right_name: Label
 var _right_desc: Label
 
-var _shrine_cube: MeshInstance3D
+var _sites: Array[Dictionary] = []
 var _active := false
-var _used := false
+var _active_index := -1
 var _chosen := false
 var _choices: Array[ItemData] = []
 var _turn_tween: Tween
+
+var _locked := false
+var _lock_left := 0.0
+var _choice_labels: Array[Label] = []
+
+var _checkpoint_saved := false
+var _checkpoint_step := 0
+var _checkpoint_items: Dictionary = {}
+var _save_message_tween: Tween
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path)
@@ -65,48 +83,210 @@ func _ready() -> void:
 		_choices_root = _ui.get_node_or_null("Panel/Choices") as Control
 		_confirmation = _ui.get_node_or_null("Panel/Confirmation") as Label
 		if _choices_root:
+			_title = _choices_root.get_node_or_null("Title") as Label
 			_left_name = _choices_root.get_node_or_null("LeftName") as Label
 			_left_desc = _choices_root.get_node_or_null("LeftDesc") as Label
 			_right_name = _choices_root.get_node_or_null("RightName") as Label
 			_right_desc = _choices_root.get_node_or_null("RightDesc") as Label
+			for label in [_left_name, _left_desc, _right_name, _right_desc]:
+				if label:
+					_choice_labels.append(label)
 		_ui.visible = false
 
-	_build_shrine()
+	_build_sites()
+
+func _process(delta: float) -> void:
+	if not _active or not _locked:
+		return
+	_lock_left = maxf(0.0, _lock_left - delta)
+	var holding := Input.is_action_pressed("step_left") or Input.is_action_pressed("step_right")
+	if _lock_left > 0.0:
+		_set_countdown_text(str(ceili(_lock_left)))
+	elif holding:
+		_set_countdown_text("RELEASE BOTH")
+	else:
+		_unlock_choices()
+
+# --- Site construction ----------------------------------------------------
+
+func _shrine_steps() -> Array[int]:
+	var steps: Array[int] = []
+	var step := first_shrine_step
+	var interval := maxi(1, shrine_interval)
+	while step <= Stairs.STEP_COUNT:
+		steps.append(step)
+		step += interval
+	return steps
+
+func get_shrine_steps() -> Array[int]:
+	return _shrine_steps()
+
+func next_shrine_step(after_step: int) -> int:
+	for site in _sites:
+		if int(site["step"]) > after_step:
+			return int(site["step"])
+	return -1
+
+func _save_site_index() -> int:
+	var best := -1
+	var best_distance := 1 << 30
+	for i in _sites.size():
+		var distance := absi(int(_sites[i]["step"]) - save_shrine_target_step)
+		if distance < best_distance:
+			best_distance = distance
+			best = i
+	return best
+
+func _build_sites() -> void:
+	var steps := _shrine_steps()
+	var save_index := -1
+	for i in steps.size():
+		if absi(steps[i] - save_shrine_target_step) == _closest_distance(steps):
+			save_index = i
+			break
+	for i in steps.size():
+		_build_site(i, steps[i], i == save_index)
+
+func _closest_distance(steps: Array[int]) -> int:
+	var best := 1 << 30
+	for step in steps:
+		best = mini(best, absi(step - save_shrine_target_step))
+	return best
+
+func _build_site(index: int, step: int, is_save: bool) -> void:
+	if _stairs == null or step < 1 or step > _stairs.get_child_count():
+		return
+	var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+	if step_node == null:
+		return
+	var box := step_node.mesh as BoxMesh
+	var top := step_node.global_position.y + box.size.y * 0.5
+	var center_z := step_node.global_position.z
+
+	var rock_material := StandardMaterial3D.new()
+	rock_material.albedo_color = Color(0.10, 0.095, 0.085)
+	rock_material.roughness = 0.98
+
+	var landing_material := StandardMaterial3D.new()
+	landing_material.albedo_color = Color(0.26, 0.24, 0.22)
+	landing_material.roughness = 0.95
+
+	var landing_mesh := BoxMesh.new()
+	landing_mesh.size = Vector3(
+		landing_width + (1.4 if is_save else 0.0), 0.08, 1.1)
+	landing_mesh.material = landing_material
+	var landing := MeshInstance3D.new()
+	landing.mesh = landing_mesh
+	landing.position = Vector3(0.0, top - 0.05, center_z)
+	add_child(landing)
+
+	var platform_size := 2.15 if is_save else 1.5
+	var platform_mesh := BoxMesh.new()
+	platform_mesh.size = Vector3(platform_size, 0.25, platform_size)
+	platform_mesh.material = landing_material
+	var platform := MeshInstance3D.new()
+	platform.mesh = platform_mesh
+	platform.position = Vector3(-2.6, top + 0.125, center_z)
+	add_child(platform)
+
+	var cube_size := 0.9 if is_save else 0.6
+	var cube_material := StandardMaterial3D.new()
+	cube_material.albedo_color = Color(0.16, 0.38, 0.58) if is_save \
+		else Color(0.35, 0.23, 0.12)
+	cube_material.emission_enabled = true
+	cube_material.emission = Color(0.2, 0.55, 0.9) if is_save \
+		else Color(0.8, 0.35, 0.1)
+	cube_material.emission_energy_multiplier = 0.9
+	cube_material.roughness = 0.7
+
+	var cube_mesh := BoxMesh.new()
+	cube_mesh.size = Vector3(cube_size, cube_size, cube_size)
+	cube_mesh.material = cube_material
+	var cube := MeshInstance3D.new()
+	cube.mesh = cube_mesh
+	cube.position = Vector3(-2.6, top + 0.25 + cube_size * 0.5, center_z)
+	add_child(cube)
+
+	var light := OmniLight3D.new()
+	light.position = Vector3(-2.6, top + 1.2, center_z + 0.15)
+	light.light_color = Color(0.55, 0.8, 1.0) if is_save else Color(1.0, 0.66, 0.4)
+	light.light_energy = 2.6 if is_save else 2.2
+	light.omni_range = 4.0
+	light.shadow_enabled = true
+	add_child(light)
+	var lights: Array[OmniLight3D] = [light]
+
+	if is_save:
+		var second_light := OmniLight3D.new()
+		second_light.position = Vector3(-2.6, top + 0.9, center_z - 0.65)
+		second_light.light_color = Color(0.35, 0.62, 0.95)
+		second_light.light_energy = 1.4
+		second_light.omni_range = 3.0
+		second_light.shadow_enabled = true
+		add_child(second_light)
+		lights.append(second_light)
+
+	# Rock wall uphill-side? It is downhill of the shrine, on the left, so a
+	# player below sees rock while the player on the landing sees over it.
+	var wall_mesh := BoxMesh.new()
+	wall_mesh.size = Vector3(wall_width, wall_height, 0.6)
+	wall_mesh.material = rock_material
+	var wall := MeshInstance3D.new()
+	wall.mesh = wall_mesh
+	wall.position = Vector3(-2.6, top + wall_height * 0.5, center_z + wall_offset)
+	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(wall)
+
+	_sites.append({
+		"step": step,
+		"cube": cube,
+		"landing": landing,
+		"platform": platform,
+		"lights": lights,
+		"wall": wall,
+		"used": false,
+		"save": is_save,
+	})
+
+func _site_index_at(step: int) -> int:
+	for i in _sites.size():
+		if int(_sites[i]["step"]) == step:
+			return i
+	return -1
+
+# --- Flow -----------------------------------------------------------------
 
 func is_active() -> bool:
 	return _active
 
+func has_checkpoint() -> bool:
+	return _checkpoint_saved
+
+func checkpoint_step() -> int:
+	return _checkpoint_step
+
+func checkpoint_items() -> Dictionary:
+	return _checkpoint_items
+
 ## Called by main.gd after a step lands.
 func on_step_reached(step_count: int) -> void:
-	if step_count == shrine_step and not _used and not _active:
-		_begin()
+	if _active:
+		return
+	var index := _site_index_at(step_count)
+	if index < 0 or bool(_sites[index]["used"]):
+		return
+	_begin(index)
 
-## Restart support.
-func reset_shrine() -> void:
-	if _turn_tween and _turn_tween.is_valid():
-		_turn_tween.kill()
-	_turn_tween = null
-	_active = false
-	_used = false
-	_chosen = false
-	_choices.clear()
-	if _ui:
-		_ui.visible = false
-	if _camera_bob:
-		_camera_bob.rotation.y = 0.0
-		_camera_bob.rotation.x = 0.0
-
-# --- Flow -----------------------------------------------------------------
-
-func _begin() -> void:
+func _begin(index: int) -> void:
 	if _player == null or _camera_bob == null or _upgrades == null:
 		return
-
 	_active = true
-	_used = true
+	_active_index = index
 	_chosen = false
+	_locked = true
+	_lock_left = choice_lock_time
+	_sites[index]["used"] = true
 
-	# Let main settle step-bob/sag transforms before pitching the camera.
 	_main.call("prepare_for_shrine")
 	_stamina.call("reset_stamina")
 	_darkness.call("fade_to_zero", darkness_fade_time)
@@ -119,12 +299,14 @@ func _begin() -> void:
 		_choices_root.visible = true
 	if _confirmation:
 		_confirmation.visible = false
+	_set_choice_brightness(false)
+	_set_countdown_text(str(ceili(choice_lock_time)))
+	if _title:
+		_title.visible = true
+	_turn_to_site(_sites[index])
 
-	_turn_to_shrine()
-
-## Left/right step input while the shrine is active.
 func choose(side: int) -> void:
-	if not _active or _chosen:
+	if not _active or _chosen or _locked:
 		return
 	if side < 0 or side >= _choices.size():
 		return
@@ -132,6 +314,7 @@ func choose(side: int) -> void:
 	_chosen = true
 	var item: ItemData = _choices[side]
 	_upgrades.call("add_item", item)
+	var site: Dictionary = _sites[_active_index]
 
 	if _choices_root:
 		_choices_root.visible = false
@@ -140,13 +323,19 @@ func choose(side: int) -> void:
 		_confirmation.text = "GOT: %s\n%s" % [item.display_name, item.description]
 
 	_turn_back()
-
 	await get_tree().create_timer(confirmation_time).timeout
 
-	# Control and the chase resume; the shrine is a one-time safe point.
+	var is_save: bool = bool(site["save"])
+	if is_save:
+		_save_checkpoint(site)
+		if _confirmation:
+			_confirmation.text = "Progress saved\nCheckpoint at step %d" % int(site["step"])
+		await get_tree().create_timer(save_message_time).timeout
+
 	if _ui:
 		_ui.visible = false
 	_active = false
+	_locked = false
 	if _upgrades:
 		_upgrades.call("recharge_shrine")
 	if _stamina:
@@ -162,13 +351,75 @@ func _update_choice_text() -> void:
 		_right_name.text = _choices[1].display_name
 		_right_desc.text = _choices[1].description
 
+func _set_countdown_text(text: String) -> void:
+	if _title == null:
+		return
+	_title.text = "SHRINE - UNLOCKING IN %s" % text if text.is_valid_int() \
+		else "SHRINE - %s" % text
+
+func _unlock_choices() -> void:
+	_locked = false
+	if _title:
+		_title.text = "SHRINE - CHOOSE ONE"
+	_set_choice_brightness(true)
+
+func _set_choice_brightness(active: bool) -> void:
+	var modulation := Color(1, 1, 1, 1) if active else Color(0.4, 0.4, 0.4, 0.55)
+	for label in _choice_labels:
+		label.modulate = modulation
+
+# --- Save shrine ----------------------------------------------------------
+
+func _save_checkpoint(site: Dictionary) -> void:
+	_checkpoint_saved = true
+	_checkpoint_step = int(site["step"])
+	_checkpoint_items = _upgrades.call("make_save_state")
+	if _main:
+		_main.call("_update_debug_label")
+
+## Full new-run reset (bottom respawn).
+func reset_shrine() -> void:
+	_turn_tween = null
+	_active = false
+	_active_index = -1
+	_chosen = false
+	_locked = false
+	_lock_left = 0.0
+	_choices.clear()
+	_checkpoint_saved = false
+	_checkpoint_step = 0
+	_checkpoint_items = {}
+	for site in _sites:
+		site["used"] = false
+	if _ui:
+		_ui.visible = false
+	if _camera_bob:
+		_camera_bob.rotation.y = 0.0
+		_camera_bob.rotation.x = 0.0
+
+## Checkpoint respawn: shrines up to the checkpoint are already used.
+func prepare_checkpoint_restart(step: int) -> void:
+	_active = false
+	_active_index = -1
+	_chosen = false
+	_locked = false
+	_lock_left = 0.0
+	_choices.clear()
+	for site in _sites:
+		site["used"] = int(site["step"]) <= step
+	if _ui:
+		_ui.visible = false
+	if _camera_bob:
+		_camera_bob.rotation.y = 0.0
+		_camera_bob.rotation.x = 0.0
+
 # --- Camera turn ----------------------------------------------------------
 
-func _turn_to_shrine() -> void:
-	if _shrine_cube == null:
+func _turn_to_site(site: Dictionary) -> void:
+	var cube: MeshInstance3D = site["cube"]
+	if cube == null:
 		return
-
-	var to := _shrine_cube.global_position - _camera_bob.global_position
+	var to := cube.global_position - _camera_bob.global_position
 	var horizontal := Vector2(to.x, to.z).length()
 	var world_yaw := atan2(-to.x, -to.z)
 	var world_pitch := atan2(to.y, maxf(0.001, horizontal))
@@ -191,58 +442,3 @@ func _turn_back() -> void:
 	_turn_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_turn_tween.tween_property(_camera_bob, "rotation:y", 0.0, camera_turn_time)
 	_turn_tween.parallel().tween_property(_camera_bob, "rotation:x", 0.0, camera_turn_time)
-
-# --- Placeholder shrine visuals ------------------------------------------
-
-func _build_shrine() -> void:
-	if _stairs == null or shrine_step < 1 or shrine_step > _stairs.get_child_count():
-		return
-	var step := _stairs.get_child(shrine_step - 1) as MeshInstance3D
-	if step == null:
-		return
-	var box := step.mesh as BoxMesh
-	var top := step.global_position.y + box.size.y * 0.5
-	var center_z := step.global_position.z
-
-	var landing_material := StandardMaterial3D.new()
-	landing_material.albedo_color = Color(0.26, 0.24, 0.22)
-	landing_material.roughness = 0.95
-
-	var landing_mesh := BoxMesh.new()
-	landing_mesh.size = Vector3(landing_width, 0.08, 1.1)
-	landing_mesh.material = landing_material
-	var landing := MeshInstance3D.new()
-	landing.mesh = landing_mesh
-	landing.position = Vector3(0.0, top - 0.05, center_z)
-	add_child(landing)
-
-	var platform_mesh := BoxMesh.new()
-	platform_mesh.size = Vector3(1.5, 0.25, 1.5)
-	platform_mesh.material = landing_material
-	var platform := MeshInstance3D.new()
-	platform.mesh = platform_mesh
-	platform.position = Vector3(-2.6, top + 0.125, center_z)
-	add_child(platform)
-
-	var shrine_material := StandardMaterial3D.new()
-	shrine_material.albedo_color = Color(0.35, 0.23, 0.12)
-	shrine_material.emission_enabled = true
-	shrine_material.emission = Color(0.8, 0.35, 0.1)
-	shrine_material.emission_energy_multiplier = 0.8
-	shrine_material.roughness = 0.7
-
-	var cube_mesh := BoxMesh.new()
-	cube_mesh.size = Vector3(0.6, 0.6, 0.6)
-	cube_mesh.material = shrine_material
-	_shrine_cube = MeshInstance3D.new()
-	_shrine_cube.mesh = cube_mesh
-	_shrine_cube.position = Vector3(-2.6, top + 0.55, center_z)
-	add_child(_shrine_cube)
-
-	var shrine_light := OmniLight3D.new()
-	shrine_light.position = Vector3(-2.6, top + 1.2, center_z + 0.15)
-	shrine_light.light_color = Color(1.0, 0.66, 0.4)
-	shrine_light.light_energy = 2.2
-	shrine_light.omni_range = 4.0
-	shrine_light.shadow_enabled = false
-	add_child(shrine_light)
