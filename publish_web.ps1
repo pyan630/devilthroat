@@ -119,9 +119,30 @@ foreach ($required in @('index.html', 'index.js', 'index.wasm', 'index.pck')) {
 }
 Get-ChildItem -LiteralPath $buildDir -Recurse -File -Filter '*.import' |
     Remove-Item -Force
+$pckPath = Join-Path $buildDir 'index.pck'
+$pckHash = (Get-FileHash -LiteralPath $pckPath -Algorithm SHA256).Hash
+$pckVersion = $pckHash.Substring(0, 12).ToLowerInvariant()
+$mainPack = "index.pck?v=$pckVersion"
+$htmlPath = Join-Path $buildDir 'index.html'
+$html = Get-Content -LiteralPath $htmlPath -Raw
+$configMatch = [regex]::Match($html, '(?s)const GODOT_CONFIG = (\{.*?\});')
+if (-not $configMatch.Success) {
+    throw 'Could not find GODOT_CONFIG in the exported index.html.'
+}
+$godotConfig = $configMatch.Groups[1].Value | ConvertFrom-Json
+$godotConfig | Add-Member -NotePropertyName 'mainPack' `
+    -NotePropertyValue $mainPack -Force
+$godotConfig.fileSizes | Add-Member -NotePropertyName $mainPack `
+    -NotePropertyValue (Get-Item -LiteralPath $pckPath).Length -Force
+$configJson = $godotConfig | ConvertTo-Json -Compress -Depth 10
+$html = $html.Substring(0, $configMatch.Index) +
+    "const GODOT_CONFIG = $configJson;" +
+    $html.Substring($configMatch.Index + $configMatch.Length)
+Set-Content -LiteralPath $htmlPath -Value $html -NoNewline
+Write-Host "PCK cache-bust: $mainPack"
 Write-Host ("Exported: {0:N0} bytes wasm, {1:N0} bytes pck" -f
     (Get-Item (Join-Path $buildDir 'index.wasm')).Length,
-    (Get-Item (Join-Path $buildDir 'index.pck')).Length)
+    (Get-Item $pckPath).Length)
 
 # --- 3. Replace the gh-pages build ---------------------------------------
 Invoke-Git -Arguments @('fetch', $Remote, $PagesBranch)
