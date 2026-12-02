@@ -1,4 +1,4 @@
-[gd_scene load_steps=21 format=3]
+[gd_scene load_steps=23 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -59,6 +59,20 @@ shader_parameter/darkness = 0.0
 shader_parameter/desaturation = 0.0
 shader_parameter/pulse = 0.0
 shader_parameter/stumble_pulse = 0.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_wind_bg"]
+bg_color = Color(0.05, 0.06, 0.07, 0.85)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_wind_fill"]
+bg_color = Color(0.55, 0.8, 1, 0.95)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
@@ -260,7 +274,7 @@ layer = 2
 offset_left = 16.0
 offset_top = 16.0
 offset_right = 1000.0
-offset_bottom = 86.0
+offset_bottom = 116.0
 mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
@@ -549,3 +563,22 @@ theme_override_font_sizes/font_size = 34
 text = "BRACE! Hold both buttons"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="WindTimer" type="ProgressBar" parent="UI"]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = 42.0
+offset_right = 150.0
+offset_bottom = 54.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+max_value = 100.0
+value = 100.0
+show_percentage = false
+theme_override_styles/background = SubResource("StyleBoxFlat_wind_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_wind_fill")

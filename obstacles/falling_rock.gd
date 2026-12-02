@@ -11,13 +11,17 @@ enum RockState { IDLE, WARNING, FALLING, SPENT }
 @export var rock_knockback := 5
 @export var rock_stamina_loss := 30.0
 ## Start high above the spotlight and only enter the light while dropping.
-@export var rock_hang_height := 14.0
-@export var rock_fall_time := 0.5
+@export var rock_hang_height := 8.0
+@export var rock_fall_time := 1.1
 
 var _rock_root: Node3D
 var _rock_base_position := Vector3.ZERO
 var _rock_state := RockState.IDLE
 var _rock_fall_tween: Tween
+var _rock_shadow: MeshInstance3D
+var _rock_shadow_material: StandardMaterial3D
+var _fall_start_y := 0.0
+var _landing_y := 0.0
 
 func _build() -> void:
 	var step := _step_node(step_number)
@@ -59,6 +63,28 @@ func _build() -> void:
 	_rock_root.add_child(rope)
 	_rock_root.visible = false
 
+	# Soft dark circle on the target step; grows as the rock drops.
+	_rock_shadow_material = StandardMaterial3D.new()
+	_rock_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_rock_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_rock_shadow_material.albedo_texture = _soft_shadow_texture()
+	_rock_shadow_material.albedo_color = Color(0.0, 0.0, 0.0, 0.5)
+	_rock_shadow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var shadow_mesh := QuadMesh.new()
+	shadow_mesh.size = Vector2(0.9, 0.9)
+	_rock_shadow = MeshInstance3D.new()
+	_rock_shadow.name = "RockShadow"
+	_rock_shadow.mesh = shadow_mesh
+	_rock_shadow.material_override = _rock_shadow_material
+	_rock_shadow.rotation.x = -PI * 0.5
+	_rock_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rock_shadow.visible = false
+	add_child(_rock_shadow)
+	_rock_shadow.global_position = Vector3(
+		0.0, _step_top(step) + 0.012, step.global_position.z)
+	_rock_shadow.scale = Vector3.ONE * 0.25
+
 func _process_obstacle(_delta: float) -> void:
 	if _rock_root == null:
 		return
@@ -78,6 +104,18 @@ func _process_obstacle(_delta: float) -> void:
 	# Deliberately no silhouette/detail until the rock drops into the spotlight.
 	_rock_root.visible = _rock_state == RockState.FALLING \
 		and _is_in_spotlight(_rock_root.global_position)
+	if _rock_shadow:
+		if _rock_state == RockState.WARNING:
+			_rock_shadow.visible = true
+			_rock_shadow.scale = Vector3.ONE * 0.25
+		elif _rock_state == RockState.FALLING:
+			_rock_shadow.visible = true
+			var total := maxf(0.01, _fall_start_y - _landing_y)
+			var t := clampf((_fall_start_y - _rock_root.global_position.y) / total,
+				0.0, 1.0)
+			_rock_shadow.scale = Vector3.ONE * lerpf(0.25, 1.0, t)
+		else:
+			_rock_shadow.visible = false
 
 func _start_falling_rock() -> void:
 	if _rock_state != RockState.IDLE or _rock_root == null:
@@ -85,6 +123,7 @@ func _start_falling_rock() -> void:
 	_rock_state = RockState.WARNING
 	show_top_warning(true)
 	beep()
+	_fall_start_y = _rock_root.global_position.y
 
 	var delay := rock_fall_delay + warning_bonus()
 	var fall_time := maxf(0.1, rock_fall_time)
@@ -101,15 +140,17 @@ func _start_falling_rock() -> void:
 		_rock_state = RockState.IDLE
 		show_top_warning(false)
 		return
-	var landing_y := _step_top(step) + 0.38
+	_landing_y = _step_top(step) + 0.38
 	_rock_fall_tween = create_tween()
-	_rock_fall_tween.tween_property(_rock_root, "position:y", landing_y, fall_time) \
+	_rock_fall_tween.tween_property(_rock_root, "position:y", _landing_y, fall_time) \
 		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	await _rock_fall_tween.finished
 
 	if _rock_state != RockState.FALLING:
 		return
 	_rock_root.visible = false
+	if _rock_shadow:
+		_rock_shadow.visible = false
 	show_top_warning(false)
 	if _main_step() == step_number:
 		apply_hit(rock_knockback, rock_stamina_loss)
@@ -125,6 +166,8 @@ func _reset_rock() -> void:
 	if _rock_root:
 		_rock_root.position = _rock_base_position
 		_rock_root.visible = false
+	if _rock_shadow:
+		_rock_shadow.visible = false
 	show_top_warning(false)
 
 func _reset_obstacle() -> void:
@@ -135,6 +178,21 @@ func _reset_obstacle() -> void:
 	if _rock_root:
 		_rock_root.position = _rock_base_position
 		_rock_root.visible = false
+	if _rock_shadow:
+		_rock_shadow.visible = false
+
+func _soft_shadow_texture() -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	gradient.offsets = PackedFloat32Array([0.0, 1.0])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.width = 64
+	texture.height = 64
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	return texture
 
 func _stone_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()

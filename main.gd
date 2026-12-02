@@ -35,15 +35,29 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.0, 1.0, 0.01) var wet_slip_chance := 0.5
 @export_range(0.0, 2.0, 0.01) var wet_normal_slip_interval := 0.5
 @export_range(0.1, 2.0, 0.01) var big_step_time_multiplier := 1.5
-@export_range(0.0, 0.5, 0.01) var big_step_charge_lift := 0.22
 @export_range(0.0, 15.0, 0.1) var big_step_camera_lean_deg := 3.0
-@export_range(0.0, 0.3, 0.01) var big_step_foot_lift_bonus := 0.10
+
+@export_group("Big step feel")
+@export_range(0.0, 0.8, 0.01) var big_step_foot_arc_height := 0.30
+@export_range(0.0, 1.5, 0.01) var big_step_foot_reach := 0.44
+@export_range(0.0, 0.6, 0.01) var big_step_charge_hover_height := 0.18
+@export_range(0.1, 8.0, 0.05) var big_step_charge_ease := 2.6
+@export_range(0.0, 0.3, 0.01) var big_step_charge_dip := 0.045
+@export_range(0.0, 0.3, 0.01) var big_step_charge_back := 0.05
+@export_range(0.0, 0.5, 0.01) var big_step_camera_lunge_strength := 0.14
+@export_range(0.0, 0.3, 0.01) var big_step_camera_dip := 0.11
+@export_range(0.0, 10.0, 0.1) var big_step_camera_tilt_deg := 3.6
+@export_range(0.0, 10.0, 0.1) var big_step_landing_lean_deg := 1.8
+@export_range(0.0, 10.0, 0.1) var big_step_fov_kick := 3.0
+@export_range(0.0, 0.5, 0.01) var big_step_camera_settle_time := 0.16
 
 # Node references (filled in by @onready).
 @onready var player: Node3D = $Player
 @onready var head: Node3D = $Player/Head
 @onready var camera_bob: Node3D = $Player/Head/CameraBob
+@onready var camera: Camera3D = $Player/Head/CameraBob/Camera
 @onready var feet: Node = $Player/Feet
+@onready var stairs: Node3D = $Stairs
 @onready var stamina: Node = $Stamina
 @onready var darkness: Node = $DarknessLayer
 @onready var section: Node = $SectionOne
@@ -77,12 +91,19 @@ var _charge_tween: Tween
 var _is_big_step := false
 var _stride_start := -1
 var _stride_end := -1
+var _big_charge_active := false
+
+var _base_fov := 75.0
+var _fov_tween: Tween
+var _target_outline: MeshInstance3D
+var _wind_debug_state := "idle"
 
 # --- Lifecycle ------------------------------------------------------------
 
 func _ready() -> void:
 	_start_position = player.position
 	_head_base_position = head.position
+	_base_fov = camera.fov
 	stamina.connect("exhausted", _on_stamina_exhausted)
 	darkness.connect("caught", _on_darkness_caught)
 	_capture_mouse()
@@ -91,6 +112,12 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _hold_active:
 		_hold_time += delta
+		var max_progress := 1.0 if _can_start_big_charge() else 0.22
+		var progress := minf(_hold_time / maxf(0.01, big_step_hold_time), max_progress)
+		feet.call("update_charge", progress, big_step_charge_ease)
+		if not _big_charge_active and _hold_time >= big_step_hold_time \
+				and _can_start_big_charge():
+			_begin_big_charge()
 
 func _unhandled_input(event: InputEvent) -> void:
 	# The shrine is a modal choice: block look and route the step buttons to it.
@@ -223,12 +250,14 @@ func _on_foot_released(foot: int) -> void:
 	_hold_active = false
 	_hold_foot = -1
 	_hold_time = 0.0
-	_end_hold_cue()
+	_end_hold_cue(false)
 	_update_debug_label()
 
 	if _caught or shrine.call("is_active"):
+		feet.call("cancel_charge")
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
+		feet.call("cancel_charge")
 		return
 	_request_step(foot, held_for >= big_step_hold_time)
 
@@ -244,21 +273,62 @@ func _begin_brace() -> void:
 func is_bracing() -> bool:
 	return _brace_active
 
+## Debug hook used by the wind gust state machine.
+func set_wind_debug_state(state: String) -> void:
+	if _wind_debug_state == state:
+		return
+	_wind_debug_state = state
+	_update_debug_label()
+
 func _begin_hold_cue(foot: int) -> void:
 	if _charge_tween and _charge_tween.is_valid():
 		_charge_tween.kill()
+	_charge_tween = null
+	_big_charge_active = false
+	# The target starts at one stair; the leg starts its continuous stretch
+	# toward the two-stair hover point.
+	_show_step_target(_step_count + 1)
+	feet.call("begin_charge", foot, big_step_charge_hover_height)
+
+func _begin_big_charge() -> void:
+	if _big_charge_active or _hold_foot < 0:
+		return
+	_big_charge_active = true
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+	_reset_fov()
+	camera_bob.position = Vector3.ZERO
+	camera_bob.rotation = Vector3.ZERO
 	_charge_tween = create_tween()
 	_charge_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_charge_tween.tween_property(camera_bob, "rotation:x",
 		deg_to_rad(big_step_camera_lean_deg), 0.15)
-	feet.call("play_charge", foot, big_step_charge_lift)
+	_charge_tween.parallel().tween_property(camera_bob, "position:y",
+		-big_step_charge_dip, 0.15)
+	_charge_tween.parallel().tween_property(camera_bob, "position:z",
+		big_step_charge_back, 0.15)
+	_show_step_target(_step_count + 2)
 
-func _end_hold_cue() -> void:
+func _can_start_big_charge() -> bool:
+	if _hold_foot < 0 or _hold_foot == _last_foot:
+		return false
+	if not _can_use_big_step():
+		return false
+	var next_shrine := int(shrine.call("next_shrine_step", _step_count))
+	if next_shrine > _step_count and _step_count + 2 > next_shrine:
+		return false
+	return true
+
+func _end_hold_cue(reset_foot: bool = true) -> void:
 	if _charge_tween and _charge_tween.is_valid():
 		_charge_tween.kill()
 	_charge_tween = null
-	camera_bob.rotation.x = 0.0
-	feet.call("cancel_charge")
+	_big_charge_active = false
+	camera_bob.position = Vector3.ZERO
+	camera_bob.rotation = Vector3.ZERO
+	if reset_foot:
+		feet.call("cancel_charge")
+	_hide_step_target()
 
 func _cancel_hold() -> void:
 	_hold_active = false
@@ -275,16 +345,20 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 	# Ignore everything while stepping, stumbling, caught, exhausted, at the
 	# shrine, or at the top.
 	if _caught or shrine.call("is_active"):
+		feet.call("cancel_charge")
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
+		feet.call("cancel_charge")
 		return
 	if not bool(stamina.call("can_step")):
+		feet.call("cancel_charge")
 		return
 
 	# Same foot twice in a row: stumble instead of climbing.
 	if foot == _last_foot:
 		# Sure Footing consumes a free stumble instead of locking input.
 		if bool(upgrades.call("consume_sure_footing")):
+			feet.call("cancel_charge")
 			_update_debug_label()
 			return
 		_stumble(foot)
@@ -343,6 +417,8 @@ func interrupt_stride_at(step_number: int) -> void:
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1
+	_reset_fov()
+	_hide_step_target()
 	feet.call("reset_feet")
 	_update_debug_label()
 
@@ -388,7 +464,8 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false) -> 
 
 	_play_step_bob(foot, step_time, heaviness)
 	if is_big_step:
-		feet.call("play_big_step", foot, step_time, big_step_foot_lift_bonus)
+		feet.call("play_big_step", foot, step_time,
+			big_step_foot_arc_height, big_step_foot_reach, step_size)
 	else:
 		feet.call("play_step", foot, step_time)
 
@@ -398,6 +475,8 @@ func _on_step_finished() -> void:
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1
+	_reset_fov()
+	_hide_step_target()
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
 		darkness.call("set_paused", true)
@@ -409,6 +488,11 @@ func _on_step_finished() -> void:
 	_update_debug_label()
 
 func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
+	# Big strides get a lunge: push forward/up, then dip and settle heavily.
+	if _is_big_step:
+		_play_big_step_bob(foot, duration)
+		return
+
 	# Normal steps keep the original lift/roll. Low-stamina steps take longer
 	# and add a deeper downward dip on top of the step, making them feel heavy.
 	if _bob_tween and _bob_tween.is_valid():
@@ -434,6 +518,103 @@ func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
 		_bob_tween.tween_property(camera_bob, "position:y", dip, dip_time)
 		_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, dip_time)
 		_bob_tween.tween_property(camera_bob, "position:y", 0.0, settle_time)
+
+func _play_big_step_bob(foot: int, duration: float) -> void:
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+	_reset_fov()
+
+	var side := 1.0 if foot == Foot.LEFT else -1.0
+	var tilt := deg_to_rad(big_step_camera_tilt_deg) * side
+	var forward := -big_step_camera_lunge_strength
+	var push_time := duration * 0.55
+	var dip_time := duration - push_time
+	var settle := big_step_camera_settle_time
+	var push_pitch := deg_to_rad(-big_step_camera_lean_deg * 0.8)
+	var land_pitch := deg_to_rad(big_step_landing_lean_deg)
+
+	_bob_tween = create_tween()
+	_bob_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_bob_tween.tween_property(camera_bob, "position",
+		Vector3(0.0, big_step_camera_lunge_strength * 0.7, forward), push_time)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", push_pitch, push_time)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt, push_time)
+	_bob_tween.tween_property(camera_bob, "position",
+		Vector3(0.0, -big_step_camera_dip, 0.0), dip_time)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", land_pitch, dip_time)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt * 0.45, dip_time)
+	_bob_tween.tween_property(camera_bob, "position", Vector3.ZERO, settle) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", 0.0, settle)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, settle)
+
+	if absf(big_step_fov_kick) > 0.01:
+		_fov_tween = create_tween()
+		_fov_tween.tween_property(camera, "fov", _base_fov + big_step_fov_kick,
+			duration * 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_fov_tween.tween_property(camera, "fov", _base_fov,
+			duration * 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _reset_fov() -> void:
+	if _fov_tween and _fov_tween.is_valid():
+		_fov_tween.kill()
+	_fov_tween = null
+	if camera:
+		camera.fov = _base_fov
+
+# --- Big-step target highlight -------------------------------------------
+
+func _show_step_target(target_step: int) -> void:
+	if target_step <= _step_count or target_step > Stairs.STEP_COUNT or stairs == null:
+		_hide_step_target()
+		return
+	var step_node := stairs.get_child(target_step - 1) as MeshInstance3D
+	if step_node == null or not (step_node.mesh is BoxMesh):
+		_hide_step_target()
+		return
+	var box := step_node.mesh as BoxMesh
+	if _target_outline == null:
+		_target_outline = MeshInstance3D.new()
+		_target_outline.name = "BigStepTarget"
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		material.albedo_color = Color(0.55, 0.8, 1.0, 0.45)
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_target_outline.material_override = material
+		_target_outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_target_outline)
+
+	var size := Vector3(box.size.x + 0.05, 0.04, box.size.z + 0.05)
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var corners := [
+		Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz),
+		Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz),
+		Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz),
+		Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
+	]
+	var edges := [
+		[0, 1], [1, 2], [2, 3], [3, 0],
+		[4, 5], [5, 6], [6, 7], [7, 4],
+		[0, 4], [1, 5], [2, 6], [3, 7],
+	]
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES, _target_outline.material_override)
+	for edge in edges:
+		mesh.surface_add_vertex(corners[edge[0]])
+		mesh.surface_add_vertex(corners[edge[1]])
+	mesh.surface_end()
+	_target_outline.mesh = mesh
+	_target_outline.position = Vector3(
+		0.0, step_node.global_position.y + box.size.y * 0.5 + 0.03,
+		step_node.global_position.z)
+	_target_outline.visible = true
+
+func _hide_step_target() -> void:
+	if _target_outline:
+		_target_outline.visible = false
 
 # --- Stumble --------------------------------------------------------------
 
@@ -493,6 +674,8 @@ func _on_stamina_exhausted() -> void:
 
 func _on_darkness_caught() -> void:
 	_cancel_hold()
+	_reset_fov()
+	_hide_step_target()
 	_caught = true
 	_state = State.IDLE
 	_update_debug_label()
@@ -508,6 +691,8 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 
 	_cancel_hold()
 	var blocked := false if ignore_iron_shell else bool(upgrades.call("consume_iron_shell"))
+	_reset_fov()
+	_hide_step_target()
 	if steps_back > 0 and not blocked:
 		if _step_tween and _step_tween.is_valid():
 			_step_tween.kill()
@@ -531,6 +716,8 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 ## Shrine calls this before turning the camera left.
 func prepare_for_shrine() -> void:
 	_cancel_hold()
+	_reset_fov()
+	_hide_step_target()
 	if _sag_tween and _sag_tween.is_valid():
 		_sag_tween.kill()
 	head.position = _head_base_position
@@ -587,6 +774,8 @@ func _restart_at_checkpoint() -> void:
 
 func _prepare_restart_position(step: int) -> void:
 	_cancel_hold()
+	_reset_fov()
+	_hide_step_target()
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
 	if _bob_tween and _bob_tween.is_valid():
@@ -648,4 +837,6 @@ func _update_debug_label() -> void:
 	var checkpoint := "yes" if bool(shrine.call("has_checkpoint")) else "no"
 	text += "\nSection %d    Darkness speed %.3f    Seed %d    Checkpoint: %s" \
 		% [section_number, dark_speed, run_seed, checkpoint]
+	text += "\nBrace: %s    Gust: %s" \
+		% ["yes" if _brace_active else "no", _wind_debug_state]
 	debug_label.text = text

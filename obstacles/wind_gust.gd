@@ -1,28 +1,46 @@
 extends "res://obstacles/obstacle.gd"
-## Wind gust. A zone around the marker pushes a player unless they are bracing
-## (both step buttons held). The zone is a visible grey volume with a WIND label
-## and a centered brace notice that turns green when bracing.
+## Wind gust. A visible zone warns, then blows for a short active window. A
+## brace latched at any point during the warning/active window cancels the push
+## entirely. After the wind, the notice and zone fade out.
+
+enum WindState { IDLE, WARNING, ACTIVE, PASSED }
 
 @export_group("Wind gust")
 @export var gust_period := 4.0
 @export var warning_lead := 2.5
+@export var gust_duration := 1.2
+@export var passed_notice_time := 0.8
+@export var pass_fade_time := 0.4
 @export var gust_knockback := 3
 @export var gust_stamina_loss := 10.0
 ## The wind zone is this many steps wide around the gust marker, so it follows
 ## whichever step the player is currently standing on inside the zone.
 @export var gust_zone_radius_steps := 4
-@export_range(0.1, 3.0, 0.05) var gust_notice_time := 0.9
 
+var _state := WindState.IDLE
 var _time := 0.0
 var _next_gust := 0.0
-var _warned := false
-var _gust_notice_left := 0.0
+var _active_left := 0.0
+var _pass_left := 0.0
+var _notice_fade_left := 0.0
+var _box_fade_left := 0.0
+var _braced_during := false
+var _warning_beeped := false
+var _show_passed_notice := false
+
 var _zone_box: MeshInstance3D
+var _zone_material: StandardMaterial3D
+var _zone_label: Label3D
 var _notice: Label
+var _timer_bar: ProgressBar
+var _zone_alpha := 0.16
 
 func _build() -> void:
 	_next_gust = gust_period
 	_notice = _main.get_node_or_null("UI/WindNotice") as Label
+	_timer_bar = _main.get_node_or_null("UI/WindTimer") as ProgressBar
+	if _timer_bar:
+		_timer_bar.visible = false
 	var low_step := clampi(step_number - gust_zone_radius_steps, 1, Stairs.STEP_COUNT)
 	var high_step := clampi(step_number + gust_zone_radius_steps, 1, Stairs.STEP_COUNT)
 	var low_node := _step_node(low_step)
@@ -43,32 +61,32 @@ func _build() -> void:
 
 	var zone_mesh := BoxMesh.new()
 	zone_mesh.size = size
-	var zone_material := StandardMaterial3D.new()
-	zone_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	zone_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	zone_material.albedo_color = Color(0.55, 0.58, 0.62, 0.16)
-	zone_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	zone_material.no_depth_test = false
+	_zone_material = StandardMaterial3D.new()
+	_zone_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_zone_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_zone_material.albedo_color = Color(0.55, 0.58, 0.62, _zone_alpha)
+	_zone_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_zone_material.no_depth_test = false
 
 	_zone_box = MeshInstance3D.new()
 	_zone_box.name = "WindZone"
 	_zone_box.mesh = zone_mesh
-	_zone_box.material_override = zone_material
+	_zone_box.material_override = _zone_material
 	_zone_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_zone_box.visible = false
 	add_child(_zone_box)
 	_zone_box.position = center
 
-	var label := Label3D.new()
-	label.name = "WindLabel"
-	label.text = "WIND"
-	label.font_size = 64
-	label.pixel_size = 0.004
-	label.modulate = Color(0.82, 0.88, 0.95, 0.9)
-	label.outline_size = 12
-	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label.no_depth_test = true
-	_zone_box.add_child(label)
+	_zone_label = Label3D.new()
+	_zone_label.name = "WindLabel"
+	_zone_label.text = "WIND"
+	_zone_label.font_size = 64
+	_zone_label.pixel_size = 0.004
+	_zone_label.modulate = Color(0.82, 0.88, 0.95, 0.9)
+	_zone_label.outline_size = 12
+	_zone_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_zone_label.no_depth_test = true
+	_zone_box.add_child(_zone_label)
 
 	var silhouette_mesh := BoxMesh.new()
 	silhouette_mesh.size = size
@@ -81,40 +99,86 @@ func _process_obstacle(delta: float) -> void:
 	var distance := absi(_main_step() - step_number)
 	var in_zone := distance <= gust_zone_radius_steps and not caught
 	var bracing := bool(_main.call("is_bracing"))
-	var exposed := in_zone and not bracing
 	var until_gust := _next_gust - _time
-	var warning := in_zone and until_gust <= warning_lead and until_gust >= 0.0
-	var gusting := _gust_notice_left > 0.0
-	_gust_notice_left = maxf(0.0, _gust_notice_left - delta)
 
-	# Existing beep behavior: only while exposed, never while braced.
-	if not exposed:
-		_warned = false
-	elif not _warned and until_gust <= warning_lead:
-		_warned = true
-		beep()
+	if (_state == WindState.IDLE or _state == WindState.PASSED) \
+			and until_gust <= warning_lead and until_gust > 0.0:
+		_enter_warning()
+	if _time >= _next_gust and (_state == WindState.WARNING or _state == WindState.IDLE):
+		_enter_active(in_zone, bracing)
 
-	if _time >= _next_gust:
-		_next_gust += gust_period
-		_warned = false
-		if in_zone:
-			_gust()
-			_gust_notice_left = gust_notice_time
+	if _state == WindState.WARNING:
+		if in_zone and bracing:
+			_braced_during = true
+		if in_zone and not bracing and not _warning_beeped:
+			_warning_beeped = true
+			beep()
+	elif _state == WindState.ACTIVE:
+		if in_zone and bracing:
+			_braced_during = true
+		_active_left = maxf(0.0, _active_left - delta)
+		if _active_left <= 0.0:
+			_end_active(in_zone)
+	elif _state == WindState.PASSED:
+		if _pass_left > 0.0:
+			_pass_left = maxf(0.0, _pass_left - delta)
+			if _pass_left <= 0.0:
+				_notice_fade_left = pass_fade_time
+		elif _notice_fade_left > 0.0:
+			_notice_fade_left = maxf(0.0, _notice_fade_left - delta)
+		_box_fade_left = maxf(0.0, _box_fade_left - delta)
+		if _pass_left <= 0.0 and _notice_fade_left <= 0.0:
+			_state = WindState.IDLE
+			_show_passed_notice = false
+			_set_debug_state("idle")
+			if _notice:
+				_notice.visible = false
+			if _timer_bar:
+				_timer_bar.visible = false
 
-	_set_brace_notice(in_zone and not caught and (warning or gusting), bracing)
+	_update_notice(in_zone, bracing)
+	_update_zone(in_zone)
 
-	if _zone_box:
-		var detail := in_zone or _is_in_spotlight(_zone_box.global_position)
-		_detail_visible = detail
-		_zone_box.visible = detail
+func _enter_warning() -> void:
+	_state = WindState.WARNING
+	_braced_during = false
+	_warning_beeped = false
+	_active_left = 0.0
+	_pass_left = 0.0
+	_notice_fade_left = 0.0
+	_box_fade_left = 0.0
+	_show_passed_notice = false
+	if _timer_bar:
+		_timer_bar.visible = false
+	_set_debug_state("warning")
 
-func _set_brace_notice(show_notice: bool, bracing: bool) -> void:
-	if _notice == null:
-		return
-	_notice.visible = show_notice
-	if show_notice:
-		_notice.modulate = Color(0.5, 1.0, 0.5, 1.0) if bracing \
-			else Color(1.0, 0.55, 0.3, 1.0)
+func _enter_active(in_zone: bool, bracing: bool) -> void:
+	_state = WindState.ACTIVE
+	_active_left = gust_duration
+	_warning_beeped = false
+	_braced_during = _braced_during or (in_zone and bracing)
+	_next_gust += gust_period
+	if _timer_bar:
+		_timer_bar.visible = true
+		_timer_bar.value = 100.0
+	_set_debug_state("active")
+
+func _end_active(in_zone: bool) -> void:
+	var braced := _braced_during or bool(_main.call("is_bracing"))
+	if in_zone and not braced and not _is_caught():
+		_gust()
+	_state = WindState.PASSED
+	_show_passed_notice = in_zone
+	_pass_left = passed_notice_time
+	_notice_fade_left = 0.0
+	_box_fade_left = pass_fade_time
+	if _timer_bar:
+		_timer_bar.visible = false
+	_set_debug_state("idle")
+	if _notice:
+		_notice.visible = _show_passed_notice
+		_notice.text = "Wind passed"
+		_notice.modulate = Color(0.6, 1.0, 0.6, 1.0)
 
 func _gust() -> void:
 	var distance := absi(_main_step() - step_number)
@@ -124,12 +188,65 @@ func _gust() -> void:
 		return
 	apply_hit(gust_knockback, gust_stamina_loss)
 
+func _update_notice(in_zone: bool, bracing: bool) -> void:
+	if _notice == null:
+		return
+	if _state == WindState.WARNING or _state == WindState.ACTIVE:
+		var show := in_zone and not _is_caught()
+		_notice.visible = show
+		if show:
+			_notice.text = "BRACE! Hold both buttons"
+			_notice.modulate = Color(0.5, 1.0, 0.5, 1.0) if bracing \
+				else Color(1.0, 0.55, 0.3, 1.0)
+		if _timer_bar:
+			_timer_bar.visible = show and _state == WindState.ACTIVE
+			if _state == WindState.ACTIVE:
+				_timer_bar.value = 100.0 * clampf(
+					_active_left / maxf(0.01, gust_duration), 0.0, 1.0)
+	elif _state == WindState.PASSED:
+		var alpha := 1.0
+		if _pass_left <= 0.0:
+			alpha = clampf(_notice_fade_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
+		_notice.visible = _show_passed_notice and alpha > 0.0
+		_notice.text = "Wind passed"
+		_notice.modulate = Color(0.6, 1.0, 0.6, alpha)
+		if _timer_bar:
+			_timer_bar.visible = false
+
+func _update_zone(in_zone: bool) -> void:
+	if _zone_box == null:
+		return
+	var detail := in_zone or _is_in_spotlight(_zone_box.global_position)
+	_detail_visible = detail
+	if _state == WindState.PASSED:
+		var fade := clampf(_box_fade_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
+		_zone_material.albedo_color.a = _zone_alpha * fade
+		_zone_label.modulate.a = 0.9 * fade
+		_zone_box.visible = detail and fade > 0.0
+	else:
+		_zone_material.albedo_color.a = _zone_alpha
+		_zone_label.modulate.a = 0.9
+		_zone_box.visible = detail
+
+func _set_debug_state(state: String) -> void:
+	if _main:
+		_main.call("set_wind_debug_state", state)
+
 func _reset_obstacle() -> void:
 	_time = 0.0
 	_next_gust = gust_period
-	_warned = false
-	_gust_notice_left = 0.0
+	_state = WindState.IDLE
+	_active_left = 0.0
+	_pass_left = 0.0
+	_notice_fade_left = 0.0
+	_box_fade_left = 0.0
+	_braced_during = false
+	_warning_beeped = false
+	_show_passed_notice = false
 	if _notice:
 		_notice.visible = false
+	if _timer_bar:
+		_timer_bar.visible = false
 	if _zone_box:
 		_zone_box.visible = false
+	_set_debug_state("idle")
