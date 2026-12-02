@@ -25,6 +25,10 @@ signal caught
 @export_range(0.0, 1.0, 0.01) var pulse_strength := 0.35
 @export_range(0.0, 1.0, 0.01) var pulse_threshold := 0.55
 
+@export_group("Stumble pulse")
+@export_range(0.05, 2.0, 0.01) var stumble_pulse_time := 0.35
+@export_range(0.0, 1.0, 0.01) var stumble_pulse_strength := 0.8
+
 @export_group("Dread audio")
 ## Assign a looping low drone here, or directly on the DreadPlayer node.
 @export var dread_stream: AudioStream
@@ -43,6 +47,9 @@ var _time_since_step := 0.0
 var _time := 0.0
 var _caught := false
 var _paused := false
+var _rise_speed_multiplier := 1.0
+var _stumble_pulse := 0.0
+var _fade_tween: Tween
 var _material: ShaderMaterial
 var _debug_label: Label
 var _dread_player: AudioStreamPlayer
@@ -60,12 +67,14 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _stumble_pulse > 0.0:
+		_stumble_pulse = maxf(0.0, _stumble_pulse - delta / maxf(0.01, stumble_pulse_time))
 	if _caught or _paused:
 		return
 
 	_time_since_step += delta
 	if _time_since_step >= grace_time:
-		_darkness = minf(catch_threshold, _darkness + rise_speed * delta)
+		_darkness = minf(catch_threshold, _darkness + rise_speed * _rise_speed_multiplier * delta)
 
 	_apply_visuals()
 	_update_debug_label()
@@ -88,9 +97,36 @@ func on_step_taken() -> void:
 func is_caught() -> bool:
 	return _caught
 
+## Instant darkness gain + short vignette pulse, used by main.gd on a stumble.
+func add_stumble_penalty(amount: float) -> void:
+	if _caught:
+		return
+	_darkness = minf(catch_threshold, _darkness + maxf(0.0, amount))
+	_stumble_pulse = 1.0
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
+	if _darkness >= catch_threshold:
+		_set_caught()
+
 ## main.gd pauses darkness once the summit is reached.
 func set_paused(value: bool) -> void:
 	_paused = value
+
+## Item hook: Deep Lungs makes darkness creep faster.
+func set_rise_speed_multiplier(value: float) -> void:
+	_rise_speed_multiplier = maxf(0.0, value)
+
+## Shrine hook: pause the chase and fade the vignette back to zero.
+func fade_to_zero(duration: float) -> void:
+	if _caught:
+		return
+	_paused = true
+	if _fade_tween and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_tween = create_tween()
+	_fade_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_fade_tween.tween_method(_set_darkness_value, _darkness, 0.0, maxf(0.01, duration))
 
 ## Restart support: clear darkness and hide the caught screen.
 func reset_darkness() -> void:
@@ -98,12 +134,22 @@ func reset_darkness() -> void:
 	_paused = false
 	_darkness = 0.0
 	_time_since_step = 0.0
+	_stumble_pulse = 0.0
+	if _fade_tween and _fade_tween.is_valid():
+		_fade_tween.kill()
+	_fade_tween = null
 	caught_ui.visible = false
 	_apply_visuals()
 	_update_debug_label()
 	_update_dread_audio()
 
 # --- Internals ------------------------------------------------------------
+
+func _set_darkness_value(value: float) -> void:
+	_darkness = clampf(value, 0.0, catch_threshold)
+	_apply_visuals()
+	_update_debug_label()
+	_update_dread_audio()
 
 func _set_caught() -> void:
 	_caught = true
@@ -132,6 +178,8 @@ func _apply_visuals() -> void:
 	_material.set_shader_parameter("darkness", visual_darkness)
 	_material.set_shader_parameter("desaturation", max_desaturation * visual_darkness)
 	_material.set_shader_parameter("pulse", pulse)
+	_material.set_shader_parameter("stumble_pulse",
+		clampf(_stumble_pulse * stumble_pulse_strength, 0.0, 1.0))
 
 func _update_debug_label() -> void:
 	if _debug_label == null:

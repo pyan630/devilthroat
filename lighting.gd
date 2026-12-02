@@ -2,9 +2,10 @@ extends Node3D
 ## Moody, focused lighting for the stair climb.
 ##
 ## A warm spotlight hovers above the player, follows them up the staircase and
-## pools light on the feet and the next few steps. The exported values below are
-## applied to the child SpotLight3D and to the WorldEnvironment fog every frame,
-## so they can also be tweaked live in the remote inspector.
+## is tilted forward to pool light on the next 6-8 steps (plus the feet), with a
+## soft edge into blackness. The exported values below are applied to the child
+## SpotLight3D and to the WorldEnvironment fog every frame, so they can also be
+## tweaked live in the remote inspector.
 
 @export_group("Target")
 @export var target_path: NodePath
@@ -13,9 +14,14 @@ extends Node3D
 @export var follow_offset := Vector3(0.0, 3.2, -0.6)
 
 @export_group("Spotlight")
-@export_range(1.0, 30.0, 0.1) var spot_range_m := 9.0
-@export_range(1.0, 90.0, 0.5) var spot_angle_deg := 26.0
+@export_range(1.0, 30.0, 0.1) var spot_range_m := 12.0
+@export_range(1.0, 90.0, 0.5) var spot_angle_deg := 36.0
+## Degrees forward from straight down. Larger values push the pool farther up
+## the staircase and leave the immediate feet darker.
+@export_range(0.0, 85.0, 0.5) var spot_tilt_deg := 38.0
 @export_range(0.0, 50.0, 0.1) var spot_energy := 6.0
+@export_range(0.05, 4.0, 0.05) var spot_edge_softness := 1.6
+@export_range(0.05, 4.0, 0.05) var spot_range_softness := 1.4
 
 @export_group("Fog")
 @export_range(0.0, 0.2, 0.0005) var fog_density := 0.02
@@ -29,6 +35,8 @@ var _spotlight: SpotLight3D
 var _environment: Environment
 var _base_energy := 0.0
 var _time := 0.0
+var _ember_angle_bonus := 0.0
+var _ember_range_bonus := 0.0
 
 func _ready() -> void:
 	_target = get_node_or_null(target_path) as Node3D
@@ -48,12 +56,21 @@ func _process(delta: float) -> void:
 func _apply_settings() -> void:
 	if _spotlight == null:
 		return
-	_spotlight.spot_range = spot_range_m
-	_spotlight.spot_angle = spot_angle_deg
+	_spotlight.spot_range = spot_range_m + _ember_range_bonus
+	_spotlight.spot_angle = clampf(spot_angle_deg + _ember_angle_bonus, 1.0, 90.0)
+	_spotlight.rotation_degrees = Vector3(-90.0 + spot_tilt_deg, 0.0, 0.0)
+	_spotlight.spot_angle_attenuation = spot_edge_softness
+	_spotlight.spot_attenuation = spot_range_softness
 	_base_energy = spot_energy
 
 	if _environment:
 		_environment.volumetric_fog_density = fog_density
+
+## Item hook: Ember widens/lengthens the spotlight circle.
+func set_ember_bonus(angle_bonus: float, range_bonus: float) -> void:
+	_ember_angle_bonus = angle_bonus
+	_ember_range_bonus = range_bonus
+	_apply_settings()
 
 func _update_follow() -> void:
 	# The light stays a fixed offset above/ahead of the player as they climb.

@@ -1,9 +1,10 @@
 extends Node3D
 ## Stepping prototype controller.
 ##
-## The player never walks freely: every input climbs exactly one stair with the
-## left or right foot, and the feet must alternate. Using the same foot twice in
-## a row makes the player stumble and locks input for a moment.
+## The player never walks freely: tapping a foot button climbs one stair with
+## that foot. Holding a button for at least big_step_hold_time, then releasing,
+## strides two stairs. Feet must alternate; using the same foot twice stumbles.
+## Holding both buttons braces instead of stepping.
 ##
 ## Stamina and darkness are separate systems (stamina.gd, darkness.gd); this
 ## script only wires their step hooks and the caught/restart flow.
@@ -24,6 +25,19 @@ const PITCH_LIMIT := deg_to_rad(70.0) # cannot flip over
 enum Foot { LEFT, RIGHT }
 enum State { IDLE, STEPPING, STUMBLING }
 
+@export_group("Stumble penalty")
+@export_range(0.0, 100.0, 1.0) var stumble_stamina_cost := 15.0
+@export_range(0.0, 1.0, 0.01) var stumble_darkness_gain := 0.15
+
+@export_group("Big step")
+@export_range(0.1, 1.5, 0.01) var big_step_hold_time := 0.35
+@export_range(1.0, 5.0, 0.05) var big_step_stamina_multiplier := 2.5
+@export_range(0.0, 1.0, 0.01) var wet_slip_chance := 0.5
+@export_range(0.1, 2.0, 0.01) var big_step_time_multiplier := 1.5
+@export_range(0.0, 0.5, 0.01) var big_step_charge_lift := 0.22
+@export_range(0.0, 15.0, 0.1) var big_step_camera_lean_deg := 3.0
+@export_range(0.0, 0.3, 0.01) var big_step_foot_lift_bonus := 0.10
+
 # Node references (filled in by @onready).
 @onready var player: Node3D = $Player
 @onready var head: Node3D = $Player/Head
@@ -31,6 +45,9 @@ enum State { IDLE, STEPPING, STUMBLING }
 @onready var feet: Node = $Player/Feet
 @onready var stamina: Node = $Stamina
 @onready var darkness: Node = $DarknessLayer
+@onready var section: Node = $SectionOne
+@onready var shrine: Node = $Shrine
+@onready var upgrades: Node = $Upgrades
 @onready var debug_label: Label = $UI/DebugLabel
 
 # Runtime state.
@@ -47,6 +64,16 @@ var _step_tween: Tween
 var _bob_tween: Tween
 var _sag_tween: Tween
 
+# Hold-to-stride state.
+var _left_held := false
+var _right_held := false
+var _hold_active := false
+var _hold_foot := -1
+var _hold_time := 0.0
+var _brace_active := false
+var _charge_tween: Tween
+var _is_big_step := false
+
 # --- Lifecycle ------------------------------------------------------------
 
 func _ready() -> void:
@@ -57,7 +84,23 @@ func _ready() -> void:
 	_capture_mouse()
 	_update_debug_label()
 
+func _process(delta: float) -> void:
+	if _hold_active:
+		_hold_time += delta
+
 func _unhandled_input(event: InputEvent) -> void:
+	# The shrine is a modal choice: block look and route the step buttons to it.
+	if shrine.call("is_active"):
+		if event.is_action_pressed("ui_cancel"):
+			_release_mouse()
+		elif event.is_action_pressed("step_left"):
+			_capture_mouse()
+			shrine.call("choose", 0)
+		elif event.is_action_pressed("step_right"):
+			_capture_mouse()
+			shrine.call("choose", 1)
+		return
+
 	# Mouse look only while the cursor is captured.
 	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
 		# Capturing warps the cursor to the window centre and can emit one
@@ -84,17 +127,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	# Left mouse / L1 = left foot, right mouse / L2 = right foot.
-	# While caught, the same buttons restart the climb.
+	# Press starts a charge; release performs the step. Holding both is reserved
+	# for bracing and must never become a big step.
 	if event.is_action_pressed("step_left"):
 		if _caught:
 			_restart_from_bottom()
 		else:
-			_request_step(Foot.LEFT)
+			_on_foot_pressed(Foot.LEFT)
 	elif event.is_action_pressed("step_right"):
 		if _caught:
 			_restart_from_bottom()
 		else:
-			_request_step(Foot.RIGHT)
+			_on_foot_pressed(Foot.RIGHT)
+	elif event.is_action_released("step_left"):
+		_on_foot_released(Foot.LEFT)
+	elif event.is_action_released("step_right"):
+		_on_foot_released(Foot.RIGHT)
 
 # --- Mouse look -----------------------------------------------------------
 
@@ -103,6 +151,8 @@ func _capture_mouse() -> void:
 	_skip_mouse_motion = true
 
 func _release_mouse() -> void:
+	# Releasing the cursor always abandons a held stride/foot charge.
+	_cancel_hold()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
 func _look(relative: Vector2) -> void:
@@ -117,11 +167,106 @@ func _apply_look() -> void:
 	player.rotation.y = _yaw
 	head.rotation.x = _pitch
 
+# --- Hold / big-step input ------------------------------------------------
+
+func _on_foot_pressed(foot: int) -> void:
+	if foot == Foot.LEFT:
+		if _left_held:
+			return
+		_left_held = true
+	else:
+		if _right_held:
+			return
+		_right_held = true
+
+	# Both buttons: bracing is reserved for wind, never a stride.
+	if _left_held and _right_held:
+		_begin_brace()
+		return
+
+	if _caught or shrine.call("is_active"):
+		return
+	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
+		return
+	if not bool(stamina.call("can_step")):
+		return
+	if _hold_active:
+		return
+
+	_hold_active = true
+	_hold_foot = foot
+	_hold_time = 0.0
+	_begin_hold_cue(foot)
+	_update_debug_label()
+
+func _on_foot_released(foot: int) -> void:
+	if foot == Foot.LEFT:
+		_left_held = false
+	else:
+		_right_held = false
+
+	# After a brace, releasing one or both buttons must not turn into a step.
+	if _brace_active:
+		if not _left_held and not _right_held:
+			_brace_active = false
+		_update_debug_label()
+		return
+
+	if not _hold_active or _hold_foot != foot:
+		return
+
+	var held_for := _hold_time
+	_hold_active = false
+	_hold_foot = -1
+	_hold_time = 0.0
+	_end_hold_cue()
+	_update_debug_label()
+
+	if _caught or shrine.call("is_active"):
+		return
+	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
+		return
+	_request_step(foot, held_for >= big_step_hold_time)
+
+func _begin_brace() -> void:
+	_hold_active = false
+	_hold_foot = -1
+	_hold_time = 0.0
+	_brace_active = true
+	_end_hold_cue()
+	_update_debug_label()
+
+func _begin_hold_cue(foot: int) -> void:
+	if _charge_tween and _charge_tween.is_valid():
+		_charge_tween.kill()
+	_charge_tween = create_tween()
+	_charge_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_charge_tween.tween_property(camera_bob, "rotation:x",
+		deg_to_rad(big_step_camera_lean_deg), 0.15)
+	feet.call("play_charge", foot, big_step_charge_lift)
+
+func _end_hold_cue() -> void:
+	if _charge_tween and _charge_tween.is_valid():
+		_charge_tween.kill()
+	_charge_tween = null
+	camera_bob.rotation.x = 0.0
+	feet.call("cancel_charge")
+
+func _cancel_hold() -> void:
+	_hold_active = false
+	_hold_foot = -1
+	_hold_time = 0.0
+	_left_held = false
+	_right_held = false
+	_brace_active = false
+	_end_hold_cue()
+
 # --- Stepping -------------------------------------------------------------
 
-func _request_step(foot: int) -> void:
-	# Ignore everything while stepping, stumbling, caught, exhausted, or at the top.
-	if _caught:
+func _request_step(foot: int, wants_big_step: bool = false) -> void:
+	# Ignore everything while stepping, stumbling, caught, exhausted, at the
+	# shrine, or at the top.
+	if _caught or shrine.call("is_active"):
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
 		return
@@ -130,25 +275,50 @@ func _request_step(foot: int) -> void:
 
 	# Same foot twice in a row: stumble instead of climbing.
 	if foot == _last_foot:
+		# Sure Footing consumes a free stumble instead of locking input.
+		if bool(upgrades.call("consume_sure_footing")):
+			_update_debug_label()
+			return
 		_stumble(foot)
 		return
 
-	_perform_step(foot)
+	var use_big_step := wants_big_step and _can_use_big_step()
+	if use_big_step and _is_current_step_wet() and randf() < wet_slip_chance:
+		# A wet big step slips. Sure Footing can absorb the slip entirely.
+		if not bool(upgrades.call("consume_sure_footing")):
+			_stumble(foot)
+		_update_debug_label()
+		return
 
-func _perform_step(foot: int) -> void:
+	_perform_step(foot, 2 if use_big_step else 1, use_big_step)
+
+func _can_use_big_step() -> bool:
+	if _step_count + 2 > Stairs.STEP_COUNT:
+		return false
+	return bool(stamina.call("can_afford_step", big_step_stamina_multiplier))
+
+func _is_current_step_wet() -> bool:
+	return bool(section.call("is_step_wet", _step_count))
+
+func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false) -> void:
 	_state = State.STEPPING
-	_step_count += 1
+	_step_count += step_size
 	_last_foot = foot
+	_is_big_step = is_big_step
 	_update_debug_label()
 
-	# Spend stamina and push the darkness back. Low stamina makes this step
-	# slower and heavier, but the step target itself is unchanged.
-	stamina.call("consume_step")
-	darkness.call("on_step_taken")
+	# Spend stamina and push the darkness back. A big step covers two stairs and
+	# therefore recovers darkness twice, but costs 2.5x stamina by default.
+	var stamina_multiplier := big_step_stamina_multiplier if is_big_step else 1.0
+	stamina.call("consume_step", stamina_multiplier)
+	for i in step_size:
+		darkness.call("on_step_taken")
 	var step_time: float = STEP_TIME * float(stamina.call("get_step_time_scale"))
+	if is_big_step:
+		step_time *= big_step_time_multiplier
 	var heaviness: float = float(stamina.call("get_heaviness"))
 
-	# Move exactly one stair up and one tread forward.
+	# Move exactly one or two stairs up and forward.
 	var target := _start_position + Vector3(
 		0.0,
 		_step_count * Stairs.STEP_HEIGHT,
@@ -160,14 +330,22 @@ func _perform_step(foot: int) -> void:
 	_step_tween.finished.connect(_on_step_finished)
 
 	_play_step_bob(foot, step_time, heaviness)
-	feet.call("play_step", foot, step_time)
+	if is_big_step:
+		feet.call("play_big_step", foot, step_time, big_step_foot_lift_bonus)
+	else:
+		feet.call("play_step", foot, step_time)
 
 func _on_step_finished() -> void:
 	if _state == State.STEPPING:
 		_state = State.IDLE
+	_is_big_step = false
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
 		darkness.call("set_paused", true)
+
+	# Section 1 hazards and the shrine checkpoint.
+	section.call("on_step_reached", _step_count)
+	shrine.call("on_step_reached", _step_count)
 	_update_debug_label()
 
 func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
@@ -200,6 +378,16 @@ func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
 # --- Stumble --------------------------------------------------------------
 
 func _stumble(foot: int) -> void:
+	_cancel_hold()
+	# A real stumble costs stamina and instantly feeds the darkness. Sure
+	# Footing is consumed in _request_step before this function is reached.
+	stamina.call("drain", stumble_stamina_cost)
+	darkness.call("add_stumble_penalty", stumble_darkness_gain)
+
+	# The added darkness can itself reach the catch threshold.
+	if _caught:
+		return
+
 	_state = State.STUMBLING
 	_update_debug_label()
 	_play_stumble_wobble(foot)
@@ -244,14 +432,67 @@ func _on_stamina_exhausted() -> void:
 		_head_base_position.y, sag_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 func _on_darkness_caught() -> void:
+	_cancel_hold()
 	_caught = true
 	_state = State.IDLE
 	_update_debug_label()
+
+# --- Damage / shrine hooks ------------------------------------------------
+
+## Called by SectionOne hazards. Iron Shell can cancel the knockback but not
+## the stamina cost; the camera jolt still happens. The gap fall passes
+## ignore_iron_shell=true because standing on a missing stair is invalid.
+func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = false) -> void:
+	if _caught or shrine.call("is_active"):
+		return
+
+	_cancel_hold()
+	var blocked := false if ignore_iron_shell else bool(upgrades.call("consume_iron_shell"))
+	if steps_back > 0 and not blocked:
+		if _step_tween and _step_tween.is_valid():
+			_step_tween.kill()
+		_step_count = maxi(0, _step_count - steps_back)
+		player.position = _start_position + Vector3(
+			0.0,
+			_step_count * Stairs.STEP_HEIGHT,
+			-_step_count * Stairs.STEP_DEPTH
+		)
+		_last_foot = -1
+		_is_big_step = false
+		_state = State.IDLE
+		feet.call("reset_feet")
+
+	_play_camera_jolt()
+	stamina.call("drain", stamina_loss)
+	_update_debug_label()
+
+## Shrine calls this before turning the camera left.
+func prepare_for_shrine() -> void:
+	_cancel_hold()
+	if _sag_tween and _sag_tween.is_valid():
+		_sag_tween.kill()
+	head.position = _head_base_position
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+	camera_bob.position = Vector3.ZERO
+	camera_bob.rotation = Vector3.ZERO
+
+func _play_camera_jolt() -> void:
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+
+	_bob_tween = create_tween()
+	_bob_tween.set_trans(Tween.TRANS_SINE)
+	_bob_tween.tween_property(camera_bob, "position:y", -0.12, 0.08)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", deg_to_rad(10.0), 0.08)
+	_bob_tween.tween_property(camera_bob, "position:y", 0.0, 0.18)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, 0.18)
 
 # --- Restart --------------------------------------------------------------
 
 func _restart_from_bottom() -> void:
 	# Kill any visual tweens so nothing overrides the reset transforms.
+	_cancel_hold()
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
 	if _bob_tween and _bob_tween.is_valid():
@@ -267,11 +508,15 @@ func _restart_from_bottom() -> void:
 	_step_count = 0
 	_last_foot = -1
 	_state = State.IDLE
+	_is_big_step = false
 	_caught = false
 	_yaw = 0.0
 	_pitch = 0.0
 	_apply_look()
 
+	upgrades.call("reset_upgrades")
+	section.call("reset_section")
+	shrine.call("reset_shrine")
 	feet.call("reset_feet")
 	stamina.call("reset_stamina")
 	darkness.call("reset_darkness")
@@ -290,7 +535,11 @@ func _update_debug_label() -> void:
 			State.STUMBLING:
 				text += "    STUMBLE - input locked"
 			State.STEPPING:
-				text += "    stepping %s" % ("left" if _last_foot == Foot.LEFT else "right")
+				var foot_name := "left" if _last_foot == Foot.LEFT else "right"
+				if _is_big_step:
+					text += "    big stepping %s" % foot_name
+				else:
+					text += "    stepping %s" % foot_name
 			_:
 				if _step_count >= Stairs.STEP_COUNT:
 					text += "    TOP!"
@@ -298,4 +547,8 @@ func _update_debug_label() -> void:
 					text += "    next: either foot"
 				else:
 					text += "    next: %s" % ("right" if _last_foot == Foot.LEFT else "left")
+		if _hold_active:
+			text += "    holding %s" % ("left" if _hold_foot == Foot.LEFT else "right")
+		elif _brace_active:
+			text += "    bracing"
 	debug_label.text = text

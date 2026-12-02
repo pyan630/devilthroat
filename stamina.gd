@@ -7,8 +7,7 @@ extends Node
 ##
 ## main.gd reads get_step_time_scale()/get_heaviness() to make low-stamina
 ## steps slower and heavier, and listens to the exhausted signal for the
-## camera sag. Assign a looping breath stream if you want audio; otherwise the
-## BreathPlayer below is simply an audio hook.
+## camera sag. Upgrades multiply the effective maximum and regeneration rate.
 
 signal exhausted
 signal recovered
@@ -40,11 +39,13 @@ var _stamina := 100.0
 var _time_since_step := 999.0
 var _exhausted := false
 var _exhaust_timer := 0.0
+var _max_stamina_multiplier := 1.0
+var _regen_multiplier := 1.0
 var _stamina_bar: ProgressBar
 var _breath_player: AudioStreamPlayer
 
 func _ready() -> void:
-	_stamina = max_stamina
+	_stamina = get_effective_max_stamina()
 	_stamina_bar = get_node_or_null(stamina_bar_path) as ProgressBar
 	_breath_player = get_node_or_null(breath_player_path) as AudioStreamPlayer
 	if _breath_player and breath_stream and _breath_player.stream == null:
@@ -64,46 +65,78 @@ func _process(delta: float) -> void:
 
 	# Standing still (no new step) regenerates after the delay.
 	if _time_since_step >= regen_delay:
-		_stamina = minf(max_stamina, _stamina + regen_rate * delta)
+		_stamina = minf(get_effective_max_stamina(), _stamina + regen_rate * _regen_multiplier * delta)
 
 	_update_debug_bar()
 	_update_breathing()
 
-# --- Public API used by main.gd ------------------------------------------
+# --- Public API used by main.gd and upgrades.gd ---------------------------
 
 func can_step() -> bool:
 	return not _exhausted
 
+func get_effective_max_stamina() -> float:
+	return max_stamina * _max_stamina_multiplier
+
+## Item hook: Deep Lungs and Iron Shell multiply the 0-100 base max.
+func set_max_stamina_multiplier(value: float) -> void:
+	_max_stamina_multiplier = maxf(0.1, value)
+	_stamina = minf(_stamina, get_effective_max_stamina())
+	_update_debug_bar()
+	_update_breathing()
+
+## Item hook: Second Wind multiplies regeneration speed.
+func set_regen_multiplier(value: float) -> void:
+	_regen_multiplier = maxf(0.0, value)
+
 ## 1.0 at normal stamina, up to low_step_time_scale at zero.
 func get_step_time_scale() -> float:
-	if low_threshold <= 0.0 or _stamina >= low_threshold:
+	var limit := _low_limit()
+	if limit <= 0.0 or _stamina >= limit:
 		return 1.0
-	var low := 1.0 - clampf(_stamina / low_threshold, 0.0, 1.0)
+	var low := 1.0 - clampf(_stamina / limit, 0.0, 1.0)
 	return lerpf(1.0, low_step_time_scale, low)
 
 ## 0.0 at/above the threshold, up to 1.0 at zero stamina.
 func get_heaviness() -> float:
-	if low_threshold <= 0.0:
+	var limit := _low_limit()
+	if limit <= 0.0:
 		return 0.0
-	return 1.0 - clampf(_stamina / low_threshold, 0.0, 1.0)
+	return 1.0 - clampf(_stamina / limit, 0.0, 1.0)
 
-## Spend stamina for one successful step. Starts the catch-breath at zero.
-func consume_step() -> void:
+## Cost of the next normal step at the current quick/normal cadence.
+func get_step_cost(multiplier: float = 1.0) -> float:
 	var quick := _time_since_step < quick_step_interval
 	var cost := quick_step_cost if quick else base_step_cost
-	_stamina = clampf(_stamina - cost, 0.0, max_stamina)
+	return cost * maxf(0.0, multiplier)
+
+## Used by the big-step check: a big step is not attempted if the 2.5x cost
+## would not fit in the current stamina bar.
+func can_afford_step(multiplier: float = 1.0) -> bool:
+	return not _exhausted and _stamina + 0.0001 >= get_step_cost(multiplier)
+
+## Spend stamina for one successful step. Starts the catch-breath at zero.
+## `multiplier` lets the controller charge 2.5x for a big step.
+func consume_step(multiplier: float = 1.0) -> void:
+	var cost := get_step_cost(multiplier)
+	_stamina = clampf(_stamina - cost, 0.0, get_effective_max_stamina())
 	_time_since_step = 0.0
+	_check_exhaustion()
+	_update_debug_bar()
+	_update_breathing()
 
-	if _stamina <= 0.0 and not _exhausted:
-		_exhausted = true
-		_exhaust_timer = catch_breath_time
-		exhausted.emit()
-
+## Obstacle / trap penalty. Also restarts the regeneration delay.
+func drain(amount: float) -> void:
+	var loss := maxf(0.0, amount)
+	if loss > 0.0:
+		_stamina = maxf(0.0, _stamina - loss)
+		_time_since_step = 0.0
+		_check_exhaustion()
 	_update_debug_bar()
 	_update_breathing()
 
 func reset_stamina() -> void:
-	_stamina = max_stamina
+	_stamina = get_effective_max_stamina()
 	_time_since_step = 999.0
 	_exhausted = false
 	_exhaust_timer = 0.0
@@ -112,19 +145,30 @@ func reset_stamina() -> void:
 
 # --- Internals ------------------------------------------------------------
 
+func _low_limit() -> float:
+	# The authored 30/100 etc. scales with item-based max stamina changes.
+	return low_threshold * _max_stamina_multiplier
+
+func _check_exhaustion() -> void:
+	if _stamina <= 0.0 and not _exhausted:
+		_exhausted = true
+		_exhaust_timer = catch_breath_time
+		exhausted.emit()
+
 func _update_debug_bar() -> void:
 	if _stamina_bar == null:
 		return
-	_stamina_bar.max_value = max_stamina
+	_stamina_bar.max_value = get_effective_max_stamina()
 	_stamina_bar.value = _stamina
 
 func _update_breathing() -> void:
 	if _breath_player == null:
 		return
 
+	var limit := _low_limit()
 	var loud := 0.0
-	if low_threshold > 0.0 and _stamina < low_threshold:
-		loud = 1.0 - clampf(_stamina / low_threshold, 0.0, 1.0)
+	if limit > 0.0 and _stamina < limit:
+		loud = 1.0 - clampf(_stamina / limit, 0.0, 1.0)
 
 	# Volume follows how close the player is to empty.
 	_breath_player.volume_db = lerpf(breath_quiet_db, breath_max_db, loud)

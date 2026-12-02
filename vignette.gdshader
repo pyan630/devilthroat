@@ -7,6 +7,7 @@ uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linea
 uniform float darkness : hint_range(0.0, 1.0) = 0.0;
 uniform float desaturation : hint_range(0.0, 1.0) = 0.0;
 uniform float pulse : hint_range(0.0, 1.0) = 0.0;
+uniform float stumble_pulse : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec3 scene = texture(screen_tex, SCREEN_UV).rgb;
@@ -27,6 +28,11 @@ void fragment() {
 
 	// A faint red heartbeat at the edge at high darkness.
 	scene += vec3(0.10, 0.0, 0.0) * pulse * edge;
+
+	// Short stumble pulse: a brief dark-red wash, strongest at the edge.
+	float stumble = clamp(stumble_pulse, 0.0, 1.0);
+	scene = mix(scene, vec3(0.0), stumble * 0.22);
+	scene += vec3(0.32, 0.0, 0.0) * stumble * (0.20 + edge * 0.55);
 
 	// Force a fully black screen at darkness 1 (the caught state).
 	scene = mix(scene, vec3(0.0), smoothstep(0.92, 1.0, darkness));

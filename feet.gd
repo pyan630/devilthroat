@@ -5,7 +5,9 @@ extends Node3D
 ## rest positions live in main.tscn, so they can be replaced with nicer boot
 ## models later without touching the animation code.
 ##
-## Public API (called from main.gd): play_step(foot, duration), play_stumble(foot).
+## Public API (called from main.gd): play_step(foot, duration),
+## play_big_step(foot, duration, lift_bonus), play_charge(foot, lift),
+## cancel_charge(), play_stumble(foot), reset_feet().
 
 # Matching values of the Foot enum in main.gd.
 enum Foot { LEFT, RIGHT }
@@ -35,6 +37,30 @@ func _ready() -> void:
 # --- Step animation -------------------------------------------------------
 
 func play_step(foot: int, duration: float) -> void:
+	_play_step_with_lift(foot, duration, 0.0)
+
+## Big step: the same swing with a visibly higher knee lift.
+func play_big_step(foot: int, duration: float, lift_bonus: float) -> void:
+	_play_step_with_lift(foot, duration, lift_bonus)
+
+## Hold cue: lift the boot higher than the stance and keep it there.
+func play_charge(foot: int, lift: float) -> void:
+	var boot := _foot(foot)
+	var rest := _rest_position(foot)
+	var rest_rotation := _rest_rotation(foot)
+	_reset_feet()
+
+	_tween = create_tween()
+	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(boot, "position",
+		rest + Vector3(0.0, lift, -0.015), 0.16)
+	_tween.parallel().tween_property(boot, "rotation:x",
+		rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.6), 0.16)
+
+func cancel_charge() -> void:
+	_reset_feet()
+
+func _play_step_with_lift(foot: int, duration: float, lift_bonus: float) -> void:
 	var boot := _foot(foot)
 	var rest := _rest_position(foot)
 	var rest_rotation := _rest_rotation(foot)
@@ -46,15 +72,16 @@ func play_step(foot: int, duration: float) -> void:
 	var lift_time := duration * 0.35
 	var swing_time := duration * 0.25
 	var land_time := duration - lift_time - swing_time
+	var lift := STEP_LIFT + lift_bonus
 
 	_tween = create_tween()
 	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_property(boot, "position",
-		rest + Vector3(0.0, STEP_LIFT, -STEP_REACH * 0.35), lift_time)
+		rest + Vector3(0.0, lift, -STEP_REACH * 0.35), lift_time)
 	_tween.parallel().tween_property(boot, "rotation:x",
 		rest_rotation.x + deg_to_rad(TOE_UP_DEG), lift_time)
 	_tween.tween_property(boot, "position",
-		rest + Vector3(0.0, STEP_LIFT * 0.8, -STEP_REACH), swing_time)
+		rest + Vector3(0.0, lift * 0.8, -STEP_REACH), swing_time)
 	_tween.tween_property(boot, "position", rest, land_time)
 	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, land_time)
 
