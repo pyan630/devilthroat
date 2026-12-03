@@ -30,10 +30,12 @@ var _show_passed_notice := false
 
 var _zone_box: MeshInstance3D
 var _zone_material: StandardMaterial3D
+var _zone_wire_material: StandardMaterial3D
 var _zone_label: Label3D
 var _notice: Label
 var _timer_bar: ProgressBar
-var _zone_alpha := 0.16
+var _zone_alpha := 0.05
+var _zone_wire_alpha := 0.65
 
 func _build() -> void:
 	_next_gust = gust_period
@@ -87,6 +89,42 @@ func _build() -> void:
 	_zone_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_zone_label.no_depth_test = true
 	_zone_box.add_child(_zone_label)
+
+	# Outline the zone so it reads as an effect boundary instead of a solid
+	# wall hiding the stairs.
+	_zone_wire_material = StandardMaterial3D.new()
+	_zone_wire_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_zone_wire_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_zone_wire_material.albedo_color = Color(0.7, 0.8, 0.9, _zone_wire_alpha)
+	_zone_wire_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_zone_wire_material.no_depth_test = false
+
+	var edge_mesh := ImmediateMesh.new()
+	var hx := size.x * 0.5
+	var hy := size.y * 0.5
+	var hz := size.z * 0.5
+	var corners := [
+		Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz),
+		Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz),
+		Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz),
+		Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
+	]
+	var edges := [
+		[0, 1], [1, 2], [2, 3], [3, 0],
+		[4, 5], [5, 6], [6, 7], [7, 4],
+		[0, 4], [1, 5], [2, 6], [3, 7],
+	]
+	edge_mesh.surface_begin(Mesh.PRIMITIVE_LINES, _zone_wire_material)
+	for edge in edges:
+		edge_mesh.surface_add_vertex(corners[edge[0]])
+		edge_mesh.surface_add_vertex(corners[edge[1]])
+	edge_mesh.surface_end()
+	var wire := MeshInstance3D.new()
+	wire.name = "WindZoneEdges"
+	wire.mesh = edge_mesh
+	wire.material_override = _zone_wire_material
+	wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_zone_box.add_child(wire)
 
 	var silhouette_mesh := BoxMesh.new()
 	silhouette_mesh.size = size
@@ -221,10 +259,12 @@ func _update_zone(in_zone: bool) -> void:
 	if _state == WindState.PASSED:
 		var fade := clampf(_box_fade_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
 		_zone_material.albedo_color.a = _zone_alpha * fade
+		_zone_wire_material.albedo_color.a = _zone_wire_alpha * fade
 		_zone_label.modulate.a = 0.9 * fade
 		_zone_box.visible = detail and fade > 0.0
 	else:
 		_zone_material.albedo_color.a = _zone_alpha
+		_zone_wire_material.albedo_color.a = _zone_wire_alpha
 		_zone_label.modulate.a = 0.9
 		_zone_box.visible = detail
 

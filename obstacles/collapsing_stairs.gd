@@ -53,10 +53,12 @@ func _process_obstacle(delta: float) -> void:
 	if _main_step() <= int(floor(_front)):
 		_state = CollapseState.SPENT
 		apply_hit(fall_back_steps, stamina_loss)
+		_restore_steps()
 		return
 
 	if _front >= _collapse_end:
 		_state = CollapseState.SPENT
+		_restore_steps()
 
 func _hide_steps_through(last_step: int) -> void:
 	var first := step_number - head_start_offset
