@@ -42,10 +42,19 @@ func _load_pool() -> void:
 	if dir == null:
 		push_warning("Upgrades: could not open item directory " + item_dir)
 		return
+	var seen: Dictionary = {}
 	for file in dir.get_files():
-		if not file.ends_with(".tres"):
+		var source_name := file
+		# Exported .tres/.res resources are listed as remapped files.
+		if source_name.ends_with(".remap"):
+			source_name = source_name.trim_suffix(".remap")
+		if not (source_name.ends_with(".tres") or source_name.ends_with(".res")):
 			continue
-		var resource := load(item_dir.path_join(file))
+		var resource_path := item_dir.path_join(source_name)
+		if seen.has(resource_path):
+			continue
+		seen[resource_path] = true
+		var resource := load(resource_path)
 		if resource is ItemData:
 			item_pool.append(resource)
 

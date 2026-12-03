@@ -280,6 +280,10 @@ func on_step_reached(step_count: int) -> void:
 func _begin(index: int) -> void:
 	if _player == null or _camera_bob == null or _upgrades == null:
 		return
+	var drawn: Array[ItemData] = _upgrades.call("draw_choices", 2)
+	if drawn.is_empty():
+		push_error("[SHRINE] No item choices available; shrine will not lock")
+		return
 	_active = true
 	_active_index = index
 	_chosen = false
@@ -291,7 +295,7 @@ func _begin(index: int) -> void:
 	_stamina.call("reset_stamina")
 	_darkness.call("fade_to_zero", darkness_fade_time)
 
-	_choices.assign(_upgrades.call("draw_choices", 2))
+	_choices.assign(drawn)
 	_update_choice_text()
 	if _ui:
 		_ui.visible = true
@@ -346,9 +350,11 @@ func choose(side: int) -> void:
 func _update_choice_text() -> void:
 	if _left_name and _choices.size() > 0:
 		_left_name.text = _choices[0].display_name
+	if _left_desc and _choices.size() > 0:
 		_left_desc.text = _choices[0].description
 	if _right_name and _choices.size() > 1:
 		_right_name.text = _choices[1].display_name
+	if _right_desc and _choices.size() > 1:
 		_right_desc.text = _choices[1].description
 
 func _set_countdown_text(text: String) -> void:
@@ -358,6 +364,14 @@ func _set_countdown_text(text: String) -> void:
 		else "SHRINE - %s" % text
 
 func _unlock_choices() -> void:
+	if _choices.is_empty():
+		push_error("[SHRINE] Cannot unlock with no item choices; releasing shrine")
+		if _ui:
+			_ui.visible = false
+		_active = false
+		_locked = false
+		_turn_back()
+		return
 	_locked = false
 	if _title:
 		_title.text = "SHRINE - CHOOSE ONE"
