@@ -35,6 +35,8 @@ func _on_step_reached(step_count: int) -> void:
 
 func _start_collapse() -> void:
 	_state = CollapseState.RUMBLING
+	if _upgrades:
+		_upgrades.call("on_collapsing_stairs_triggered")
 	beep()
 	await get_tree().create_timer(rumble_time).timeout
 	if _state != CollapseState.RUMBLING:

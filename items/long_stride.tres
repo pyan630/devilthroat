@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"long_stride"
+display_name = "Long Stride"
+description = "Big steps cost 1.75x stamina instead of 2.5x. Normal steps cost 10% more stamina. Stacks up to 2 times (minimum big-step cost 1.25x)."
+big_step_cost_delta = -0.75
+normal_step_cost_percent = 0.1

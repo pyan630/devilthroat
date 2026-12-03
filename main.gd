@@ -51,6 +51,10 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.0, 10.0, 0.1) var big_step_fov_kick := 3.0
 @export_range(0.0, 0.5, 0.01) var big_step_camera_settle_time := 0.16
 
+@export_group("Brace")
+## Normal brace wind-up before the brace counts as active. Anchor Boots skip it.
+@export_range(0.0, 0.5, 0.01) var brace_windup := 0.12
+
 # Node references (filled in by @onready).
 @onready var player: Node3D = $Player
 @onready var head: Node3D = $Player/Head
@@ -65,6 +69,8 @@ enum State { IDLE, STEPPING, STUMBLING }
 @onready var obstacle_spawner: Node = $ObstacleSpawner
 @onready var upgrades: Node = $Upgrades
 @onready var debug_label: Label = $UI/DebugLabel
+@onready var slip_text: Label = $UI/SlipText
+@onready var teleport_text: Label = $UI/TeleportText
 
 # Runtime state.
 var _step_count := 0
@@ -87,6 +93,7 @@ var _hold_active := false
 var _hold_foot := -1
 var _hold_time := 0.0
 var _brace_active := false
+var _brace_windup_left := 0.0
 var _charge_tween: Tween
 var _is_big_step := false
 var _stride_start := -1
@@ -97,6 +104,11 @@ var _base_fov := 75.0
 var _fov_tween: Tween
 var _target_outline: MeshInstance3D
 var _wind_debug_state := "idle"
+var _slip_tween: Tween
+var _teleport_tween: Tween
+var _camera_base_position := Vector3.ZERO
+var _camera_base_rotation := Vector3.ZERO
+var _hazard_shake := 0.0
 
 # --- Lifecycle ------------------------------------------------------------
 
@@ -104,22 +116,57 @@ func _ready() -> void:
 	_start_position = player.position
 	_head_base_position = head.position
 	_base_fov = camera.fov
+	_camera_base_position = camera.position
+	_camera_base_rotation = camera.rotation
 	stamina.connect("exhausted", _on_stamina_exhausted)
 	darkness.connect("caught", _on_darkness_caught)
 	_capture_mouse()
 	_update_debug_label()
 
 func _process(delta: float) -> void:
+	if _brace_windup_left > 0.0:
+		_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
+		if _brace_windup_left <= 0.0:
+			_brace_active = true
+			_update_debug_label()
 	if _hold_active:
 		_hold_time += delta
+		var hold_needed := big_step_hold_time \
+			+ float(upgrades.call("get_big_step_charge_bonus"))
 		var max_progress := 1.0 if _can_start_big_charge() else 0.22
-		var progress := minf(_hold_time / maxf(0.01, big_step_hold_time), max_progress)
+		var progress := minf(_hold_time / maxf(0.01, hold_needed), max_progress)
 		feet.call("update_charge", progress, big_step_charge_ease)
-		if not _big_charge_active and _hold_time >= big_step_hold_time \
+		if not _big_charge_active and _hold_time >= hold_needed \
 				and _can_start_big_charge():
 			_begin_big_charge()
+	_update_hazard_shake()
+
+func _update_hazard_shake() -> void:
+	if _hazard_shake > 0.0:
+		var strength := _hazard_shake
+		camera.position = _camera_base_position + Vector3(
+			randf_range(-0.032, 0.032),
+			randf_range(-0.028, 0.028),
+			0.0) * strength
+		camera.rotation = _camera_base_rotation + Vector3(
+			randf_range(-0.012, 0.012),
+			randf_range(-0.012, 0.012),
+			randf_range(-0.02, 0.02)) * strength
+	else:
+		camera.position = _camera_base_position
+		camera.rotation = _camera_base_rotation
+
+## Used by breaking stairs while the player stands on the step.
+func set_hazard_shake(strength: float) -> void:
+	_hazard_shake = clampf(strength, 0.0, 1.0)
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Testing shortcuts are compiled in, but only respond in editor/debug runs.
+	if OS.is_debug_build() and event is InputEventKey \
+			and event.pressed and not event.echo:
+		if _handle_debug_teleport(event):
+			return
+
 	# The shrine is a modal choice: block look and route the step buttons to it.
 	if shrine.call("is_active"):
 		if event.is_action_pressed("ui_cancel"):
@@ -186,6 +233,67 @@ func _release_mouse() -> void:
 	_cancel_hold()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 
+# --- Debug teleport -------------------------------------------------------
+
+func _handle_debug_teleport(event: InputEventKey) -> bool:
+	if not OS.is_debug_build() or shrine.call("is_active"):
+		return false
+	var code := event.keycode
+	var physical := event.physical_keycode
+	var top_keys := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7]
+	var pad_keys := [KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3,
+		KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7]
+	var slot := -1
+	for i in 8:
+		if code == top_keys[i] or physical == top_keys[i] \
+				or code == pad_keys[i] or physical == pad_keys[i]:
+			slot = i
+			break
+	if slot < 0:
+		return false
+	if slot == 0:
+		_teleport_debug(0, 0)
+		return true
+	var steps: Array = shrine.call("get_shrine_steps")
+	if slot > steps.size():
+		return false
+	var target := maxi(0, int(steps[slot - 1]) - 3)
+	_teleport_debug(target, slot)
+	return true
+
+func _teleport_debug(target_step: int, shrine_slot: int) -> void:
+	_prepare_restart_position(target_step)
+	stamina.call("reset_stamina")
+	darkness.call("reset_darkness")
+	section.call("reset_section")
+	obstacle_spawner.call("reset_obstacles")
+	feet.call("reset_feet")
+	section.call("on_step_reached", target_step)
+	obstacle_spawner.call("on_step_reached", target_step)
+	_update_debug_label()
+	if shrine_slot > 0:
+		_show_teleport_message("Teleported to shrine %d (step %d)" \
+			% [shrine_slot, target_step])
+	else:
+		_show_teleport_message("Teleported to start (step 0)")
+
+func _show_teleport_message(text: String) -> void:
+	if teleport_text == null:
+		return
+	if _teleport_tween and _teleport_tween.is_valid():
+		_teleport_tween.kill()
+	teleport_text.text = text
+	teleport_text.visible = true
+	teleport_text.modulate = Color(1, 1, 1, 1)
+	_teleport_tween = create_tween()
+	_teleport_tween.tween_interval(1.5)
+	_teleport_tween.tween_property(teleport_text, "modulate:a", 0.0, 0.4)
+	_teleport_tween.tween_callback(_hide_teleport_text)
+
+func _hide_teleport_text() -> void:
+	if teleport_text:
+		teleport_text.visible = false
+
 func _look(relative: Vector2) -> void:
 	_yaw -= relative.x * MOUSE_SENSITIVITY
 	_pitch -= relative.y * MOUSE_SENSITIVITY
@@ -237,9 +345,10 @@ func _on_foot_released(foot: int) -> void:
 		_right_held = false
 
 	# After a brace, releasing one or both buttons must not turn into a step.
-	if _brace_active:
+	if _brace_active or _brace_windup_left > 0.0:
 		if not _left_held and not _right_held:
 			_brace_active = false
+			_brace_windup_left = 0.0
 		_update_debug_label()
 		return
 
@@ -247,6 +356,8 @@ func _on_foot_released(foot: int) -> void:
 		return
 
 	var held_for := _hold_time
+	var hold_needed := big_step_hold_time \
+		+ float(upgrades.call("get_big_step_charge_bonus"))
 	_hold_active = false
 	_hold_foot = -1
 	_hold_time = 0.0
@@ -259,14 +370,19 @@ func _on_foot_released(foot: int) -> void:
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
 		feet.call("cancel_charge")
 		return
-	_request_step(foot, held_for >= big_step_hold_time)
+	_request_step(foot, held_for >= hold_needed)
 
 func _begin_brace() -> void:
 	_hold_active = false
 	_hold_foot = -1
 	_hold_time = 0.0
-	_brace_active = true
 	_end_hold_cue()
+	_brace_windup_left = 0.0
+	if bool(upgrades.call("has_instant_brace")):
+		_brace_active = true
+	else:
+		_brace_active = false
+		_brace_windup_left = brace_windup
 	_update_debug_label()
 
 ## Used by wind gusts (and any future content) to test the reserved brace.
@@ -337,6 +453,7 @@ func _cancel_hold() -> void:
 	_left_held = false
 	_right_held = false
 	_brace_active = false
+	_brace_windup_left = 0.0
 	_end_hold_cue()
 
 # --- Stepping -------------------------------------------------------------
@@ -370,17 +487,22 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 		var next_shrine := int(shrine.call("next_shrine_step", _step_count))
 		if next_shrine > _step_count and _step_count + 2 > next_shrine:
 			use_big_step = false
-	if use_big_step and _is_current_step_wet() and randf() < wet_slip_chance:
-		# A wet big step slips. Sure Footing can absorb the slip entirely.
-		if not bool(upgrades.call("consume_sure_footing")):
-			_stumble(foot)
-		_update_debug_label()
-		return
-	if not use_big_step and _is_current_step_wet() \
-			and float(stamina.get("_time_since_step")) < wet_normal_slip_interval:
+	var wet := _is_current_step_wet()
+	if use_big_step and wet:
+		# A wet big step slips. Grip Wraps lowers the chance; Sure Footing can
+		# absorb the slip entirely.
+		var slip_chance := float(upgrades.call("get_wet_big_slip_chance", wet_slip_chance))
+		if randf() < slip_chance:
+			if not bool(upgrades.call("consume_sure_footing")):
+				_slip(foot)
+			_update_debug_label()
+			return
+	if not use_big_step and wet \
+			and float(stamina.get("_time_since_step")) < wet_normal_slip_interval \
+			and not bool(upgrades.call("has_wet_normal_slip_immunity")):
 		# Wet normal steps also slip when rushed faster than the cadence.
 		if not bool(upgrades.call("consume_sure_footing")):
-			_stumble(foot)
+			_slip(foot)
 		_update_debug_label()
 		return
 
@@ -389,7 +511,10 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 func _can_use_big_step() -> bool:
 	if _step_count + 2 > Stairs.STEP_COUNT:
 		return false
-	return bool(stamina.call("can_afford_step", big_step_stamina_multiplier))
+	var cost := float(upgrades.call("get_big_step_stamina_multiplier",
+		big_step_stamina_multiplier))
+	return bool(stamina.call("can_afford_step", cost)) \
+		or bool(upgrades.call("has_adrenaline_free_step"))
 
 ## True while a big stride is currently crossing an intermediate step.
 func is_striding_over(step_number: int) -> bool:
@@ -442,8 +567,16 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false) -> 
 
 	# Spend stamina and push the darkness back. A big step covers two stairs and
 	# therefore recovers darkness twice, but costs 2.5x stamina by default.
-	var stamina_multiplier := big_step_stamina_multiplier if is_big_step else 1.0
-	stamina.call("consume_step", stamina_multiplier)
+	# Adrenaline makes the next few steps free.
+	var stamina_multiplier := 1.0
+	if is_big_step:
+		stamina_multiplier = float(upgrades.call("get_big_step_stamina_multiplier",
+			big_step_stamina_multiplier))
+	else:
+		stamina_multiplier = float(upgrades.call("get_normal_step_cost_multiplier"))
+	var free_step := bool(upgrades.call("consume_adrenaline_steps", step_size))
+	if not free_step:
+		stamina.call("consume_step", stamina_multiplier)
 	for i in step_size:
 		darkness.call("on_step_taken")
 	var step_time: float = STEP_TIME * float(stamina.call("get_step_time_scale"))
@@ -485,6 +618,7 @@ func _on_step_finished() -> void:
 	section.call("on_step_reached", _step_count)
 	obstacle_spawner.call("on_step_reached", _step_count)
 	shrine.call("on_step_reached", _step_count)
+	upgrades.call("on_step_reached", _step_count)
 	_update_debug_label()
 
 func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
@@ -655,6 +789,59 @@ func _play_stumble_wobble(foot: int) -> void:
 	_bob_tween.tween_property(camera_bob, "rotation:z", angle * 0.5, 0.1)
 	_bob_tween.tween_property(camera_bob, "rotation:z", 0.0, 0.12)
 
+# --- Wet slip -------------------------------------------------------------
+
+func _slip(foot: int) -> void:
+	_cancel_hold()
+	stamina.call("drain", stumble_stamina_cost)
+	darkness.call("add_stumble_penalty", stumble_darkness_gain)
+	if _caught:
+		return
+
+	_state = State.STUMBLING
+	_update_debug_label()
+	_show_slip_text()
+	_play_slip_camera(foot)
+	feet.call("play_slip", foot)
+
+	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
+	_state = State.IDLE
+	_update_debug_label()
+
+func _play_slip_camera(foot: int) -> void:
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+	var direction := 1.0 if foot == Foot.LEFT else -1.0
+	_bob_tween = create_tween()
+	_bob_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_bob_tween.tween_property(camera_bob, "position:y", -0.24, 0.08)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z",
+		deg_to_rad(17.0) * direction, 0.08)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:x",
+		deg_to_rad(-7.0), 0.08)
+	_bob_tween.tween_property(camera_bob, "position:y", -0.05, 0.2)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z",
+		deg_to_rad(-4.0) * direction, 0.2)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", 0.0, 0.2)
+	_bob_tween.tween_property(camera_bob, "position:y", 0.0, 0.22)
+	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, 0.22)
+
+func _show_slip_text() -> void:
+	if slip_text == null:
+		return
+	if _slip_tween and _slip_tween.is_valid():
+		_slip_tween.kill()
+	slip_text.visible = true
+	slip_text.modulate = Color(1, 1, 1, 1)
+	_slip_tween = create_tween()
+	_slip_tween.tween_interval(0.28)
+	_slip_tween.tween_property(slip_text, "modulate:a", 0.0, 0.4)
+	_slip_tween.tween_callback(_hide_slip_text)
+
+func _hide_slip_text() -> void:
+	if slip_text:
+		slip_text.visible = false
+
 # --- Stamina / darkness hooks --------------------------------------------
 
 func _on_stamina_exhausted() -> void:
@@ -676,6 +863,7 @@ func _on_darkness_caught() -> void:
 	_cancel_hold()
 	_reset_fov()
 	_hide_step_target()
+	set_hazard_shake(0.0)
 	_caught = true
 	_state = State.IDLE
 	_update_debug_label()
@@ -715,6 +903,8 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 
 ## Shrine calls this before turning the camera left.
 func prepare_for_shrine() -> void:
+	# Keep any current roll so the shrine turn can smoothly level the horizon.
+	var roll := camera_bob.rotation.z
 	_cancel_hold()
 	_reset_fov()
 	_hide_step_target()
@@ -723,6 +913,25 @@ func prepare_for_shrine() -> void:
 	head.position = _head_base_position
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
+	# The camera shake lives on the Camera3D child, not on CameraBob.
+	clear_camera_shake()
+	camera_bob.position = Vector3.ZERO
+	camera_bob.rotation = Vector3(0.0, 0.0, roll)
+
+## Cancel the hazard shake and return the Camera3D to its neutral transform.
+func clear_camera_shake() -> void:
+	_hazard_shake = 0.0
+	camera.position = _camera_base_position
+	camera.rotation = _camera_base_rotation
+
+## Final forced level pose used before shrine control resumes or after a restart.
+func finish_shrine_camera() -> void:
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+	if _charge_tween and _charge_tween.is_valid():
+		_charge_tween.kill()
+	clear_camera_shake()
+	head.position = _head_base_position
 	camera_bob.position = Vector3.ZERO
 	camera_bob.rotation = Vector3.ZERO
 
@@ -776,6 +985,11 @@ func _prepare_restart_position(step: int) -> void:
 	_cancel_hold()
 	_reset_fov()
 	_hide_step_target()
+	clear_camera_shake()
+	if slip_text:
+		slip_text.visible = false
+	if teleport_text:
+		teleport_text.visible = false
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
 	if _bob_tween and _bob_tween.is_valid():
@@ -788,6 +1002,7 @@ func _prepare_restart_position(step: int) -> void:
 	head.position = _head_base_position
 	camera_bob.position = Vector3.ZERO
 	camera_bob.rotation = Vector3.ZERO
+	clear_camera_shake()
 
 	_step_count = step
 	_last_foot = -1
@@ -839,4 +1054,6 @@ func _update_debug_label() -> void:
 		% [section_number, dark_speed, run_seed, checkpoint]
 	text += "\nBrace: %s    Gust: %s" \
 		% ["yes" if _brace_active else "no", _wind_debug_state]
+	if OS.is_debug_build():
+		text += "\nDEBUG TELEPORT: 0 = start   1-7 = 3 steps before shrines 1-7"
 	debug_label.text = text

@@ -257,6 +257,33 @@ func play_stumble(foot: int) -> void:
 	_tween.parallel().tween_property(boot, "rotation:y",
 		rest_rotation.y, 0.12)
 
+## Wet-step slip: the boot slides back over the edge and drops before it
+## scrambles back onto the tread.
+func play_slip(foot: int) -> void:
+	var boot := _foot(foot)
+	var rest := _rest_position(foot)
+	var rest_rotation := _rest_rotation(foot)
+	var side := 1.0 if foot == Foot.LEFT else -1.0
+	_reset_feet()
+
+	_tween = create_tween()
+	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_tween.tween_property(boot, "position",
+		rest + Vector3(-0.08 * side, -0.17, 0.42), 0.10)
+	_tween.parallel().tween_property(boot, "rotation:x",
+		rest_rotation.x - deg_to_rad(18.0), 0.10)
+	_tween.parallel().tween_property(boot, "rotation:z",
+		rest_rotation.z + deg_to_rad(12.0) * side, 0.10)
+	_tween.tween_property(boot, "position",
+		rest + Vector3(-0.03 * side, -0.05, 0.26), 0.18)
+	_tween.parallel().tween_property(boot, "rotation:x",
+		rest_rotation.x + deg_to_rad(5.0), 0.18)
+	_tween.parallel().tween_property(boot, "rotation:z",
+		rest_rotation.z - deg_to_rad(4.0) * side, 0.18)
+	_tween.tween_property(boot, "position", rest, 0.24)
+	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, 0.24)
+	_tween.parallel().tween_property(boot, "rotation:z", rest_rotation.z, 0.24)
+
 # --- Helpers --------------------------------------------------------------
 
 func _reset_feet() -> void:

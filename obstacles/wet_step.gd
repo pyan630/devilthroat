@@ -4,8 +4,10 @@ extends "res://obstacles/obstacle.gd"
 ## already handled by main.gd + stamina; this scene is only content/visual.
 
 @export_group("Wet step")
-@export var sheen_color := Color(0.045, 0.055, 0.065)
-@export var sheen_roughness := 0.16
+@export var sheen_color := Color(0.11, 0.14, 0.17)
+@export var sheen_roughness := 0.055
+@export var sheen_metallic := 0.58
+@export var sheen_emission := 0.09
 
 var _sheen: MeshInstance3D
 
@@ -27,7 +29,11 @@ func _build() -> void:
 	var sheen_material := StandardMaterial3D.new()
 	sheen_material.albedo_color = sheen_color
 	sheen_material.roughness = sheen_roughness
-	sheen_material.metallic = 0.25
+	sheen_material.metallic = sheen_metallic
+	sheen_material.metallic_specular = 0.9
+	sheen_material.emission_enabled = true
+	sheen_material.emission = Color(0.16, 0.24, 0.32)
+	sheen_material.emission_energy_multiplier = sheen_emission
 	_sheen = MeshInstance3D.new()
 	_sheen.name = "WetSheen"
 	_sheen.mesh = sheen_mesh

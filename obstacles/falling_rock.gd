@@ -7,12 +7,14 @@ enum RockState { IDLE, WARNING, FALLING, SPENT }
 
 @export_group("Falling rock")
 @export var rock_trigger_range := 3
-@export var rock_fall_delay := 1.5
+## Seconds between the warning and the rock being released.
+@export var rock_fall_delay := 1.1
 @export var rock_knockback := 5
 @export var rock_stamina_loss := 30.0
-## Start high above the spotlight and only enter the light while dropping.
-@export var rock_hang_height := 8.0
-@export var rock_fall_time := 1.1
+## Start just above the spotlight edge; the rock enters the light as it drops.
+@export var rock_hang_height := 6.0
+## Long, readable fall with a gentle acceleration.
+@export var rock_fall_time := 1.7
 
 var _rock_root: Node3D
 var _rock_base_position := Vector3.ZERO
@@ -127,9 +129,9 @@ func _start_falling_rock() -> void:
 
 	var delay := rock_fall_delay + warning_bonus()
 	var fall_time := maxf(0.1, rock_fall_time)
-	# Preserve the old impact time (delay + 0.3 s); the extra fall duration is
-	# taken out of the warning wait so the rock still lands on schedule.
-	var pre_fall := maxf(0.05, delay - (fall_time - 0.3))
+	# Warning-to-impact is delay + fall_time (~2.8 s by default). The warning
+	# wait is exported separately so the fall itself can stay slow and legible.
+	var pre_fall := maxf(0.05, delay)
 	await get_tree().create_timer(pre_fall).timeout
 	if _rock_state != RockState.WARNING:
 		return
@@ -143,7 +145,7 @@ func _start_falling_rock() -> void:
 	_landing_y = _step_top(step) + 0.38
 	_rock_fall_tween = create_tween()
 	_rock_fall_tween.tween_property(_rock_root, "position:y", _landing_y, fall_time) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	await _rock_fall_tween.finished
 
 	if _rock_state != RockState.FALLING:

@@ -126,6 +126,10 @@ func set_height_speed_multiplier(value: float) -> void:
 func get_effective_rise_speed() -> float:
 	return rise_speed * _rise_speed_multiplier * _height_speed_multiplier
 
+## Current darkness level, used by Adrenaline's threshold trigger.
+func get_darkness_level() -> float:
+	return _darkness
+
 ## Shrine hook: pause the chase and fade the vignette back to zero.
 func fade_to_zero(duration: float) -> void:
 	if _caught:

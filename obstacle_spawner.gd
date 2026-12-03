@@ -38,7 +38,18 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export var wet_run_min := 4
 @export var wet_run_max := 8
 
+@export_group("Gaps")
+## Relative spawn weight for the single-missing-stair scene.
+@export_range(1.0, 8.0, 0.1) var gap_spawn_weight := 3.0
+## Empty steps required after a gap before another obstacle may spawn.
+@export var gap_clearance_after := 4
+## Empty steps required before a gap.
+@export var gap_clearance_before := 2
+## Gaps must stay at least this far from a shrine.
+@export var gap_shrine_clearance := 5
+
 const WET_PATH := "res://obstacles/wet_step.tscn"
+const GAP_PATH := "res://obstacles/gap.tscn"
 
 @export_group("Difficulty")
 @export var section_length := 70
@@ -72,6 +83,7 @@ var _last_scene_path := ""
 var _shrine_steps: Array[int] = []
 var _covered_until := -1
 var _reserved_ranges: Array[Vector2i] = []
+var _gap_ranges: Array[Vector2i] = []
 
 func _ready() -> void:
 	_rng.randomize()
@@ -104,8 +116,11 @@ func _spawn_from(from_step: int) -> void:
 		return
 	_covered_until = -1
 	_reserved_ranges.clear()
+	_gap_ranges.clear()
 	for obstacle in _spawned:
 		_reserved_ranges.append(obstacle.call("get_reserved_range"))
+		if obstacle.scene_file_path == GAP_PATH:
+			_gap_ranges.append(obstacle.call("get_reserved_range"))
 
 	for step in _build_plan(from_step):
 		if step <= _covered_until or _in_reserved(step):
@@ -133,7 +148,10 @@ func _spawn_from(from_step: int) -> void:
 			silhouette_strength, silhouette_distance_steps)
 		parent.add_child(obstacle)
 		_spawned.append(obstacle)
-		_reserved_ranges.append(_scene_range_at(obstacle, step))
+		var obstacle_range := _scene_range_at(obstacle, step)
+		_reserved_ranges.append(obstacle_range)
+		if scene.resource_path == GAP_PATH:
+			_gap_ranges.append(obstacle_range)
 		_last_scene_path = scene.resource_path
 
 func _build_plan(from_step: int) -> Array[int]:
@@ -176,10 +194,22 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 			continue
 		if _range_blocked(reserved):
 			continue
+		if scene.resource_path == GAP_PATH and _gap_clearance_blocked(step):
+			continue
 		eligible.append(scene)
 	if eligible.is_empty():
 		return null
-	return eligible[_rng.randi_range(0, eligible.size() - 1)]
+	var total_weight := 0.0
+	for scene in eligible:
+		total_weight += gap_spawn_weight if scene.resource_path == GAP_PATH else 1.0
+	if total_weight <= 0.0:
+		return null
+	var roll := _rng.randf() * total_weight
+	for scene in eligible:
+		roll -= gap_spawn_weight if scene.resource_path == GAP_PATH else 1.0
+		if roll <= 0.0:
+			return scene
+	return eligible[eligible.size() - 1]
 
 func _scene_range_at(instance: Node, step: int) -> Vector2i:
 	if instance.has_method("get_reserved_range"):
@@ -190,10 +220,44 @@ func _range_blocked(reserved: Vector2i) -> bool:
 	for existing in _reserved_ranges:
 		if reserved.x <= existing.y and existing.x <= reserved.y:
 			return true
+	# A gap keeps its before/after clearance free of every obstacle.
+	for gap in _gap_ranges:
+		if reserved.x <= gap.y + gap_clearance_after \
+				and reserved.y >= gap.x - gap_clearance_before:
+			return true
 	for step in range(reserved.x, reserved.y + 1):
 		if _near_shrine(step):
 			return true
 	return false
+
+## A candidate gap must also keep its own clearance free of obstacles that
+## were already placed before it.
+func _gap_clearance_blocked(step: int) -> bool:
+	if absi(step - _nearest_shrine(step)) <= gap_shrine_clearance:
+		return true
+	var low := step - gap_clearance_before
+	var high := step + gap_clearance_after
+	for existing in _reserved_ranges:
+		if low <= existing.y and existing.x <= high:
+			return true
+	return false
+
+func _step_in_gap_clearance(step: int) -> bool:
+	for gap in _gap_ranges:
+		if step >= gap.x - gap_clearance_before \
+				and step <= gap.y + gap_clearance_after:
+			return true
+	return false
+
+func _nearest_shrine(step: int) -> int:
+	var nearest := -100000
+	var best := 100000
+	for shrine_step in _shrine_steps:
+		var distance := absi(step - shrine_step)
+		if distance < best:
+			best = distance
+			nearest = shrine_step
+	return nearest
 
 func _in_reserved(step: int) -> bool:
 	for reserved in _reserved_ranges:
@@ -205,7 +269,8 @@ func _wet_fit_length(start_step: int) -> int:
 	var length := 0
 	for offset in wet_run_max:
 		var step := start_step + offset
-		if step > last_step or _near_shrine(step) or _in_reserved(step):
+		if step > last_step or _near_shrine(step) or _in_reserved(step) \
+				or _step_in_gap_clearance(step):
 			break
 		length += 1
 	return length
@@ -245,6 +310,7 @@ func _clear_all() -> void:
 		_remove_wet_registration(obstacle)
 		obstacle.queue_free()
 	_spawned.clear()
+	_gap_ranges.clear()
 
 func _clear_after(step: int) -> void:
 	var kept: Array[Node] = []

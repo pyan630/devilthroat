@@ -224,7 +224,10 @@ func _gust() -> void:
 		return
 	if bool(_main.call("is_bracing")):
 		return
-	apply_hit(gust_knockback, gust_stamina_loss)
+	var push := gust_knockback
+	if _upgrades:
+		push = int(_upgrades.call("get_wind_knockback", gust_knockback))
+	apply_hit(push, gust_stamina_loss)
 
 func _update_notice(in_zone: bool, bracing: bool) -> void:
 	if _notice == null:

@@ -338,6 +338,9 @@ func choose(side: int) -> void:
 
 	if _ui:
 		_ui.visible = false
+	# Force a level forward view before the player regains control.
+	if _main:
+		_main.call("finish_shrine_camera")
 	_active = false
 	_locked = false
 	if _upgrades:
@@ -410,6 +413,7 @@ func reset_shrine() -> void:
 	if _camera_bob:
 		_camera_bob.rotation.y = 0.0
 		_camera_bob.rotation.x = 0.0
+		_camera_bob.rotation.z = 0.0
 
 ## Checkpoint respawn: shrines up to the checkpoint are already used.
 func prepare_checkpoint_restart(step: int) -> void:
@@ -426,6 +430,7 @@ func prepare_checkpoint_restart(step: int) -> void:
 	if _camera_bob:
 		_camera_bob.rotation.y = 0.0
 		_camera_bob.rotation.x = 0.0
+		_camera_bob.rotation.z = 0.0
 
 # --- Camera turn ----------------------------------------------------------
 
@@ -438,7 +443,10 @@ func _turn_to_site(site: Dictionary) -> void:
 	var world_yaw := atan2(-to.x, -to.z)
 	var world_pitch := atan2(to.y, maxf(0.001, horizontal))
 	var bob_yaw := wrapf(world_yaw - _player.rotation.y, -PI, PI)
-	var bob_pitch := world_pitch - _head.rotation.x
+	# Aim at the cube center with a level horizon. The pitch is downward
+	# because the cube sits below the camera.
+	var bob_pitch := clampf(world_pitch - _head.rotation.x,
+		deg_to_rad(-30.0), deg_to_rad(-3.0))
 
 	if _turn_tween and _turn_tween.is_valid():
 		_turn_tween.kill()
@@ -446,13 +454,18 @@ func _turn_to_site(site: Dictionary) -> void:
 	_turn_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_turn_tween.tween_property(_camera_bob, "rotation:y", bob_yaw, camera_turn_time)
 	_turn_tween.parallel().tween_property(_camera_bob, "rotation:x", bob_pitch, camera_turn_time)
+	# Explicitly level the horizon even if a step/slip/shake left roll behind.
+	_turn_tween.parallel().tween_property(_camera_bob, "rotation:z", 0.0, camera_turn_time)
 
 func _turn_back() -> void:
 	if _camera_bob == null:
 		return
+	if _main:
+		_main.call("clear_camera_shake")
 	if _turn_tween and _turn_tween.is_valid():
 		_turn_tween.kill()
 	_turn_tween = create_tween()
 	_turn_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_turn_tween.tween_property(_camera_bob, "rotation:y", 0.0, camera_turn_time)
 	_turn_tween.parallel().tween_property(_camera_bob, "rotation:x", 0.0, camera_turn_time)
+	_turn_tween.parallel().tween_property(_camera_bob, "rotation:z", 0.0, camera_turn_time)

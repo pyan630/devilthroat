@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://item_data.gd" id="1_item"]
+
+[resource]
+script = ExtResource("1_item")
+id = &"anchor_boots"
+display_name = "Anchor Boots"
+description = "Wind pushes you back 1 step instead of 3, and your brace activates instantly. Big-step charge takes 0.1 s longer."
+wind_push_reduction = 2
+instant_brace = true
+big_step_charge_bonus = 0.1

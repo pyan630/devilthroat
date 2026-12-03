@@ -30,7 +30,9 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export_group("Falling rock")
 @export var rock_step := 40
 @export var rock_trigger_range := 3
-@export var rock_fall_delay := 1.5
+@export var rock_fall_delay := 1.1
+@export var rock_fall_time := 1.7
+@export var rock_hang_height := 6.0
 @export var rock_knockback := 5
 @export var rock_stamina_loss := 30.0
 
@@ -94,6 +96,8 @@ func _spawn_rock() -> void:
 	var obstacle := RockScene.instantiate()
 	obstacle.set("rock_trigger_range", rock_trigger_range)
 	obstacle.set("rock_fall_delay", rock_fall_delay)
+	obstacle.set("rock_fall_time", rock_fall_time)
+	obstacle.set("rock_hang_height", rock_hang_height)
 	obstacle.set("rock_knockback", rock_knockback)
 	obstacle.set("rock_stamina_loss", rock_stamina_loss)
 	_configure_fixed(obstacle, rock_step)
