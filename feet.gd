@@ -73,6 +73,12 @@ func update_charge(progress: float, ease_strength: float) -> void:
 	boot.position = _charge_rest.lerp(_charge_hover, eased)
 	boot.rotation.x = rotation.x + deg_to_rad(TOE_UP_DEG * 0.6) * eased
 
+## Aim the hovering boot at a lane offset while the stride is charged.
+func set_charge_target_x(local_x: float) -> void:
+	if not _charge_active:
+		return
+	_charge_hover.x = local_x
+
 ## Cancel the charge: smoothly lower the boot back to its original stair.
 func cancel_charge() -> void:
 	if _charge_tween and _charge_tween.is_valid():

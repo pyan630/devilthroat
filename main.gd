@@ -23,6 +23,7 @@ const YAW_LIMIT := deg_to_rad(80.0)   # cannot spin fully around
 const PITCH_LIMIT := deg_to_rad(70.0) # cannot flip over
 
 enum Foot { LEFT, RIGHT }
+enum Lane { LEFT, CENTER, RIGHT }
 enum State { IDLE, STEPPING, STUMBLING }
 
 @export_group("Stumble penalty")
@@ -54,6 +55,23 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_group("Brace")
 ## Normal brace wind-up before the brace counts as active. Anchor Boots skip it.
 @export_range(0.0, 0.5, 0.01) var brace_windup := 0.12
+
+@export_group("Lanes")
+## Horizontal spacing between lane centres. The stairs are 2.6 m wide.
+@export_range(0.2, 1.2, 0.01) var lane_width := 0.8
+## Yaw inside this half-angle stays in the current lane.
+@export_range(0.0, 45.0, 0.5) var lane_look_deadzone_deg := 15.0
+## Gentle yaw recentre after a lane-changing step.
+@export_range(0.05, 2.0, 0.01) var lane_recenter_time := 0.55
+@export_range(0.0, 10.0, 0.01) var gamepad_look_speed := 2.2
+@export_range(0.0, 1.0, 0.01) var gamepad_look_deadzone := 0.2
+
+@export_group("Target preview")
+## If enabled, a faint next-lane preview also appears when looking past the deadzone.
+@export var show_lane_preview_on_turn := false
+@export_range(0.0, 0.6, 0.01) var target_fade_in_time := 0.12
+@export_range(0.0, 0.3, 0.01) var target_fade_out_time := 0.08
+@export_range(0.0, 1.0, 0.01) var target_max_opacity := 0.32
 
 # Node references (filled in by @onready).
 @onready var player: Node3D = $Player
@@ -103,7 +121,14 @@ var _big_charge_active := false
 var _base_fov := 75.0
 var _fov_tween: Tween
 var _target_outline: MeshInstance3D
+var _target_fade_tween: Tween
+var _target_outline_alpha := 0.0
+var _target_preview_active := false
+var _target_fading_out := false
 var _wind_debug_state := "idle"
+var _lane := int(Lane.CENTER)
+var _aim_lane := int(Lane.CENTER)
+var _lane_recenter_tween: Tween
 var _slip_tween: Tween
 var _teleport_tween: Tween
 var _camera_base_position := Vector3.ZERO
@@ -124,6 +149,7 @@ func _ready() -> void:
 	_update_debug_label()
 
 func _process(delta: float) -> void:
+	_update_gamepad_look(delta)
 	if _brace_windup_left > 0.0:
 		_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
 		if _brace_windup_left <= 0.0:
@@ -131,6 +157,9 @@ func _process(delta: float) -> void:
 			_update_debug_label()
 	if _hold_active:
 		_hold_time += delta
+		_aim_lane = _target_lane_for_look()
+		feet.call("set_charge_target_x",
+			_lane_offset(_aim_lane) - player.position.x)
 		var hold_needed := big_step_hold_time \
 			+ float(upgrades.call("get_big_step_charge_bonus"))
 		var max_progress := 1.0 if _can_start_big_charge() else 0.22
@@ -139,6 +168,7 @@ func _process(delta: float) -> void:
 		if not _big_charge_active and _hold_time >= hold_needed \
 				and _can_start_big_charge():
 			_begin_big_charge()
+	_refresh_target_preview()
 	_update_hazard_shake()
 
 func _update_hazard_shake() -> void:
@@ -295,6 +325,7 @@ func _hide_teleport_text() -> void:
 		teleport_text.visible = false
 
 func _look(relative: Vector2) -> void:
+	_cancel_lane_recenter()
 	_yaw -= relative.x * MOUSE_SENSITIVITY
 	_pitch -= relative.y * MOUSE_SENSITIVITY
 	_apply_look()
@@ -305,6 +336,76 @@ func _apply_look() -> void:
 	_pitch = clampf(_pitch, -PITCH_LIMIT, PITCH_LIMIT)
 	player.rotation.y = _yaw
 	head.rotation.x = _pitch
+
+# --- Lanes ----------------------------------------------------------------
+
+func _lane_offset(lane: int) -> float:
+	return (float(clampi(lane, Lane.LEFT, Lane.RIGHT)) - 1.0) * lane_width
+
+func _lane_name(lane: int) -> String:
+	match clampi(lane, Lane.LEFT, Lane.RIGHT):
+		Lane.LEFT:
+			return "LEFT"
+		Lane.RIGHT:
+			return "RIGHT"
+		_:
+			return "CENTER"
+
+## The lane previewed for the next step; at most one lane from the current one.
+func _target_lane_for_look() -> int:
+	var yaw_deg := rad_to_deg(_yaw)
+	var target := _lane
+	if yaw_deg > lane_look_deadzone_deg:
+		target -= 1
+	elif yaw_deg < -lane_look_deadzone_deg:
+		target += 1
+	return clampi(target, Lane.LEFT, Lane.RIGHT)
+
+## Public so obstacles can react to the player's lane later.
+func get_current_lane() -> int:
+	return _lane
+
+## Shrines use this to snap the player to the lane nearest their cube.
+func move_to_lane_nearest(world_x: float) -> void:
+	var best := int(Lane.CENTER)
+	var best_distance := INF
+	for lane in 3:
+		var distance := absf(_start_position.x + _lane_offset(lane) - world_x)
+		if distance < best_distance:
+			best_distance = distance
+			best = lane
+	_lane = best
+	_aim_lane = best
+	player.position.x = _start_position.x + _lane_offset(best)
+	_cancel_lane_recenter()
+	_update_debug_label()
+
+func _cancel_lane_recenter() -> void:
+	if _lane_recenter_tween and _lane_recenter_tween.is_valid():
+		_lane_recenter_tween.kill()
+	_lane_recenter_tween = null
+
+func _start_lane_recenter() -> void:
+	_cancel_lane_recenter()
+	_lane_recenter_tween = create_tween()
+	_lane_recenter_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_lane_recenter_tween.tween_method(_set_recenter_yaw, _yaw, 0.0,
+		lane_recenter_time)
+
+func _set_recenter_yaw(value: float) -> void:
+	_yaw = value
+	_apply_look()
+
+func _update_gamepad_look(delta: float) -> void:
+	var stick := Vector2(
+		Input.get_joy_axis(0, JOY_AXIS_RIGHT_X),
+		Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	if stick.length() <= gamepad_look_deadzone:
+		return
+	_cancel_lane_recenter()
+	_yaw -= stick.x * gamepad_look_speed * delta
+	_pitch -= stick.y * gamepad_look_speed * delta
+	_apply_look()
 
 # --- Hold / big-step input ------------------------------------------------
 
@@ -401,10 +502,11 @@ func _begin_hold_cue(foot: int) -> void:
 		_charge_tween.kill()
 	_charge_tween = null
 	_big_charge_active = false
-	# The target starts at one stair; the leg starts its continuous stretch
-	# toward the two-stair hover point.
-	_show_step_target(_step_count + 1)
+	# The target starts at one stair, then extends to the two-stair hover point.
+	_refresh_target_preview()
 	feet.call("begin_charge", foot, big_step_charge_hover_height)
+	feet.call("set_charge_target_x",
+		_lane_offset(_aim_lane) - player.position.x)
 
 func _begin_big_charge() -> void:
 	if _big_charge_active or _hold_foot < 0:
@@ -423,7 +525,7 @@ func _begin_big_charge() -> void:
 		-big_step_charge_dip, 0.15)
 	_charge_tween.parallel().tween_property(camera_bob, "position:z",
 		big_step_charge_back, 0.15)
-	_show_step_target(_step_count + 2)
+	_refresh_target_preview()
 
 func _can_start_big_charge() -> bool:
 	if _hold_foot < 0 or _hold_foot == _last_foot:
@@ -444,9 +546,10 @@ func _end_hold_cue(reset_foot: bool = true) -> void:
 	camera_bob.rotation = Vector3.ZERO
 	if reset_foot:
 		feet.call("cancel_charge")
-	_hide_step_target()
+	_refresh_target_preview()
 
 func _cancel_hold() -> void:
+	_cancel_lane_recenter()
 	_hold_active = false
 	_hold_foot = -1
 	_hold_time = 0.0
@@ -487,6 +590,7 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 		var next_shrine := int(shrine.call("next_shrine_step", _step_count))
 		if next_shrine > _step_count and _step_count + 2 > next_shrine:
 			use_big_step = false
+	var target_lane := clampi(_aim_lane, Lane.LEFT, Lane.RIGHT)
 	var wet := _is_current_step_wet()
 	if use_big_step and wet:
 		# A wet big step slips. Grip Wraps lowers the chance; Sure Footing can
@@ -506,7 +610,7 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 		_update_debug_label()
 		return
 
-	_perform_step(foot, 2 if use_big_step else 1, use_big_step)
+	_perform_step(foot, 2 if use_big_step else 1, use_big_step, target_lane)
 
 func _can_use_big_step() -> bool:
 	if _step_count + 2 > Stairs.STEP_COUNT:
@@ -533,7 +637,7 @@ func interrupt_stride_at(step_number: int) -> void:
 		_step_tween.kill()
 	_step_count = step_number
 	player.position = _start_position + Vector3(
-		0.0,
+		_lane_offset(_lane),
 		_step_count * Stairs.STEP_HEIGHT,
 		-_step_count * Stairs.STEP_DEPTH
 	)
@@ -543,7 +647,7 @@ func interrupt_stride_at(step_number: int) -> void:
 	_stride_start = -1
 	_stride_end = -1
 	_reset_fov()
-	_hide_step_target()
+	_refresh_target_preview()
 	feet.call("reset_feet")
 	_update_debug_label()
 
@@ -556,7 +660,13 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 func _is_current_step_wet() -> bool:
 	return bool(section.call("is_step_wet", _step_count))
 
-func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false) -> void:
+func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
+		target_lane: int = int(Lane.CENTER)) -> void:
+	var old_lane := _lane
+	_lane = clampi(target_lane, Lane.LEFT, Lane.RIGHT)
+	if _lane != old_lane:
+		_start_lane_recenter()
+	_hide_step_target()
 	_state = State.STEPPING
 	_step_count += step_size
 	_stride_start = _step_count - step_size
@@ -584,9 +694,9 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false) -> 
 		step_time *= big_step_time_multiplier
 	var heaviness: float = float(stamina.call("get_heaviness"))
 
-	# Move exactly one or two stairs up and forward.
+	# Move exactly one or two stairs up and forward, sliding into the target lane.
 	var target := _start_position + Vector3(
-		0.0,
+		_lane_offset(_lane),
 		_step_count * Stairs.STEP_HEIGHT,
 		-_step_count * Stairs.STEP_DEPTH
 	)
@@ -609,7 +719,6 @@ func _on_step_finished() -> void:
 	_stride_start = -1
 	_stride_end = -1
 	_reset_fov()
-	_hide_step_target()
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
 		darkness.call("set_paused", true)
@@ -698,28 +807,59 @@ func _reset_fov() -> void:
 
 # --- Big-step target highlight -------------------------------------------
 
-func _show_step_target(target_step: int) -> void:
-	if target_step <= _step_count or target_step > Stairs.STEP_COUNT or stairs == null:
+## Hold-driven preview. Hidden by default; the optional turn preview is separate.
+func _refresh_target_preview() -> void:
+	if _state != State.IDLE or _caught or shrine.call("is_active") \
+			or _step_count >= Stairs.STEP_COUNT:
 		_hide_step_target()
+		return
+	var target_step := _step_count + 1
+	var should_show := false
+	if _hold_active:
+		should_show = true
+		if _big_charge_active:
+			target_step += 1
+	elif show_lane_preview_on_turn \
+			and absf(rad_to_deg(_yaw)) > lane_look_deadzone_deg:
+		should_show = true
+	if not should_show or target_step > Stairs.STEP_COUNT:
+		_hide_step_target()
+		return
+	_aim_lane = _target_lane_for_look()
+	if _hold_active:
+		feet.call("set_charge_target_x",
+			_lane_offset(_aim_lane) - player.position.x)
+	var was_active := _target_preview_active
+	_show_step_target(target_step, _aim_lane)
+	if _target_outline == null:
+		return
+	if not was_active:
+		_target_preview_active = true
+		_fade_target_in()
+
+func _show_step_target(target_step: int, target_lane: int) -> void:
+	if target_step <= _step_count or target_step > Stairs.STEP_COUNT or stairs == null:
+		_fade_target_out()
 		return
 	var step_node := stairs.get_child(target_step - 1) as MeshInstance3D
 	if step_node == null or not (step_node.mesh is BoxMesh):
-		_hide_step_target()
+		_fade_target_out()
 		return
-	var box := step_node.mesh as BoxMesh
 	if _target_outline == null:
 		_target_outline = MeshInstance3D.new()
-		_target_outline.name = "BigStepTarget"
+		_target_outline.name = "StepTarget"
 		var material := StandardMaterial3D.new()
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color = Color(0.55, 0.8, 1.0, 0.45)
+		material.albedo_color = Color(0.55, 0.8, 1.0, 0.0)
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_target_outline.material_override = material
 		_target_outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_target_outline.visible = false
+		_target_outline_alpha = 0.0
 		add_child(_target_outline)
 
-	var size := Vector3(box.size.x + 0.05, 0.04, box.size.z + 0.05)
+	var size := Vector3(lane_width + 0.04, 0.04, Stairs.STEP_DEPTH + 0.05)
 	var hx := size.x * 0.5
 	var hy := size.y * 0.5
 	var hz := size.z * 0.5
@@ -742,18 +882,71 @@ func _show_step_target(target_step: int) -> void:
 	mesh.surface_end()
 	_target_outline.mesh = mesh
 	_target_outline.position = Vector3(
-		0.0, step_node.global_position.y + box.size.y * 0.5 + 0.03,
+		_lane_offset(target_lane),
+		step_node.global_position.y + (step_node.mesh as BoxMesh).size.y * 0.5 + 0.03,
 		step_node.global_position.z)
-	_target_outline.visible = true
 
-func _hide_step_target() -> void:
+func _set_target_alpha(value: float) -> void:
+	_target_outline_alpha = clampf(value, 0.0, target_max_opacity)
+	if _target_outline and _target_outline.material_override is StandardMaterial3D:
+		(_target_outline.material_override as StandardMaterial3D).albedo_color.a = \
+			_target_outline_alpha
+
+func _finish_target_fade_out() -> void:
+	_target_fading_out = false
+	_target_outline_alpha = 0.0
 	if _target_outline:
 		_target_outline.visible = false
+
+func _fade_target_out() -> void:
+	if _target_outline == null or not _target_outline.visible:
+		return
+	if _target_fading_out:
+		return
+	if _target_fade_tween and _target_fade_tween.is_valid():
+		_target_fade_tween.kill()
+	_target_fading_out = true
+	if target_fade_out_time <= 0.0:
+		_set_target_alpha(0.0)
+		_finish_target_fade_out()
+		return
+	_target_fade_tween = create_tween()
+	_target_fade_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_target_fade_tween.tween_method(_set_target_alpha, _target_outline_alpha,
+		0.0, target_fade_out_time)
+	_target_fade_tween.tween_callback(_finish_target_fade_out)
+
+func _fade_target_in() -> void:
+	if _target_outline == null:
+		return
+	if _target_outline.visible \
+			and _target_outline_alpha >= target_max_opacity - 0.001 \
+			and not _target_fading_out:
+		return
+	if _target_fade_tween and _target_fade_tween.is_valid():
+		_target_fade_tween.kill()
+	_target_fading_out = false
+	_target_outline.visible = true
+	if target_fade_in_time <= 0.0:
+		_set_target_alpha(target_max_opacity)
+		return
+	_target_fade_tween = create_tween()
+	_target_fade_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_target_fade_tween.tween_method(_set_target_alpha, _target_outline_alpha,
+		target_max_opacity, target_fade_in_time)
+
+func _hide_step_target() -> void:
+	if not _target_preview_active and (_target_outline == null \
+			or not _target_outline.visible):
+		return
+	_target_preview_active = false
+	_fade_target_out()
 
 # --- Stumble --------------------------------------------------------------
 
 func _stumble(foot: int) -> void:
 	_cancel_hold()
+	_hide_step_target()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
 	# Footing is consumed in _request_step before this function is reached.
 	stamina.call("drain", stumble_stamina_cost)
@@ -793,6 +986,7 @@ func _play_stumble_wobble(foot: int) -> void:
 
 func _slip(foot: int) -> void:
 	_cancel_hold()
+	_hide_step_target()
 	stamina.call("drain", stumble_stamina_cost)
 	darkness.call("add_stumble_penalty", stumble_darkness_gain)
 	if _caught:
@@ -878,15 +1072,15 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 		return
 
 	_cancel_hold()
+	_hide_step_target()
 	var blocked := false if ignore_iron_shell else bool(upgrades.call("consume_iron_shell"))
 	_reset_fov()
-	_hide_step_target()
 	if steps_back > 0 and not blocked:
 		if _step_tween and _step_tween.is_valid():
 			_step_tween.kill()
 		_step_count = maxi(0, _step_count - steps_back)
 		player.position = _start_position + Vector3(
-			0.0,
+			_lane_offset(_lane),
 			_step_count * Stairs.STEP_HEIGHT,
 			-_step_count * Stairs.STEP_DEPTH
 		)
@@ -906,8 +1100,8 @@ func prepare_for_shrine() -> void:
 	# Keep any current roll so the shrine turn can smoothly level the horizon.
 	var roll := camera_bob.rotation.z
 	_cancel_hold()
-	_reset_fov()
 	_hide_step_target()
+	_reset_fov()
 	if _sag_tween and _sag_tween.is_valid():
 		_sag_tween.kill()
 	head.position = _head_base_position
@@ -926,6 +1120,7 @@ func clear_camera_shake() -> void:
 
 ## Final forced level pose used before shrine control resumes or after a restart.
 func finish_shrine_camera() -> void:
+	_cancel_lane_recenter()
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
 	if _charge_tween and _charge_tween.is_valid():
@@ -983,8 +1178,8 @@ func _restart_at_checkpoint() -> void:
 
 func _prepare_restart_position(step: int) -> void:
 	_cancel_hold()
-	_reset_fov()
 	_hide_step_target()
+	_reset_fov()
 	clear_camera_shake()
 	if slip_text:
 		slip_text.visible = false
@@ -997,8 +1192,12 @@ func _prepare_restart_position(step: int) -> void:
 	if _sag_tween and _sag_tween.is_valid():
 		_sag_tween.kill()
 
+	_lane = int(Lane.CENTER)
+	_aim_lane = int(Lane.CENTER)
+	_cancel_lane_recenter()
 	player.position = _start_position + Vector3(
-		0.0, step * Stairs.STEP_HEIGHT, -step * Stairs.STEP_DEPTH)
+		_lane_offset(_lane), step * Stairs.STEP_HEIGHT,
+		-step * Stairs.STEP_DEPTH)
 	head.position = _head_base_position
 	camera_bob.position = Vector3.ZERO
 	camera_bob.rotation = Vector3.ZERO
@@ -1018,7 +1217,8 @@ func _prepare_restart_position(step: int) -> void:
 # --- Debug UI -------------------------------------------------------------
 
 func _update_debug_label() -> void:
-	var text := "Step %d / %d" % [_step_count, Stairs.STEP_COUNT]
+	var text := "Step %d / %d    Lane: %s" \
+		% [_step_count, Stairs.STEP_COUNT, _lane_name(_lane)]
 	if _caught:
 		text += "    CAUGHT"
 	else:

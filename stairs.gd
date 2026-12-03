@@ -7,7 +7,8 @@ extends Node3D
 const STEP_COUNT := 500
 const STEP_HEIGHT := 0.3   # rise per stair (steep)
 const STEP_DEPTH := 0.4    # tread depth
-const STEP_WIDTH := 2.0    # stair width
+## Fits three exported 0.8 m lanes plus a small edge margin.
+const STEP_WIDTH := 2.6    # stair width
 const STEP_COLOR := Color(0.5, 0.5, 0.5) # grey
 
 var _step_material: StandardMaterial3D

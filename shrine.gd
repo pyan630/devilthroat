@@ -292,6 +292,10 @@ func _begin(index: int) -> void:
 	_sites[index]["used"] = true
 
 	_main.call("prepare_for_shrine")
+	if _main:
+		var site_cube: MeshInstance3D = _sites[index]["cube"]
+		if site_cube:
+			_main.call("move_to_lane_nearest", site_cube.global_position.x)
 	_stamina.call("reset_stamina")
 	_darkness.call("fade_to_zero", darkness_fade_time)
 
