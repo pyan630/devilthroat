@@ -32,8 +32,8 @@ const Stairs := preload("res://stairs.gd")
 var _main: Node
 var _stairs: Node3D
 var _upgrades: Node
-var _right_arrow: Label
-var _top_arrow: Label
+var _right_arrow: Node
+var _top_arrow: Node
 var _configured := false
 
 var _silhouettes: Array[MeshInstance3D] = []
@@ -42,7 +42,7 @@ var _detail_visible := false
 var _beep_player: AudioStreamPlayer
 
 func configure(p_step: int, p_main: Node, p_stairs: Node3D, p_upgrades: Node,
-		p_right: Label, p_top: Label, p_strength: float, p_distance: int) -> void:
+		p_right: Node, p_top: Node, p_strength: float, p_distance: int) -> void:
 	step_number = p_step
 	_main = p_main
 	_stairs = p_stairs
@@ -58,8 +58,8 @@ func _ready() -> void:
 		_main = get_node_or_null(main_path)
 		_stairs = get_node_or_null(stairs_path) as Node3D
 		_upgrades = get_node_or_null(upgrades_path)
-		_right_arrow = get_node_or_null(right_arrow_path) as Label
-		_top_arrow = get_node_or_null(top_arrow_path) as Label
+		_right_arrow = get_node_or_null(right_arrow_path)
+		_top_arrow = get_node_or_null(top_arrow_path)
 	_build_beep()
 	_build()
 
@@ -189,13 +189,17 @@ func _update_silhouettes() -> void:
 
 # --- Warnings / beep ------------------------------------------------------
 
-func show_right_warning(value: bool) -> void:
-	if _right_arrow:
-		_right_arrow.visible = value
+func show_right_warning(value: bool, urgency: float = 0.0) -> void:
+	if _right_arrow and _right_arrow.has_method("set_side_warning"):
+		_right_arrow.call("set_side_warning", "right", value, urgency)
 
-func show_top_warning(value: bool) -> void:
-	if _top_arrow:
-		_top_arrow.visible = value
+func show_left_warning(value: bool, urgency: float = 0.0) -> void:
+	if _right_arrow and _right_arrow.has_method("set_side_warning"):
+		_right_arrow.call("set_side_warning", "left", value, urgency)
+
+func show_top_warning(value: bool, urgency: float = 0.0) -> void:
+	if _top_arrow and _top_arrow.has_method("set_top_warning"):
+		_top_arrow.call("set_top_warning", value, urgency)
 
 func warning_bonus() -> float:
 	return float(_upgrades.call("get_warning_bonus")) if _upgrades else 0.0

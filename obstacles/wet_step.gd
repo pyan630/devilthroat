@@ -13,14 +13,16 @@ var _sheen: MeshInstance3D
 
 func _build() -> void:
 	var step := _step_node(step_number)
-	if step == null:
+	if step == null or step.mesh == null:
 		return
 
-	# Reuse the section's existing wet-step hook rather than a new wetness system.
-	if _main:
-		var host := _main.get_node_or_null("SectionOne")
-		if host and not bool(host.call("is_step_wet", step_number)):
-			host.get("wet_step_indices").append(step_number)
+	# The spawner's wet list is authoritative; never add a visual for a step
+	# that is not registered as wet.
+	if _main == null:
+		return
+	var host := _main.get_node_or_null("SectionOne")
+	if host == null or not bool(host.call("is_step_wet", step_number)):
+		return
 
 	var step_top := _step_top(step)
 	var sheen_mesh := BoxMesh.new()

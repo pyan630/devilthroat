@@ -18,6 +18,8 @@ var _break_orig_position := Vector3.ZERO
 var _break_orig_rotation := Vector3.ZERO
 var _break_flash: MeshInstance3D
 var _break_flash_material: StandardMaterial3D
+var _break_front_marker: MeshInstance3D
+var _break_top_marker: MeshInstance3D
 var _break_cracks: Node3D
 var _break_debris: CPUParticles3D
 var _break_state := BreakState.IDLE
@@ -115,6 +117,40 @@ func _build() -> void:
 		0.0,
 		_step_top(_break_node) - Stairs.STEP_HEIGHT * 0.5,
 		_break_node.global_position.z + Stairs.STEP_DEPTH * 0.5 + 0.025)
+
+	# Persistent close-up markers. The base silhouette is hidden when the
+	# hand-authored detail is visible; these remain under the cracks/flash.
+	var step_box := _break_node.mesh as BoxMesh
+	var marker_material := StandardMaterial3D.new()
+	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	marker_material.albedo_color = Color(0.07, 0.025, 0.018, 0.62)
+	marker_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	marker_material.no_depth_test = false
+
+	var front_mesh := BoxMesh.new()
+	front_mesh.size = Vector3(
+		Stairs.STEP_WIDTH + 0.03, Stairs.STEP_HEIGHT + 0.01, 0.012)
+	_break_front_marker = MeshInstance3D.new()
+	_break_front_marker.name = "BreakMarkerFront"
+	_break_front_marker.mesh = front_mesh
+	_break_front_marker.material_override = marker_material
+	_break_front_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_break_front_marker.position = Vector3(
+		0.0, 0.0, step_box.size.z * 0.5 + 0.026)
+	_break_node.add_child(_break_front_marker)
+
+	var top_mesh := BoxMesh.new()
+	top_mesh.size = Vector3(
+		Stairs.STEP_WIDTH + 0.03, 0.008, Stairs.STEP_DEPTH + 0.03)
+	_break_top_marker = MeshInstance3D.new()
+	_break_top_marker.name = "BreakMarkerTop"
+	_break_top_marker.mesh = top_mesh
+	_break_top_marker.material_override = marker_material
+	_break_top_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_break_top_marker.position = Vector3(
+		0.0, step_box.size.y * 0.5 + 0.011, 0.0)
+	_break_node.add_child(_break_top_marker)
 
 func _process_obstacle(delta: float) -> void:
 	if _break_flash == null or _break_node == null:

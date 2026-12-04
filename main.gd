@@ -26,6 +26,8 @@ enum Foot { LEFT, RIGHT }
 enum Lane { LEFT, CENTER, RIGHT }
 enum State { IDLE, STEPPING, STUMBLING }
 
+signal big_step_unaffordable
+
 @export_group("Stumble penalty")
 @export_range(0.0, 100.0, 1.0) var stumble_stamina_cost := 15.0
 @export_range(0.0, 1.0, 0.01) var stumble_darkness_gain := 0.15
@@ -86,7 +88,8 @@ enum State { IDLE, STEPPING, STUMBLING }
 @onready var shrine: Node = $Shrine
 @onready var obstacle_spawner: Node = $ObstacleSpawner
 @onready var upgrades: Node = $Upgrades
-@onready var debug_label: Label = $UI/DebugLabel
+@onready var debug_label: Label = $UI/DebugPanel/DebugLabel
+@onready var _debug_panel: PanelContainer = $UI/DebugPanel
 @onready var slip_text: Label = $UI/SlipText
 @onready var teleport_text: Label = $UI/TeleportText
 
@@ -134,6 +137,7 @@ var _teleport_tween: Tween
 var _camera_base_position := Vector3.ZERO
 var _camera_base_rotation := Vector3.ZERO
 var _hazard_shake := 0.0
+var _debug_refresh_left := 0.0
 
 # --- Lifecycle ------------------------------------------------------------
 
@@ -146,9 +150,14 @@ func _ready() -> void:
 	stamina.connect("exhausted", _on_stamina_exhausted)
 	darkness.connect("caught", _on_darkness_caught)
 	_capture_mouse()
+	_debug_panel.visible = OS.is_debug_build()
 	_update_debug_label()
 
 func _process(delta: float) -> void:
+	_debug_refresh_left -= delta
+	if _debug_refresh_left <= 0.0:
+		_debug_refresh_left = 0.1
+		_update_debug_label()
 	_update_gamepad_look(delta)
 	if _brace_windup_left > 0.0:
 		_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
@@ -194,6 +203,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Testing shortcuts are compiled in, but only respond in editor/debug runs.
 	if OS.is_debug_build() and event is InputEventKey \
 			and event.pressed and not event.echo:
+		if event.keycode == KEY_F3 or event.physical_keycode == KEY_F3:
+			_debug_panel.visible = not _debug_panel.visible
+			return
 		if _handle_debug_teleport(event):
 			return
 
@@ -584,7 +596,11 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 		_stumble(foot)
 		return
 
-	var use_big_step := wants_big_step and _can_use_big_step()
+	var use_big_step := false
+	if wants_big_step:
+		use_big_step = _can_use_big_step()
+		if not use_big_step:
+			big_step_unaffordable.emit()
 	# A shrine is a landing, never something a stride can skip.
 	if use_big_step:
 		var next_shrine := int(shrine.call("next_shrine_step", _step_count))
@@ -1217,43 +1233,29 @@ func _prepare_restart_position(step: int) -> void:
 # --- Debug UI -------------------------------------------------------------
 
 func _update_debug_label() -> void:
-	var text := "Step %d / %d    Lane: %s" \
-		% [_step_count, Stairs.STEP_COUNT, _lane_name(_lane)]
-	if _caught:
-		text += "    CAUGHT"
-	else:
-		match _state:
-			State.STUMBLING:
-				text += "    STUMBLE - input locked"
-			State.STEPPING:
-				var foot_name := "left" if _last_foot == Foot.LEFT else "right"
-				if _is_big_step:
-					text += "    big stepping %s" % foot_name
-				else:
-					text += "    stepping %s" % foot_name
-			_:
-				if _step_count >= Stairs.STEP_COUNT:
-					text += "    TOP!"
-				elif _last_foot == -1:
-					text += "    next: either foot"
-				else:
-					text += "    next: %s" % ("right" if _last_foot == Foot.LEFT else "left")
-		if _hold_active:
-			text += "    holding %s" % ("left" if _hold_foot == Foot.LEFT else "right")
-		elif _brace_active:
-			text += "    bracing"
-
-	var section_number := 1
 	var run_seed := 0
 	if obstacle_spawner:
-		section_number = int(obstacle_spawner.call("get_section_number", _step_count))
 		run_seed = int(obstacle_spawner.get("run_seed"))
-	var dark_speed := float(darkness.call("get_effective_rise_speed")) if darkness else 0.0
-	var checkpoint := "yes" if bool(shrine.call("has_checkpoint")) else "no"
-	text += "\nSection %d    Darkness speed %.3f    Seed %d    Checkpoint: %s" \
-		% [section_number, dark_speed, run_seed, checkpoint]
-	text += "\nBrace: %s    Gust: %s" \
-		% ["yes" if _brace_active else "no", _wind_debug_state]
+	var item_names: Array[String] = []
+	for item in upgrades.get("active_items"):
+		item_names.append(item.display_name)
+	var items := "none" if item_names.is_empty() else ", ".join(item_names)
+	var text := "Step: %d / %d\n" % [_step_count, Stairs.STEP_COUNT]
+	text += "Lane: %s\n" % _lane_name(_lane)
+	text += "Seed: %d\n" % run_seed
+	text += "Active items: %s" % items
 	if OS.is_debug_build():
-		text += "\nDEBUG TELEPORT: 0 = start   1-7 = 3 steps before shrines 1-7"
+		text += "\nTeleport: 0 start | 1-7 shrine -3"
+	var font := debug_label.get_theme_font("font")
+	var font_size := debug_label.get_theme_font_size("font_size")
+	var max_line_width := 0.0
+	var lines := text.split("\n")
+	for line in lines:
+		max_line_width = maxf(max_line_width,
+			font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+				font_size).x)
+	var line_height := font.get_height(font_size) + 2.0
+	_debug_panel.offset_right = _debug_panel.offset_left + max_line_width + 24.0
+	_debug_panel.offset_bottom = _debug_panel.offset_top \
+		+ line_height * lines.size() + 18.0
 	debug_label.text = text

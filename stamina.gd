@@ -78,6 +78,9 @@ func can_step() -> bool:
 func get_effective_max_stamina() -> float:
 	return max_stamina * _max_stamina_multiplier
 
+func get_stamina_value() -> float:
+	return _stamina
+
 ## Item hook: Deep Lungs and Iron Shell multiply the 0-100 base max.
 func set_max_stamina_multiplier(value: float) -> void:
 	_max_stamina_multiplier = maxf(0.1, value)

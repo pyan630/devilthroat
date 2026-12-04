@@ -30,8 +30,10 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export_group("Falling rock")
 @export var rock_step := 40
 @export var rock_trigger_range := 3
-@export var rock_fall_delay := 1.1
-@export var rock_fall_time := 1.7
+@export var rock_fall_delay := 1.4
+@export var rock_fall_time := 1.4
+@export var rock_pebble_count := 16
+@export var rock_pebble_size := 0.065
 @export var rock_hang_height := 6.0
 @export var rock_knockback := 5
 @export var rock_stamina_loss := 30.0
@@ -58,16 +60,16 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 var _main: Node
 var _stairs: Node3D
 var _upgrades: Node
-var _right_arrow: Label
-var _top_arrow: Label
+var _right_arrow: Node
+var _top_arrow: Node
 var _fixed_obstacles: Array[Node] = []
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path)
 	_stairs = get_node_or_null(stairs_path) as Node3D
 	_upgrades = get_node_or_null(upgrades_path)
-	_right_arrow = get_node_or_null(right_arrow_path) as Label
-	_top_arrow = get_node_or_null(top_arrow_path) as Label
+	_right_arrow = get_node_or_null(right_arrow_path)
+	_top_arrow = get_node_or_null(top_arrow_path)
 
 	_spawn_breaking_step()
 	_spawn_boulder()
@@ -97,6 +99,8 @@ func _spawn_rock() -> void:
 	obstacle.set("rock_trigger_range", rock_trigger_range)
 	obstacle.set("rock_fall_delay", rock_fall_delay)
 	obstacle.set("rock_fall_time", rock_fall_time)
+	obstacle.set("rock_pebble_count", rock_pebble_count)
+	obstacle.set("rock_pebble_size", rock_pebble_size)
 	obstacle.set("rock_hang_height", rock_hang_height)
 	obstacle.set("rock_knockback", rock_knockback)
 	obstacle.set("rock_stamina_loss", rock_stamina_loss)
@@ -116,9 +120,16 @@ func on_step_reached(step_count: int) -> void:
 	for obstacle in _fixed_obstacles:
 		obstacle.call("on_step_reached", step_count)
 
-## Big-step wetness hook. Add step numbers here (or via the inspector).
+## Big-step wetness hook. The same list drives both behavior and visuals.
 func is_step_wet(step_number: int) -> bool:
 	return wet_step_indices.has(step_number)
+
+func register_wet_step(step_number: int) -> void:
+	if not wet_step_indices.has(step_number):
+		wet_step_indices.append(step_number)
+
+func unregister_wet_step(step_number: int) -> void:
+	wet_step_indices.erase(step_number)
 
 ## Restore all fixed hazard state after a full restart.
 func reset_section() -> void:

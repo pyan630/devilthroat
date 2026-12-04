@@ -7,23 +7,38 @@ enum RockState { IDLE, WARNING, FALLING, SPENT }
 
 @export_group("Falling rock")
 @export var rock_trigger_range := 3
-## Seconds between the warning and the rock being released.
-@export var rock_fall_delay := 1.1
+## Seconds between the warning and the rock being released. Extended from the
+## old 1.1 s so the total warning-to-impact time stays ~2.8 s.
+@export var rock_fall_delay := 1.4
 @export var rock_knockback := 5
 @export var rock_stamina_loss := 30.0
 ## Start just above the spotlight edge; the rock enters the light as it drops.
 @export var rock_hang_height := 6.0
-## Long, readable fall with a gentle acceleration.
-@export var rock_fall_time := 1.7
+## Faster fall, with the added time moved into the warning wait.
+@export var rock_fall_time := 1.4
+@export_range(0, 40, 1) var rock_pebble_count := 16
+@export_range(0.01, 0.2, 0.005) var rock_pebble_size := 0.065
 
 var _rock_root: Node3D
+var _rock_body: Node3D
 var _rock_base_position := Vector3.ZERO
 var _rock_state := RockState.IDLE
 var _rock_fall_tween: Tween
+var _rock_tumble_tween: Tween
+var _rock_tumble_base := Vector3.ZERO
 var _rock_shadow: MeshInstance3D
 var _rock_shadow_material: StandardMaterial3D
 var _fall_start_y := 0.0
 var _landing_y := 0.0
+var _pebble_material: StandardMaterial3D
+var _pebble_rng := RandomNumberGenerator.new()
+var _pebble_spawn_times: PackedFloat32Array
+var _pebbles_spawned := 0
+var _warning_elapsed := 0.0
+var _pebbles: Array[MeshInstance3D] = []
+var _pebble_tweens: Array[Tween] = []
+var _fall_warning_elapsed := 0.0
+var _fall_warning_total := 1.0
 
 func _build() -> void:
 	var step := _step_node(step_number)
@@ -37,24 +52,25 @@ func _build() -> void:
 		0.0, _step_top(step) + rock_hang_height, step.global_position.z)
 	_rock_base_position = _rock_root.position
 
-	var rock_mesh := SphereMesh.new()
-	rock_mesh.radius = 0.38
-	rock_mesh.height = 0.76
+	var rock_mesh := _irregular_rock_mesh(0.72)
+	_rock_body = Node3D.new()
+	_rock_body.name = "RockBody"
+	_rock_root.add_child(_rock_body)
 	var rock := MeshInstance3D.new()
 	rock.mesh = rock_mesh
 	rock.material_override = _stone_material(Color(0.16, 0.14, 0.12))
-	_rock_root.add_child(rock)
+	_rock_body.add_child(rock)
 
 	var crack_mesh := BoxMesh.new()
 	crack_mesh.size = Vector3(0.05, 0.28, 0.05)
 	var crack := MeshInstance3D.new()
 	crack.mesh = crack_mesh
-	crack.position = Vector3(0.0, 0.02, -0.3)
+	crack.position = Vector3(0.0, 0.02, -0.31)
 	crack.rotation.x = deg_to_rad(20.0)
 	var crack_material := StandardMaterial3D.new()
 	crack_material.albedo_color = Color(0.5, 0.08, 0.05)
 	crack.material_override = crack_material
-	_rock_root.add_child(crack)
+	_rock_body.add_child(crack)
 
 	var rope_mesh := BoxMesh.new()
 	rope_mesh.size = Vector3(0.04, 2.0, 0.04)
@@ -63,7 +79,13 @@ func _build() -> void:
 	rope.position = Vector3(0.0, 1.4, 0.0)
 	rope.material_override = _stone_material(Color(0.08, 0.07, 0.06))
 	_rock_root.add_child(rope)
+	_rock_tumble_base = Vector3(deg_to_rad(11.0), deg_to_rad(23.0),
+		deg_to_rad(-7.0))
+	_rock_body.rotation = _rock_tumble_base
 	_rock_root.visible = false
+
+	_pebble_material = _stone_material(Color(0.19, 0.165, 0.14))
+	_pebble_rng.seed = step_number * 7919 + 13
 
 	# Soft dark circle on the target step; grows as the rock drops.
 	_rock_shadow_material = StandardMaterial3D.new()
@@ -87,12 +109,24 @@ func _build() -> void:
 		0.0, _step_top(step) + 0.012, step.global_position.z)
 	_rock_shadow.scale = Vector3.ONE * 0.25
 
-func _process_obstacle(_delta: float) -> void:
+func _process_obstacle(delta: float) -> void:
 	if _rock_root == null:
 		return
 
 	var step_count := _main_step()
 	var caught := _is_caught()
+
+	if _rock_state == RockState.WARNING:
+		_warning_elapsed += delta
+		while _pebbles_spawned < _pebble_spawn_times.size() \
+				and _warning_elapsed >= _pebble_spawn_times[_pebbles_spawned]:
+			_spawn_pebble()
+			_pebbles_spawned += 1
+	if _rock_state == RockState.WARNING or _rock_state == RockState.FALLING:
+		_fall_warning_elapsed += delta
+		var urgency := clampf(
+			_fall_warning_elapsed / maxf(0.01, _fall_warning_total), 0.0, 1.0)
+		show_top_warning(true, urgency)
 
 	if _rock_state == RockState.IDLE and not caught:
 		var first_step := step_number - rock_trigger_range
@@ -132,6 +166,15 @@ func _start_falling_rock() -> void:
 	# Warning-to-impact is delay + fall_time (~2.8 s by default). The warning
 	# wait is exported separately so the fall itself can stay slow and legible.
 	var pre_fall := maxf(0.05, delay)
+	_clear_pebbles()
+	_warning_elapsed = 0.0
+	_pebbles_spawned = 0
+	_fall_warning_elapsed = 0.0
+	_fall_warning_total = maxf(0.01, pre_fall + fall_time)
+	for i in rock_pebble_count:
+		# Denser toward impact: sqrt spacing puts more pebbles later in the wait.
+		var u := (float(i) + 0.5) / maxf(1.0, float(rock_pebble_count))
+		_pebble_spawn_times.append(pre_fall * sqrt(u))
 	await get_tree().create_timer(pre_fall).timeout
 	if _rock_state != RockState.WARNING:
 		return
@@ -142,7 +185,14 @@ func _start_falling_rock() -> void:
 		_rock_state = RockState.IDLE
 		show_top_warning(false)
 		return
-	_landing_y = _step_top(step) + 0.38
+	_landing_y = _step_top(step) + 0.36
+	if _rock_body:
+		_rock_body.rotation = _rock_tumble_base
+		_rock_tumble_tween = create_tween()
+		_rock_tumble_tween.tween_property(_rock_body, "rotation",
+			_rock_tumble_base + Vector3(deg_to_rad(42.0), deg_to_rad(58.0),
+				deg_to_rad(-31.0)), fall_time) \
+			.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_rock_fall_tween = create_tween()
 	_rock_fall_tween.tween_property(_rock_root, "position:y", _landing_y, fall_time) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
@@ -164,10 +214,16 @@ func _reset_rock() -> void:
 	if _rock_fall_tween and _rock_fall_tween.is_valid():
 		_rock_fall_tween.kill()
 	_rock_fall_tween = null
+	if _rock_tumble_tween and _rock_tumble_tween.is_valid():
+		_rock_tumble_tween.kill()
+	_rock_tumble_tween = null
+	_clear_pebbles()
 	_rock_state = RockState.IDLE
 	if _rock_root:
 		_rock_root.position = _rock_base_position
 		_rock_root.visible = false
+	if _rock_body:
+		_rock_body.rotation = _rock_tumble_base
 	if _rock_shadow:
 		_rock_shadow.visible = false
 	show_top_warning(false)
@@ -176,12 +232,113 @@ func _reset_obstacle() -> void:
 	if _rock_fall_tween and _rock_fall_tween.is_valid():
 		_rock_fall_tween.kill()
 	_rock_fall_tween = null
+	if _rock_tumble_tween and _rock_tumble_tween.is_valid():
+		_rock_tumble_tween.kill()
+	_rock_tumble_tween = null
+	_clear_pebbles()
 	_rock_state = RockState.IDLE
 	if _rock_root:
 		_rock_root.position = _rock_base_position
 		_rock_root.visible = false
+	if _rock_body:
+		_rock_body.rotation = _rock_tumble_base
 	if _rock_shadow:
 		_rock_shadow.visible = false
+
+func _clear_pebbles() -> void:
+	for tween in _pebble_tweens:
+		if tween and tween.is_valid():
+			tween.kill()
+	_pebble_tweens.clear()
+	for pebble in _pebbles:
+		if is_instance_valid(pebble):
+			pebble.queue_free()
+	_pebbles.clear()
+	_pebble_spawn_times.clear()
+	_pebbles_spawned = 0
+	_warning_elapsed = 0.0
+
+func _spawn_pebble() -> void:
+	var step := _step_node(step_number)
+	if step == null or _pebble_material == null:
+		return
+	var step_top := _step_top(step)
+	var size := rock_pebble_size * _pebble_rng.randf_range(0.8, 1.25)
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE * size
+	var pebble := MeshInstance3D.new()
+	pebble.mesh = mesh
+	pebble.material_override = _pebble_material
+	pebble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pebble)
+	var x := _pebble_rng.randf_range(
+		-Stairs.STEP_WIDTH * 0.3, Stairs.STEP_WIDTH * 0.3)
+	var z := step.global_position.z + _pebble_rng.randf_range(
+		-Stairs.STEP_DEPTH * 0.3, Stairs.STEP_DEPTH * 0.3)
+	var spawn_y := step_top + _pebble_rng.randf_range(3.6, 5.0)
+	pebble.global_position = Vector3(x, spawn_y, z)
+	pebble.rotation = Vector3(
+		_pebble_rng.randf_range(0.0, TAU),
+		_pebble_rng.randf_range(0.0, TAU),
+		_pebble_rng.randf_range(0.0, TAU))
+	_pebbles.append(pebble)
+
+	var land_y := step_top + size * 0.5
+	var fall_time := _pebble_rng.randf_range(0.38, 0.55)
+	var bounce := size * _pebble_rng.randf_range(1.6, 3.0)
+	var scatter_x := _pebble_rng.randf_range(-0.12, 0.12)
+	var scatter_z := _pebble_rng.randf_range(-0.12, 0.12)
+	var tween := create_tween()
+	_pebble_tweens.append(tween)
+	tween.tween_property(pebble, "position:y", land_y, fall_time) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(pebble, "position:y", land_y + bounce, 0.06) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(pebble, "position:x", x + scatter_x, 0.22)
+	tween.parallel().tween_property(pebble, "position:z", z + scatter_z, 0.22)
+	tween.tween_property(pebble, "position:y", land_y, 0.1) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_property(pebble, "rotation",
+		pebble.rotation + Vector3(1.2, 1.8, 0.9), 0.25)
+	tween.tween_interval(0.25)
+	tween.tween_property(pebble, "scale", Vector3.ONE * 0.01, 0.2)
+	tween.tween_callback(pebble.queue_free)
+
+func _irregular_rock_mesh(size: float) -> ArrayMesh:
+	var h := size * 0.5
+	var corners: Array[Vector3] = [
+		Vector3(-h, -h, -h), Vector3(h, -h, -h),
+		Vector3(h, h, -h), Vector3(-h, h, -h),
+		Vector3(-h, -h, h), Vector3(h, -h, h),
+		Vector3(h, h, h), Vector3(-h, h, h),
+	]
+	var jitter := size * 0.06
+	for i in corners.size():
+		corners[i] += Vector3(
+			sin(float(i) * 12.9898) * jitter,
+			cos(float(i) * 4.1414) * jitter,
+			sin(float(i) * 7.233 + 1.3) * jitter)
+	var faces := [
+		[4, 5, 6, 7], [1, 0, 3, 2], [5, 1, 2, 6],
+		[0, 4, 7, 3], [7, 6, 2, 3], [0, 1, 5, 4],
+	]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for face in faces:
+		var a: Vector3 = corners[face[0]]
+		var b: Vector3 = corners[face[1]]
+		var c: Vector3 = corners[face[2]]
+		var d: Vector3 = corners[face[3]]
+		var normal := (b - a).cross(c - a).normalized()
+		st.set_normal(normal)
+		st.add_vertex(a)
+		st.add_vertex(b)
+		st.add_vertex(c)
+		st.set_normal(normal)
+		st.add_vertex(a)
+		st.add_vertex(c)
+		st.add_vertex(d)
+	return st.commit()
 
 func _soft_shadow_texture() -> GradientTexture2D:
 	var gradient := Gradient.new()

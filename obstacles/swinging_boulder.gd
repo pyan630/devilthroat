@@ -79,11 +79,15 @@ func _process_obstacle(delta: float) -> void:
 	var to_center := next_center - _boulder_time
 	var lead := boulder_warning_lead + warning_bonus()
 	if on_step and to_center <= lead:
-		show_right_warning(true)
+		var urgency := clampf(1.0 - maxf(0.0, to_center) / maxf(0.01, lead),
+			0.0, 1.0)
+		show_left_warning(true, urgency)
+		show_right_warning(true, urgency)
 		if _boulder_last_warned_center != center_index:
 			_boulder_last_warned_center = center_index
 			beep()
 	else:
+		show_left_warning(false)
 		show_right_warning(false)
 		if not on_step:
 			_boulder_last_warned_center = -999

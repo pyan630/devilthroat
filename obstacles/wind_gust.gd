@@ -10,12 +10,20 @@ enum WindState { IDLE, WARNING, ACTIVE, PASSED }
 @export var warning_lead := 2.5
 @export var gust_duration := 1.2
 @export var passed_notice_time := 0.8
-@export var pass_fade_time := 0.4
+## Box and "Wind passed" notice share this dissolve time.
+@export var pass_fade_time := 0.6
 @export var gust_knockback := 3
 @export var gust_stamina_loss := 10.0
 ## The wind zone is this many steps wide around the gust marker, so it follows
 ## whichever step the player is currently standing on inside the zone.
 @export var gust_zone_radius_steps := 4
+
+@export_group("Wind visuals")
+@export_range(0.0, 1.0, 0.005) var zone_min_opacity := 0.015
+@export_range(0.0, 1.0, 0.005) var zone_max_opacity := 0.22
+@export_range(0.1, 6.0, 0.05) var zone_fade_in_time := 2.5
+@export_range(0.0, 0.2, 0.005) var zone_active_pulse_strength := 0.02
+@export_range(0.1, 6.0, 0.05) var zone_active_pulse_speed := 1.2
 
 var _state := WindState.IDLE
 var _time := 0.0
@@ -34,7 +42,6 @@ var _zone_wire_material: StandardMaterial3D
 var _zone_label: Label3D
 var _notice: Label
 var _timer_bar: ProgressBar
-var _zone_alpha := 0.05
 var _zone_wire_alpha := 0.65
 
 func _build() -> void:
@@ -66,7 +73,7 @@ func _build() -> void:
 	_zone_material = StandardMaterial3D.new()
 	_zone_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_zone_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_zone_material.albedo_color = Color(0.55, 0.58, 0.62, _zone_alpha)
+	_zone_material.albedo_color = Color(0.55, 0.58, 0.62, zone_min_opacity)
 	_zone_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_zone_material.no_depth_test = false
 
@@ -160,12 +167,8 @@ func _process_obstacle(delta: float) -> void:
 	elif _state == WindState.PASSED:
 		if _pass_left > 0.0:
 			_pass_left = maxf(0.0, _pass_left - delta)
-			if _pass_left <= 0.0:
-				_notice_fade_left = pass_fade_time
-		elif _notice_fade_left > 0.0:
-			_notice_fade_left = maxf(0.0, _notice_fade_left - delta)
 		_box_fade_left = maxf(0.0, _box_fade_left - delta)
-		if _pass_left <= 0.0 and _notice_fade_left <= 0.0:
+		if _pass_left <= 0.0 and _box_fade_left <= 0.0:
 			_state = WindState.IDLE
 			_show_passed_notice = false
 			_set_debug_state("idle")
@@ -207,7 +210,7 @@ func _end_active(in_zone: bool) -> void:
 		_gust()
 	_state = WindState.PASSED
 	_show_passed_notice = in_zone
-	_pass_left = passed_notice_time
+	_pass_left = pass_fade_time
 	_notice_fade_left = 0.0
 	_box_fade_left = pass_fade_time
 	if _timer_bar:
@@ -245,9 +248,7 @@ func _update_notice(in_zone: bool, bracing: bool) -> void:
 				_timer_bar.value = 100.0 * clampf(
 					_active_left / maxf(0.01, gust_duration), 0.0, 1.0)
 	elif _state == WindState.PASSED:
-		var alpha := 1.0
-		if _pass_left <= 0.0:
-			alpha = clampf(_notice_fade_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
+		var alpha := clampf(_pass_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
 		_notice.visible = _show_passed_notice and alpha > 0.0
 		_notice.text = "Wind passed"
 		_notice.modulate = Color(0.6, 1.0, 0.6, alpha)
@@ -259,17 +260,32 @@ func _update_zone(in_zone: bool) -> void:
 		return
 	var detail := in_zone or _is_in_spotlight(_zone_box.global_position)
 	_detail_visible = detail
+	var opacity := zone_min_opacity
+	var wire_scale := 0.0
+	var label_alpha := 0.9
 	if _state == WindState.PASSED:
 		var fade := clampf(_box_fade_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
-		_zone_material.albedo_color.a = _zone_alpha * fade
-		_zone_wire_material.albedo_color.a = _zone_wire_alpha * fade
-		_zone_label.modulate.a = 0.9 * fade
-		_zone_box.visible = detail and fade > 0.0
+		opacity = zone_max_opacity * fade
+		wire_scale = fade
+		label_alpha = 0.9 * fade
+	elif _state == WindState.ACTIVE:
+		var pulse := sin(_time * TAU * zone_active_pulse_speed) \
+			* zone_active_pulse_strength
+		opacity = clampf(zone_max_opacity + pulse, 0.0, 1.0)
+		wire_scale = 1.0
 	else:
-		_zone_material.albedo_color.a = _zone_alpha
-		_zone_wire_material.albedo_color.a = _zone_wire_alpha
-		_zone_label.modulate.a = 0.9
-		_zone_box.visible = detail
+		# IDLE/WARNING: almost invisible at warning start, full at the gust.
+		var progress := 0.0
+		if _state == WindState.WARNING:
+			var until_gust := maxf(0.0, _next_gust - _time)
+			progress = 1.0 - clampf(until_gust / maxf(0.01, zone_fade_in_time),
+				0.0, 1.0)
+		opacity = lerpf(zone_min_opacity, zone_max_opacity, progress)
+		wire_scale = progress
+	_zone_material.albedo_color.a = opacity
+	_zone_wire_material.albedo_color.a = _zone_wire_alpha * wire_scale
+	_zone_label.modulate.a = label_alpha
+	_zone_box.visible = detail and opacity > 0.001
 
 func _set_debug_state(state: String) -> void:
 	if _main:

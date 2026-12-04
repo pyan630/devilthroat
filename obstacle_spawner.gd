@@ -73,8 +73,8 @@ var _rng := RandomNumberGenerator.new()
 var _main: Node
 var _stairs: Node3D
 var _upgrades: Node
-var _right_arrow: Label
-var _top_arrow: Label
+var _right_arrow: Node
+var _top_arrow: Node
 var _shrine: Node
 var _darkness: Node
 var _spawned: Array[Node] = []
@@ -91,8 +91,8 @@ func _ready() -> void:
 	_main = get_node_or_null(main_path)
 	_stairs = get_node_or_null(stairs_path) as Node3D
 	_upgrades = get_node_or_null(upgrades_path)
-	_right_arrow = get_node_or_null(right_arrow_path) as Label
-	_top_arrow = get_node_or_null(top_arrow_path) as Label
+	_right_arrow = get_node_or_null(right_arrow_path)
+	_top_arrow = get_node_or_null(top_arrow_path)
 	_shrine = get_node_or_null(shrine_path)
 	_darkness = get_node_or_null(darkness_path)
 	if _shrine:
@@ -276,11 +276,19 @@ func _wet_fit_length(start_step: int) -> int:
 	return length
 
 func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: Node) -> int:
+	var section := _main.get_node_or_null("SectionOne") if _main else null
 	var placed := 0
 	for offset in length:
+		var step := start_step + offset
+		var step_node := _stairs.get_child(step - 1) as MeshInstance3D \
+			if _stairs and step >= 1 else null
+		if step_node == null or step_node.mesh == null:
+			continue
+		if section:
+			section.call("register_wet_step", step)
 		var wet := scene.instantiate()
 		wet.call("configure",
-			start_step + offset, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
+			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
 			silhouette_strength, silhouette_distance_steps)
 		parent.add_child(wet)
 		_spawned.append(wet)
@@ -308,6 +316,8 @@ func reroll_after(checkpoint_step: int) -> void:
 func _clear_all() -> void:
 	for obstacle in _spawned:
 		_remove_wet_registration(obstacle)
+		if obstacle.scene_file_path == GAP_PATH:
+			obstacle.call("release_gap_step")
 		obstacle.queue_free()
 	_spawned.clear()
 	_gap_ranges.clear()
@@ -317,6 +327,8 @@ func _clear_after(step: int) -> void:
 	for obstacle in _spawned:
 		if int(obstacle.get("step_number")) > step:
 			_remove_wet_registration(obstacle)
+			if obstacle.scene_file_path == GAP_PATH:
+				obstacle.call("release_gap_step")
 			obstacle.queue_free()
 		else:
 			kept.append(obstacle)
@@ -327,7 +339,7 @@ func _remove_wet_registration(obstacle: Node) -> void:
 		return
 	var section := _main.get_node_or_null("SectionOne") if _main else null
 	if section:
-		section.get("wet_step_indices").erase(int(obstacle.get("step_number")))
+		section.call("unregister_wet_step", int(obstacle.get("step_number")))
 
 func _last_scene_path_at_or_before(step: int) -> String:
 	var result := ""
