@@ -191,15 +191,17 @@ func _update_silhouettes() -> void:
 
 func show_right_warning(value: bool, urgency: float = 0.0) -> void:
 	if _right_arrow and _right_arrow.has_method("set_side_warning"):
-		_right_arrow.call("set_side_warning", "right", value, urgency)
+		_right_arrow.call("set_side_warning", "right", value, urgency,
+			get_instance_id())
 
 func show_left_warning(value: bool, urgency: float = 0.0) -> void:
 	if _right_arrow and _right_arrow.has_method("set_side_warning"):
-		_right_arrow.call("set_side_warning", "left", value, urgency)
+		_right_arrow.call("set_side_warning", "left", value, urgency,
+			get_instance_id())
 
 func show_top_warning(value: bool, urgency: float = 0.0) -> void:
 	if _top_arrow and _top_arrow.has_method("set_top_warning"):
-		_top_arrow.call("set_top_warning", value, urgency)
+		_top_arrow.call("set_top_warning", value, urgency, get_instance_id())
 
 func warning_bonus() -> float:
 	return float(_upgrades.call("get_warning_bonus")) if _upgrades else 0.0

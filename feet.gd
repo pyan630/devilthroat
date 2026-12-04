@@ -25,6 +25,11 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 @export_range(0.05, 0.4, 0.01) var big_step_trailing_drag_time := 0.14
 @export_range(0.05, 0.4, 0.01) var charge_return_time := 0.16
 
+@export_group("Feet scale")
+## Scales the boot and ankle together. The rest positions are lifted so the
+## soles still sit on the same stair surface.
+@export_range(0.8, 3.0, 0.01) var feet_scale := 1.68
+
 @onready var left_foot: MeshInstance3D = $LeftFoot
 @onready var right_foot: MeshInstance3D = $RightFoot
 
@@ -41,6 +46,16 @@ var _charge_rest := Vector3.ZERO
 var _charge_hover := Vector3.ZERO
 
 func _ready() -> void:
+	left_foot.scale = Vector3.ONE * feet_scale
+	right_foot.scale = Vector3.ONE * feet_scale
+	var boot_half := 0.055
+	if left_foot.mesh is BoxMesh:
+		boot_half = (left_foot.mesh as BoxMesh).size.y * 0.5
+	# Keep the sole on the same stair plane; scale the foot around its sole.
+	var sole_lift := boot_half * (feet_scale - 1.0)
+	left_foot.position.y += sole_lift
+	right_foot.position.y += sole_lift
+
 	# Remember the authored stance so every animation can return to it.
 	_left_rest = left_foot.position
 	_right_rest = right_foot.position

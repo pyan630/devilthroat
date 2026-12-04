@@ -1,0 +1,16 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://obstacles/small_sliding_rock.gd" id="1_small_sliding_rock"]
+
+[node name="SmallSlidingRock" type="Node3D"]
+script = ExtResource("1_small_sliding_rock")
+min_spawn_step = 60
+rock_size = 0.46
+rock_knockback = 3
+rock_stamina_loss = 10.0
+target_lane = -1
+slide_speed_steps_per_sec = 2.0
+start_distance_steps = 5
+despawn_distance_steps = 8
+slide_height_offset = 0.22
+scrape_volume_db = -12.0

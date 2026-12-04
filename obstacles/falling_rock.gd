@@ -16,6 +16,8 @@ enum RockState { IDLE, WARNING, FALLING, SPENT }
 @export var rock_hang_height := 6.0
 ## Faster fall, with the added time moved into the warning wait.
 @export var rock_fall_time := 1.4
+@export var rock_size := 0.72
+@export var rock_shadow_size := 0.9
 @export_range(0, 40, 1) var rock_pebble_count := 16
 @export_range(0.01, 0.2, 0.005) var rock_pebble_size := 0.065
 
@@ -52,7 +54,7 @@ func _build() -> void:
 		0.0, _step_top(step) + rock_hang_height, step.global_position.z)
 	_rock_base_position = _rock_root.position
 
-	var rock_mesh := _irregular_rock_mesh(0.72)
+	var rock_mesh := _irregular_rock_mesh(rock_size)
 	_rock_body = Node3D.new()
 	_rock_body.name = "RockBody"
 	_rock_root.add_child(_rock_body)
@@ -96,7 +98,7 @@ func _build() -> void:
 	_rock_shadow_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	var shadow_mesh := QuadMesh.new()
-	shadow_mesh.size = Vector2(0.9, 0.9)
+	shadow_mesh.size = Vector2(rock_shadow_size, rock_shadow_size)
 	_rock_shadow = MeshInstance3D.new()
 	_rock_shadow.name = "RockShadow"
 	_rock_shadow.mesh = shadow_mesh
@@ -185,7 +187,7 @@ func _start_falling_rock() -> void:
 		_rock_state = RockState.IDLE
 		show_top_warning(false)
 		return
-	_landing_y = _step_top(step) + 0.36
+	_landing_y = _step_top(step) + rock_size * 0.5
 	if _rock_body:
 		_rock_body.rotation = _rock_tumble_base
 		_rock_tumble_tween = create_tween()
@@ -204,11 +206,17 @@ func _start_falling_rock() -> void:
 	if _rock_shadow:
 		_rock_shadow.visible = false
 	show_top_warning(false)
-	if _main_step() == step_number:
+	if _hits_target_at_impact():
 		apply_hit(rock_knockback, rock_stamina_loss)
-	elif is_striding_over(step_number):
+	elif _hits_stride_at_impact():
 		apply_hit_at_step(step_number, rock_knockback, rock_stamina_loss)
 	_rock_state = RockState.SPENT
+
+func _hits_target_at_impact() -> bool:
+	return _main_step() == step_number
+
+func _hits_stride_at_impact() -> bool:
+	return is_striding_over(step_number)
 
 func _reset_rock() -> void:
 	if _rock_fall_tween and _rock_fall_tween.is_valid():

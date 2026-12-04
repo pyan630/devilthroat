@@ -24,6 +24,7 @@ var _right_curve: TextureRect
 var _active := {"top": false, "left": false, "right": false}
 var _urgency := {"top": 0.0, "left": 0.0, "right": 0.0}
 var _envelope := {"top": 0.0, "left": 0.0, "right": 0.0}
+var _owners := {"top": 0, "left": 0, "right": 0}
 var _time := 0.0
 
 func _ready() -> void:
@@ -66,15 +67,27 @@ func _layout() -> void:
 		viewport_size.x - right_size.x - edge_offset,
 		(viewport_size.y - right_size.y) * 0.5)
 
-func set_top_warning(active: bool, urgency: float = 0.0) -> void:
-	_active["top"] = active
-	_urgency["top"] = clampf(urgency, 0.0, 1.0)
+func set_top_warning(active: bool, urgency: float = 0.0,
+		owner_id: int = 0) -> void:
+	if active:
+		_active["top"] = true
+		_urgency["top"] = clampf(urgency, 0.0, 1.0)
+		_owners["top"] = owner_id
+	elif owner_id == 0 or int(_owners["top"]) == owner_id:
+		_active["top"] = false
+		_owners["top"] = 0
 
-func set_side_warning(side: String, active: bool, urgency: float = 0.0) -> void:
+func set_side_warning(side: String, active: bool, urgency: float = 0.0,
+		owner_id: int = 0) -> void:
 	if not _active.has(side):
 		return
-	_active[side] = active
-	_urgency[side] = clampf(urgency, 0.0, 1.0)
+	if active:
+		_active[side] = true
+		_urgency[side] = clampf(urgency, 0.0, 1.0)
+		_owners[side] = owner_id
+	elif owner_id == 0 or int(_owners[side]) == owner_id:
+		_active[side] = false
+		_owners[side] = 0
 
 func _process(delta: float) -> void:
 	_time += delta

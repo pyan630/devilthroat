@@ -11,6 +11,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 	preload("res://obstacles/breaking_step.tscn"),
 	preload("res://obstacles/swinging_boulder.tscn"),
 	preload("res://obstacles/falling_rock.tscn"),
+	preload("res://obstacles/small_sliding_rock.tscn"),
 	preload("res://obstacles/gap.tscn"),
 	preload("res://obstacles/wet_step.tscn"),
 	preload("res://obstacles/wind_gust.tscn"),
@@ -38,6 +39,11 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export var wet_run_min := 4
 @export var wet_run_max := 8
 
+@export_group("Small sliding rocks")
+## From this step, a small sliding rock spawn may become a two-lane cluster.
+@export var small_sliding_rock_cluster_from_step := 200
+@export_range(0.0, 1.0, 0.01) var small_sliding_rock_cluster_chance := 0.35
+
 @export_group("Gaps")
 ## Relative spawn weight for the single-missing-stair scene.
 @export_range(1.0, 8.0, 0.1) var gap_spawn_weight := 3.0
@@ -50,6 +56,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 
 const WET_PATH := "res://obstacles/wet_step.tscn"
 const GAP_PATH := "res://obstacles/gap.tscn"
+const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 
 @export_group("Difficulty")
 @export var section_length := 70
@@ -127,6 +134,13 @@ func _spawn_from(from_step: int) -> void:
 			continue
 		var scene := _pick_scene(step)
 		if scene == null:
+			continue
+		if scene.resource_path == SMALL_SLIDING_ROCK_PATH:
+			var small_count := _place_small_sliding_rocks(scene, step, parent)
+			if small_count > 0:
+				_last_scene_path = scene.resource_path
+				_covered_until = step
+				_reserved_ranges.append(Vector2i(step, step))
 			continue
 		var is_wet := scene.resource_path == WET_PATH
 		if is_wet and _wet_fit_length(step) < wet_run_min:
@@ -294,6 +308,29 @@ func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: No
 		_spawned.append(wet)
 		placed += 1
 	return placed
+
+func _place_small_sliding_rocks(scene: PackedScene, step: int, parent: Node) -> int:
+	var lanes: Array[int] = []
+	if step >= small_sliding_rock_cluster_from_step \
+			and _rng.randf() < small_sliding_rock_cluster_chance:
+		var pool: Array[int] = [0, 1, 2]
+		for i in range(pool.size() - 1, 0, -1):
+			var j := _rng.randi_range(0, i)
+			var swap := pool[i]
+			pool[i] = pool[j]
+			pool[j] = swap
+		lanes = [pool[0], pool[1]]
+	else:
+		lanes = [_rng.randi_range(0, 2)]
+	for lane in lanes:
+		var rock := scene.instantiate()
+		rock.call("configure",
+			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
+			silhouette_strength, silhouette_distance_steps)
+		rock.set("target_lane", lane)
+		parent.add_child(rock)
+		_spawned.append(rock)
+	return lanes.size()
 
 # --- Reseeding / checkpoint reroll ---------------------------------------
 

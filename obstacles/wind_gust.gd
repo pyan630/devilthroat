@@ -20,10 +20,25 @@ enum WindState { IDLE, WARNING, ACTIVE, PASSED }
 
 @export_group("Wind visuals")
 @export_range(0.0, 1.0, 0.005) var zone_min_opacity := 0.015
-@export_range(0.0, 1.0, 0.005) var zone_max_opacity := 0.22
+@export_range(0.0, 1.0, 0.005) var zone_max_opacity := 1.0
 @export_range(0.1, 6.0, 0.05) var zone_fade_in_time := 2.5
-@export_range(0.0, 0.2, 0.005) var zone_active_pulse_strength := 0.02
-@export_range(0.1, 6.0, 0.05) var zone_active_pulse_speed := 1.2
+@export var zone_color := Color(0.55, 0.58, 0.62)
+@export var zone_edge_color := Color(0.7, 0.8, 0.9)
+@export var zone_label_color := Color(0.82, 0.88, 0.95, 0.9)
+@export var streak_color := Color(0.8, 0.85, 0.9, 0.55)
+@export var streak_speed := 1.8
+@export var timer_background_color := Color(0.05, 0.06, 0.07, 0.85)
+@export var timer_fill_color := Color(0.55, 0.8, 1.0, 0.95)
+
+@export_group("Wind text")
+@export var incoming_text := "WIND INCOMING – BRACE"
+@export var active_text := "HOLD!"
+@export var passed_text := "GO!"
+@export var incoming_color := Color(1.0, 0.85, 0.2)
+@export var active_color := Color(1.0, 0.15, 0.1)
+@export var braced_color := Color(0.45, 1.0, 0.55)
+@export var passed_color := Color(0.35, 1.0, 0.45)
+@export var go_fade_time := 0.35
 
 var _state := WindState.IDLE
 var _time := 0.0
@@ -33,16 +48,35 @@ var _pass_left := 0.0
 var _notice_fade_left := 0.0
 var _box_fade_left := 0.0
 var _braced_during := false
-var _warning_beeped := false
 var _show_passed_notice := false
 
 var _zone_box: MeshInstance3D
 var _zone_material: StandardMaterial3D
 var _zone_wire_material: StandardMaterial3D
+var _streak_box: MeshInstance3D
+var _streak_material: ShaderMaterial
 var _zone_label: Label3D
 var _notice: Label
 var _timer_bar: ProgressBar
 var _zone_wire_alpha := 0.65
+
+const STREAK_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform vec4 streak_color : source_color = vec4(0.8, 0.85, 0.9, 0.55);
+uniform float speed = 1.8;
+void fragment() {
+	float band = fract(UV.x * 3.0 + UV.y * 2.0 - TIME * speed);
+	float streak = smoothstep(0.78, 0.94, band)
+		* (1.0 - smoothstep(0.94, 0.995, band));
+	ALBEDO = streak_color.rgb;
+	ALPHA = streak_color.a * streak;
+}
+"""
+
+func _build_beep() -> void:
+	# Wind has no audio: phase cues and the base warning beep are disabled.
+	pass
 
 func _build() -> void:
 	_next_gust = gust_period
@@ -50,6 +84,20 @@ func _build() -> void:
 	_timer_bar = _main.get_node_or_null("UI/WindTimer") as ProgressBar
 	if _timer_bar:
 		_timer_bar.visible = false
+		var timer_bg := StyleBoxFlat.new()
+		timer_bg.bg_color = timer_background_color
+		timer_bg.corner_radius_top_left = 4
+		timer_bg.corner_radius_top_right = 4
+		timer_bg.corner_radius_bottom_right = 4
+		timer_bg.corner_radius_bottom_left = 4
+		_timer_bar.add_theme_stylebox_override("background", timer_bg)
+		var timer_fill := StyleBoxFlat.new()
+		timer_fill.bg_color = timer_fill_color
+		timer_fill.corner_radius_top_left = 4
+		timer_fill.corner_radius_top_right = 4
+		timer_fill.corner_radius_bottom_right = 4
+		timer_fill.corner_radius_bottom_left = 4
+		_timer_bar.add_theme_stylebox_override("fill", timer_fill)
 	var low_step := clampi(step_number - gust_zone_radius_steps, 1, Stairs.STEP_COUNT)
 	var high_step := clampi(step_number + gust_zone_radius_steps, 1, Stairs.STEP_COUNT)
 	var low_node := _step_node(low_step)
@@ -73,7 +121,8 @@ func _build() -> void:
 	_zone_material = StandardMaterial3D.new()
 	_zone_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_zone_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_zone_material.albedo_color = Color(0.55, 0.58, 0.62, zone_min_opacity)
+	_zone_material.albedo_color = Color(zone_color.r, zone_color.g, zone_color.b,
+		zone_min_opacity)
 	_zone_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_zone_material.no_depth_test = false
 
@@ -91,18 +140,35 @@ func _build() -> void:
 	_zone_label.text = "WIND"
 	_zone_label.font_size = 64
 	_zone_label.pixel_size = 0.004
-	_zone_label.modulate = Color(0.82, 0.88, 0.95, 0.9)
+	_zone_label.modulate = zone_label_color
 	_zone_label.outline_size = 12
 	_zone_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_zone_label.no_depth_test = true
 	_zone_box.add_child(_zone_label)
+
+	# Moving streaks only while the gust is active.
+	var streak_shader := Shader.new()
+	streak_shader.code = STREAK_SHADER
+	_streak_material = ShaderMaterial.new()
+	_streak_material.shader = streak_shader
+	_streak_material.set_shader_parameter("streak_color", streak_color)
+	_streak_material.set_shader_parameter("speed", streak_speed)
+	_streak_box = MeshInstance3D.new()
+	_streak_box.name = "WindStreaks"
+	_streak_box.mesh = zone_mesh
+	_streak_box.material_override = _streak_material
+	_streak_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_streak_box.scale = Vector3.ONE * 1.003
+	_streak_box.visible = false
+	_zone_box.add_child(_streak_box)
 
 	# Outline the zone so it reads as an effect boundary instead of a solid
 	# wall hiding the stairs.
 	_zone_wire_material = StandardMaterial3D.new()
 	_zone_wire_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_zone_wire_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_zone_wire_material.albedo_color = Color(0.7, 0.8, 0.9, _zone_wire_alpha)
+	_zone_wire_material.albedo_color = Color(zone_edge_color.r, zone_edge_color.g,
+		zone_edge_color.b, _zone_wire_alpha)
 	_zone_wire_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_zone_wire_material.no_depth_test = false
 
@@ -135,7 +201,7 @@ func _build() -> void:
 
 	var silhouette_mesh := BoxMesh.new()
 	silhouette_mesh.size = size
-	var silhouette := add_silhouette(silhouette_mesh, Color(0.55, 0.58, 0.62))
+	var silhouette := add_silhouette(silhouette_mesh, zone_color)
 	silhouette.position = center
 
 func _process_obstacle(delta: float) -> void:
@@ -155,9 +221,6 @@ func _process_obstacle(delta: float) -> void:
 	if _state == WindState.WARNING:
 		if in_zone and bracing:
 			_braced_during = true
-		if in_zone and not bracing and not _warning_beeped:
-			_warning_beeped = true
-			beep()
 	elif _state == WindState.ACTIVE:
 		if in_zone and bracing:
 			_braced_during = true
@@ -167,8 +230,13 @@ func _process_obstacle(delta: float) -> void:
 	elif _state == WindState.PASSED:
 		if _pass_left > 0.0:
 			_pass_left = maxf(0.0, _pass_left - delta)
+			if _pass_left <= 0.0:
+				_notice_fade_left = go_fade_time
+		elif _notice_fade_left > 0.0:
+			_notice_fade_left = maxf(0.0, _notice_fade_left - delta)
 		_box_fade_left = maxf(0.0, _box_fade_left - delta)
-		if _pass_left <= 0.0 and _box_fade_left <= 0.0:
+		if _pass_left <= 0.0 and _notice_fade_left <= 0.0 \
+				and _box_fade_left <= 0.0:
 			_state = WindState.IDLE
 			_show_passed_notice = false
 			_set_debug_state("idle")
@@ -183,7 +251,6 @@ func _process_obstacle(delta: float) -> void:
 func _enter_warning() -> void:
 	_state = WindState.WARNING
 	_braced_during = false
-	_warning_beeped = false
 	_active_left = 0.0
 	_pass_left = 0.0
 	_notice_fade_left = 0.0
@@ -196,7 +263,6 @@ func _enter_warning() -> void:
 func _enter_active(in_zone: bool, bracing: bool) -> void:
 	_state = WindState.ACTIVE
 	_active_left = gust_duration
-	_warning_beeped = false
 	_braced_during = _braced_during or (in_zone and bracing)
 	_next_gust += gust_period
 	if _timer_bar:
@@ -210,7 +276,7 @@ func _end_active(in_zone: bool) -> void:
 		_gust()
 	_state = WindState.PASSED
 	_show_passed_notice = in_zone
-	_pass_left = pass_fade_time
+	_pass_left = passed_notice_time
 	_notice_fade_left = 0.0
 	_box_fade_left = pass_fade_time
 	if _timer_bar:
@@ -218,8 +284,8 @@ func _end_active(in_zone: bool) -> void:
 	_set_debug_state("idle")
 	if _notice:
 		_notice.visible = _show_passed_notice
-		_notice.text = "Wind passed"
-		_notice.modulate = Color(0.6, 1.0, 0.6, 1.0)
+		_notice.text = passed_text
+		_notice.modulate = passed_color
 
 func _gust() -> void:
 	var distance := absi(_main_step() - step_number)
@@ -235,23 +301,37 @@ func _gust() -> void:
 func _update_notice(in_zone: bool, bracing: bool) -> void:
 	if _notice == null:
 		return
-	if _state == WindState.WARNING or _state == WindState.ACTIVE:
+	if _state == WindState.WARNING:
 		var show := in_zone and not _is_caught()
 		_notice.visible = show
 		if show:
-			_notice.text = "BRACE! Hold both buttons"
-			_notice.modulate = Color(0.5, 1.0, 0.5, 1.0) if bracing \
-				else Color(1.0, 0.55, 0.3, 1.0)
+			var countdown := clampi(
+				ceili(maxf(0.0, _next_gust - _time)), 1, 3)
+			_notice.text = "%s\n%d" % [incoming_text, countdown]
+			_notice.modulate = incoming_color
 		if _timer_bar:
-			_timer_bar.visible = show and _state == WindState.ACTIVE
-			if _state == WindState.ACTIVE:
-				_timer_bar.value = 100.0 * clampf(
-					_active_left / maxf(0.01, gust_duration), 0.0, 1.0)
+			_timer_bar.visible = false
+	elif _state == WindState.ACTIVE:
+		var show := in_zone and not _is_caught()
+		_notice.visible = show
+		if show:
+			_notice.text = active_text
+			_notice.modulate = braced_color if bracing else active_color
+		if _timer_bar:
+			_timer_bar.visible = show
+			_timer_bar.value = 100.0 * clampf(
+				_active_left / maxf(0.01, gust_duration), 0.0, 1.0)
 	elif _state == WindState.PASSED:
-		var alpha := clampf(_pass_left / maxf(0.01, pass_fade_time), 0.0, 1.0)
+		var alpha := 0.0
+		if _pass_left > 0.0:
+			alpha = 1.0
+		elif _notice_fade_left > 0.0:
+			alpha = clampf(_notice_fade_left / maxf(0.01, go_fade_time), 0.0, 1.0)
 		_notice.visible = _show_passed_notice and alpha > 0.0
-		_notice.text = "Wind passed"
-		_notice.modulate = Color(0.6, 1.0, 0.6, alpha)
+		_notice.text = passed_text
+		var color := passed_color
+		color.a = alpha
+		_notice.modulate = color
 		if _timer_bar:
 			_timer_bar.visible = false
 
@@ -269,9 +349,8 @@ func _update_zone(in_zone: bool) -> void:
 		wire_scale = fade
 		label_alpha = 0.9 * fade
 	elif _state == WindState.ACTIVE:
-		var pulse := sin(_time * TAU * zone_active_pulse_speed) \
-			* zone_active_pulse_strength
-		opacity = clampf(zone_max_opacity + pulse, 0.0, 1.0)
+		# No pulse: the zone stays fully up; streaks carry the motion.
+		opacity = zone_max_opacity
 		wire_scale = 1.0
 	else:
 		# IDLE/WARNING: almost invisible at warning start, full at the gust.
@@ -286,6 +365,8 @@ func _update_zone(in_zone: bool) -> void:
 	_zone_wire_material.albedo_color.a = _zone_wire_alpha * wire_scale
 	_zone_label.modulate.a = label_alpha
 	_zone_box.visible = detail and opacity > 0.001
+	if _streak_box:
+		_streak_box.visible = detail and _state == WindState.ACTIVE
 
 func _set_debug_state(state: String) -> void:
 	if _main:
@@ -300,7 +381,6 @@ func _reset_obstacle() -> void:
 	_notice_fade_left = 0.0
 	_box_fade_left = 0.0
 	_braced_during = false
-	_warning_beeped = false
 	_show_passed_notice = false
 	if _notice:
 		_notice.visible = false
@@ -308,4 +388,6 @@ func _reset_obstacle() -> void:
 		_timer_bar.visible = false
 	if _zone_box:
 		_zone_box.visible = false
+	if _streak_box:
+		_streak_box.visible = false
 	_set_debug_state("idle")

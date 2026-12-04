@@ -68,6 +68,13 @@ signal big_step_unaffordable
 @export_range(0.0, 10.0, 0.01) var gamepad_look_speed := 2.2
 @export_range(0.0, 1.0, 0.01) var gamepad_look_deadzone := 0.2
 
+@export_group("Camera")
+@export_range(60.0, 110.0, 1.0) var camera_fov := 90.0
+## Negative looks down; positive looks up.
+@export_range(-30.0, 30.0, 0.5) var camera_default_pitch_deg := -11.0
+## Moves the feet forward (camera-facing -Z) when FOV/pitch still leaves them low.
+@export_range(0.0, 0.6, 0.01) var feet_forward_offset := 0.18
+
 @export_group("Target preview")
 ## If enabled, a faint next-lane preview also appears when looking past the deadzone.
 @export var show_lane_preview_on_turn := false
@@ -136,6 +143,7 @@ var _slip_tween: Tween
 var _teleport_tween: Tween
 var _camera_base_position := Vector3.ZERO
 var _camera_base_rotation := Vector3.ZERO
+var _feet_base_position := Vector3.ZERO
 var _hazard_shake := 0.0
 var _debug_refresh_left := 0.0
 
@@ -144,9 +152,14 @@ var _debug_refresh_left := 0.0
 func _ready() -> void:
 	_start_position = player.position
 	_head_base_position = head.position
-	_base_fov = camera.fov
+	camera.fov = camera_fov
+	_base_fov = camera_fov
 	_camera_base_position = camera.position
 	_camera_base_rotation = camera.rotation
+	_feet_base_position = feet.position
+	feet.position = _feet_base_position + Vector3(0.0, 0.0,
+		-feet_forward_offset)
+	_apply_look()
 	stamina.connect("exhausted", _on_stamina_exhausted)
 	darkness.connect("caught", _on_darkness_caught)
 	_capture_mouse()
@@ -347,7 +360,7 @@ func _apply_look() -> void:
 	_yaw = clampf(_yaw, -YAW_LIMIT, YAW_LIMIT)
 	_pitch = clampf(_pitch, -PITCH_LIMIT, PITCH_LIMIT)
 	player.rotation.y = _yaw
-	head.rotation.x = _pitch
+	head.rotation.x = _pitch + deg_to_rad(camera_default_pitch_deg)
 
 # --- Lanes ----------------------------------------------------------------
 
