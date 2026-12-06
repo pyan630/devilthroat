@@ -66,6 +66,7 @@ var _fork_treasure_ok := false
 var _fork_rest_ok := false
 var _fork_notice_ok := false
 var _fork_failed := false
+var _overlap_failed := false
 var _fork_look_active := false
 var _fork_look_entry_step := 0
 
@@ -486,6 +487,12 @@ func _dump_plan() -> void:
 			path, obstacle.step_number, lane_text,
 			str(obstacle.get_reserved_range())])
 	_dump_forks()
+	var overlaps := _validate_obstacle_overlaps()
+	_lines.append("OVERLAP_VALIDATION ok=%s count=%d" % [
+		str(overlaps["ok"]), int(overlaps["count"])])
+	for detail in overlaps["details"]:
+		_lines.append("OVERLAP %s" % detail)
+	_overlap_failed = not bool(overlaps["ok"])
 	_lines.append("SHRINES %s" % str(_shrine.get_shrine_steps()))
 	_lines.append("CHECKPOINT_STEP %d" % _shrine.checkpoint_step())
 	var pool_ids: Array[String] = []
@@ -525,8 +532,9 @@ func _dump_forks() -> void:
 		str(report["safe_spacing"]), str(report["safe_types"])])
 	_lines.append("FORK_RULES risky_spacing=%s risky_types=%s" % [
 		str(report["risky_spacing"]), str(report["risky_types"])])
-	_lines.append("FORK_RULES entry_clear=%d exit_clear=%d" % [
-		int(report["entry_clear"]), int(report["exit_clear"])])
+	_lines.append("FORK_RULES entry_clear=%d exit_clear=%d min_gap=%d" % [
+		int(report["entry_clear"]), int(report["exit_clear"]),
+		int(report["min_gap"])])
 	for obstacle in _spawner.get_spawned():
 		if obstacle.path_side < 0:
 			continue
@@ -604,6 +612,78 @@ func _validate_fork_rules() -> Dictionary:
 		"surfaces_ok": surfaces_ok,
 		"shrines_ok": shrines_ok,
 	}
+
+## Full-plan overlap validator. Main-stair sliding-rock clusters are the one
+## intentional same-step case (different lanes); everything else must keep at
+## least one empty step inside a fork path.
+func _validate_obstacle_overlaps() -> Dictionary:
+	var details: Array[String] = []
+	var spawned := _spawner.get_spawned()
+	for i in spawned.size():
+		for j in range(i + 1, spawned.size()):
+			var reason := _obstacle_pair_overlap(spawned[i], spawned[j])
+			if reason.is_empty():
+				continue
+			details.append("%s step=%d side=%s range=%s <-> %s step=%d "
+				% [str(spawned[i].scene_file_path).get_file(),
+				spawned[i].step_number, _overlap_side_text(spawned[i]),
+				str(spawned[i].get_reserved_range()),
+				str(spawned[j].scene_file_path).get_file(),
+				spawned[j].step_number]
+				+ "side=%s range=%s (%s)" % [
+				_overlap_side_text(spawned[j]),
+				str(spawned[j].get_reserved_range()), reason])
+	return {
+		"ok": details.is_empty(),
+		"count": details.size(),
+		"details": details,
+	}
+
+func _overlap_side_text(obstacle: Obstacle) -> String:
+	if obstacle.path_side < 0:
+		return "main"
+	return _fork.get_side_name(obstacle.path_side)
+
+func _obstacle_pair_overlap(a: Obstacle, b: Obstacle) -> String:
+	var a_range := a.get_reserved_range()
+	var b_range := b.get_reserved_range()
+	var a_path := a.path_side >= 0
+	var b_path := b.path_side >= 0
+
+	if a_path and b_path:
+		var a_index := _fork.get_fork_index_at(a.step_number)
+		var b_index := _fork.get_fork_index_at(b.step_number)
+		if a_index != b_index:
+			return "different fork overlap" if _ranges_overlap(a_range, b_range) \
+				else ""
+		if a.path_side != b.path_side:
+			return ""  # opposite sides of the wall are separate space
+		if _ranges_overlap(a_range, b_range):
+			return "same path overlap"
+		if _ranges_too_close(a_range, b_range,
+				int(_spawner.fork_path_min_gap)):
+			return "same path has no empty step"
+		return ""
+
+	if a_path or b_path:
+		return "path/global overlap" if _ranges_overlap(a_range, b_range) else ""
+
+	# Main staircase. Two lane-specific rocks on different lanes at the same
+	# step are the intentional sliding-rock cluster.
+	if not _ranges_overlap(a_range, b_range):
+		return ""
+	if a is SmallSlidingRock and b is SmallSlidingRock \
+			and a.step_number == b.step_number \
+			and (a as SmallSlidingRock).target_lane \
+			!= (b as SmallSlidingRock).target_lane:
+		return ""
+	return "main overlap"
+
+func _ranges_overlap(a: Vector2i, b: Vector2i) -> bool:
+	return a.x <= b.y and b.x <= a.y
+
+func _ranges_too_close(a: Vector2i, b: Vector2i, gap: int) -> bool:
+	return a.x <= b.y + gap and b.x <= a.y + gap
 
 ## The walkable/visible upper surface of every step must not move.
 func _dump_stairs() -> void:
@@ -725,4 +805,4 @@ func _finish() -> void:
 		file.store_string("\n".join(_lines) + "\n")
 		file.close()
 		print("verify_run: wrote %d lines to %s" % [_lines.size(), path])
-	get_tree().quit(1 if _fork_failed else 0)
+	get_tree().quit(1 if _fork_failed or _overlap_failed else 0)

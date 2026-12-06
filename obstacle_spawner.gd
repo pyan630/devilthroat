@@ -53,6 +53,8 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export var fork_path_entry_clear := 5
 ## ...or in the last two steps before the rejoin.
 @export var fork_path_exit_clear := 2
+## Empty steps required between two obstacles inside a fork path.
+@export var fork_path_min_gap := 1
 
 @export_group("Gaps")
 ## Relative spawn weight for the single-missing-stair scene.
@@ -535,13 +537,17 @@ func _path_reserved(index: int, side: int, step: int) -> bool:
 	return _path_range_blocked(index, side, Vector2i(step, step))
 
 func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
+	var min_gap := maxi(0, fork_path_min_gap)
 	for obstacle in _spawned:
 		if not is_instance_valid(obstacle) or obstacle.path_side != side:
 			continue
 		if _fork.get_fork_index_at(obstacle.step_number) != index:
 			continue
 		var existing := obstacle.get_reserved_range()
-		if reserved.x <= existing.y and existing.x <= reserved.y:
+		# Block true range overlaps and ranges that leave fewer than min_gap
+		# empty steps between them.
+		if reserved.x <= existing.y + min_gap \
+				and existing.x <= reserved.y + min_gap:
 			return true
 	return false
 
@@ -607,6 +613,7 @@ func get_fork_obstacle_report() -> Dictionary:
 	report["risky_types"] = _fork.risky_obstacle_types.duplicate() if _fork else []
 	report["entry_clear"] = fork_path_entry_clear
 	report["exit_clear"] = fork_path_exit_clear
+	report["min_gap"] = fork_path_min_gap
 	return report
 
 # --- Reseeding / checkpoint reroll ---------------------------------------
