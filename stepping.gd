@@ -60,6 +60,9 @@ var _is_big_step := false
 var _stride_start := -1
 var _stride_end := -1
 var _big_charge_active := false
+## Charge cap for this hold. Low stamina / a shrine landing stops the boot at a
+## lower point on the same eased path instead of switching poses mid-hold.
+var _charge_limit := 1.0
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -112,30 +115,23 @@ func update_hold_charge(foot: int, hold_time: float) -> void:
 	_refs.feet.set_charge_target_x(
 		_lanes.lane_offset(_lanes.get_aim_lane()) - _refs.player.position.x)
 	var hold_needed := get_hold_needed()
-	var max_progress := 1.0 if _can_start_big_charge(foot) else 0.22
-	var progress := minf(hold_time / maxf(0.01, hold_needed), max_progress)
-	# Keep an ordinary tap over the next stair. Only extend to the two-stair
-	# hover as the hold approaches the big-step threshold.
-	var ramp_start := hold_needed * 0.6
-	var span := lerpf(1.0, 2.0, clampf(
-		(hold_time - ramp_start) / maxf(0.01, hold_needed - ramp_start),
-		0.0, 1.0))
-	_refs.feet.update_charge(progress, big_step_charge_ease, span)
+	var progress := minf(hold_time / maxf(0.01, hold_needed), _charge_limit)
+	_refs.feet.update_charge(progress, big_step_charge_ease)
 	if not _big_charge_active and hold_time >= hold_needed \
-			and _can_start_big_charge(foot):
+			and _charge_limit >= 1.0 and _can_start_big_charge(foot):
 		_begin_big_charge(foot)
 
 func begin_hold_cue(foot: int) -> void:
 	_camera_fx.cancel_charge_pose()
 	_big_charge_active = false
-	# The target starts at one stair, then extends to the two-stair hover point.
+	_charge_limit = 1.0 if _can_start_big_charge(foot) else 0.22
 	_refresh_target_preview(true, false)
 	_refs.feet.begin_charge(foot, big_step_charge_hover_height)
 	_refs.feet.set_charge_target_x(
 		_lanes.lane_offset(_lanes.get_aim_lane()) - _refs.player.position.x)
 
 func _begin_big_charge(foot: int) -> void:
-	if _big_charge_active or foot < 0:
+	if _big_charge_active or foot < 0 or _charge_limit < 1.0:
 		return
 	_big_charge_active = true
 	_camera_fx.begin_charge_lean()
@@ -185,7 +181,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 
 	var use_big_step := false
 	if wants_big_step:
-		use_big_step = _can_use_big_step()
+		use_big_step = _charge_limit >= 1.0 and _can_use_big_step()
 		if not use_big_step:
 			_refs.events.big_step_unaffordable.emit()
 	# A shrine is a landing, never something a stride can skip.

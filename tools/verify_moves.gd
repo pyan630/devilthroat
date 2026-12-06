@@ -8,6 +8,13 @@ extends Node
 
 const HOLD_FRAMES := 30
 const SETTLE_FRAMES := 55
+## The default big-step charge reaches full progress after ~0.35 s at 60 FPS.
+const FULL_CHARGE_FRAMES := 21
+const STEP_HEIGHT := 0.3
+const STEP_DEPTH := 0.4
+const HOVER_HEIGHT := 0.18
+const HOLD_TIME := 0.35
+const CHARGE_EASE := 2.6
 
 var _main: Node
 var _camera_bob: Node3D
@@ -25,6 +32,11 @@ var _hold_frames := 0
 var _settle := 0
 var _phase_label := ""
 var _finished := false
+var _charge_samples: Array[Vector3] = []
+var _charge_rest := Vector3.ZERO
+var _left_rest_pos := Vector3.ZERO
+var _right_rest_pos := Vector3.ZERO
+var _charge_fail := false
 
 func _ready() -> void:
 	seed(424242)
@@ -49,14 +61,20 @@ func _process(_delta: float) -> void:
 	match _phase:
 		0:
 			if _frame >= 4:
+				_left_rest_pos = _left_foot.position
+				_right_rest_pos = _right_foot.position
+				_charge_rest = _left_rest_pos
 				_record("start")
 				_press(0)
 				_phase = 1
 				_phase_label = "hold_left"
 				_hold_frames = 0
 		1:
+			_record(_phase_label)
+			_charge_samples.append(_left_foot.position)
 			_hold_frames += 1
 			if _hold_frames >= HOLD_FRAMES:
+				_check_charge_continuity("left", _charge_rest)
 				_record("release_left")
 				_release(0)
 				_phase = 2
@@ -66,13 +84,18 @@ func _process(_delta: float) -> void:
 			_record(_phase_label)
 			_settle += 1
 			if _settle >= SETTLE_FRAMES:
+				_charge_rest = _right_rest_pos
+				_charge_samples.clear()
 				_press(1)
 				_phase = 3
 				_phase_label = "hold_right"
 				_hold_frames = 0
 		3:
+			_record(_phase_label)
+			_charge_samples.append(_right_foot.position)
 			_hold_frames += 1
 			if _hold_frames >= HOLD_FRAMES:
+				_check_charge_continuity("right", _charge_rest)
 				_record("release_right")
 				_release(1)
 				_phase = 4
@@ -95,6 +118,7 @@ func _process(_delta: float) -> void:
 				_phase_label = "hold_stumble"
 				_hold_frames = 0
 		6:
+			_record(_phase_label)
 			_hold_frames += 1
 			if _hold_frames >= 6:
 				_release(1)
@@ -106,6 +130,47 @@ func _process(_delta: float) -> void:
 			_settle += 1
 			if _settle >= 100:
 				_finished = true
+
+## A continuous charge must never stall before full progress and must end at the
+## two-up hover. This catches a pose switch or stop at the next stair.
+func _check_charge_continuity(label: String, rest: Vector3) -> void:
+	if _charge_samples.size() < FULL_CHARGE_FRAMES:
+		_charge_fail = true
+		push_error("charge %s: not enough samples" % label)
+		return
+	var min_move := INF
+	var max_path_error := 0.0
+	var hover_y := rest.y + 2.0 * STEP_HEIGHT + HOVER_HEIGHT
+	for i in range(2, FULL_CHARGE_FRAMES - 2):
+		var a := _charge_samples[i - 1]
+		var b := _charge_samples[i]
+		min_move = minf(min_move, Vector2(b.y - a.y, b.z - a.z).length())
+	# Project the boot onto the rest -> two-up hover line and compare that
+	# progress with the single eased charge curve. A stop or span switch at the
+	# next stair makes this deviate long before it becomes a full stop.
+	for i in range(FULL_CHARGE_FRAMES):
+		var s := _charge_samples[i]
+		var actual_eased := (s.y - rest.y) / (hover_y - rest.y)
+		var progress := clampf((float(i + 1) / 60.0) / HOLD_TIME, 0.0, 1.0)
+		var expected_eased := 1.0 - pow(1.0 - progress, CHARGE_EASE)
+		max_path_error = maxf(max_path_error,
+			absf(actual_eased - expected_eased))
+	var final := _charge_samples[_charge_samples.size() - 1]
+	# The probe always looks straight ahead, so the charge target is lane centre.
+	var expected := Vector3(
+		0.0, hover_y, rest.z - 2.0 * STEP_DEPTH)
+	var final_error := (final - expected).length()
+	print("charge %s: min_move=%.4f path_error=%.4f final_error=%.4f"
+		% [label, min_move, max_path_error, final_error])
+	if min_move < 0.002:
+		_charge_fail = true
+		push_error("charge %s: stalled before full progress" % label)
+	if max_path_error > 0.03:
+		_charge_fail = true
+		push_error("charge %s: does not follow one eased path" % label)
+	if final_error > 0.03:
+		_charge_fail = true
+		push_error("charge %s: did not reach the two-up hover" % label)
 
 func _press(foot: int) -> void:
 	if _main.has_method("press_foot"):
@@ -191,4 +256,4 @@ func _finish() -> void:
 		file.store_string("\n".join(_lines) + "\n")
 		file.close()
 		print("verify_moves: wrote %d lines to %s" % [_lines.size(), path])
-	get_tree().quit()
+	get_tree().quit(1 if _charge_fail else 0)

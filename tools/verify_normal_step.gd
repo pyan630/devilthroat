@@ -23,8 +23,9 @@ var _lines: PackedStringArray = []
 var _frame := 0
 var _phase := 0
 var _trail_world_z_start := 0.0
-var _lead_world_z_start := 0.0
 var _lead_local_z_start := 0.0
+var _lead_rest_z := 0.0
+var _trail_rest_z := 0.0
 var _diagnosed := false
 var _visual_fail := false
 var _hold := 0
@@ -54,6 +55,8 @@ func _process(_delta: float) -> void:
 	match _phase:
 		0:
 			if _frame >= 4:
+				_lead_rest_z = _left_foot.position.z
+				_trail_rest_z = _right_foot.position.z
 				_record("start")
 				_press(0)
 				_phase = 1
@@ -68,13 +71,13 @@ func _process(_delta: float) -> void:
 		2:
 			if _settle == 0:
 				_trail_world_z_start = _right_foot.global_position.z
-				_lead_world_z_start = _left_foot.global_position.z
 				_lead_local_z_start = _left_foot.position.z
 			_record("step_left")
 			_settle += 1
 			if _settle == STEP_MID_FRAME:
 				_diagnose_normal_step()
 			if _settle >= SETTLE_FRAMES:
+				_check_normal_end()
 				_press(1)
 				_phase = 3
 				_hold = 0
@@ -142,27 +145,33 @@ func _record(label: String) -> void:
 	]
 	_lines.append(text)
 
-## Flags the two visible symptoms of a non-planted normal step:
-##  - the trailing boot travels with the body instead of staying on the old stair
-##  - the stepping boot does not travel forward in world space
+## Flags the visible symptom of a non-planted normal step: the trailing boot
+## travels with the body instead of staying on the old stair.
 func _diagnose_normal_step() -> void:
 	if _diagnosed:
 		return
 	_diagnosed = true
 	var trail_slide := absf(_right_foot.global_position.z - _trail_world_z_start)
-	var lead_forward := -(_left_foot.global_position.z - _lead_world_z_start)
 	var lead_local_back := _left_foot.position.z - _lead_local_z_start
 	if trail_slide > 0.05:
 		_visual_fail = true
 		push_error("normal step: trailing foot slid %.3f m by mid-step"
 			% trail_slide)
-	if lead_forward < 0.08:
+	print("normal step mid metrics: trail_slide=%.3f lead_local_back=%.3f"
+		% [trail_slide, lead_local_back])
+
+## Releasing early must still land both boots on the next stair, wherever the
+## charge had reached.
+func _check_normal_end() -> void:
+	var expected_lead := _player.position.z + _feet.position.z + _lead_rest_z
+	var expected_trail := _player.position.z + _feet.position.z + _trail_rest_z
+	var lead_error := absf(_left_foot.global_position.z - expected_lead)
+	var trail_error := absf(_right_foot.global_position.z - expected_trail)
+	print("normal step end metrics: lead_error=%.3f trail_error=%.3f"
+		% [lead_error, trail_error])
+	if lead_error > 0.03 or trail_error > 0.03:
 		_visual_fail = true
-		push_error("normal step: stepping foot moved only %.3f m forward"
-			% lead_forward)
-	print("normal step metrics: trail_slide=%.3f lead_forward=%.3f "
-		% [trail_slide, lead_forward] + "lead_local_back=%.3f"
-		% lead_local_back)
+		push_error("normal step: boots did not land on the next stair")
 
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")

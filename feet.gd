@@ -80,16 +80,16 @@ func begin_charge(foot: int, hover_height: float) -> void:
 	_charge_rest = _rest_position(foot)
 	_charge_height = hover_height
 	_charge_target_x = _charge_rest.x
-	_update_charge_hover(1.0)
+	_update_charge_hover()
 	_foot(foot).position = _charge_rest
 
-## progress 0..1 over the hold. `span` grows from one stair for a quick tap to
-## two stairs as the hold approaches the big-step threshold.
-func update_charge(progress: float, ease_strength: float,
-		span: float = 1.0) -> void:
+## progress 0..1 over the hold. A single eased path from the planted stance to
+## the hover above the two-up target, so the foot passes over the next stair
+## without stopping or switching pose there.
+func update_charge(progress: float, ease_strength: float) -> void:
 	if not _charge_active or _charge_foot < 0:
 		return
-	_update_charge_hover(span)
+	_update_charge_hover()
 	var t := clampf(progress, 0.0, 1.0)
 	var eased := 1.0 - pow(1.0 - t, maxf(0.1, ease_strength))
 	var boot := _foot(_charge_foot)
@@ -97,12 +97,11 @@ func update_charge(progress: float, ease_strength: float,
 	boot.position = _charge_rest.lerp(_charge_hover, eased)
 	boot.rotation.x = rotation.x + deg_to_rad(TOE_UP_DEG * 0.6) * eased
 
-func _update_charge_hover(span: float) -> void:
-	var clamped_span := maxf(1.0, span)
+func _update_charge_hover() -> void:
 	_charge_hover = Vector3(
 		_charge_target_x,
-		_charge_rest.y + clamped_span * Stairs.STEP_HEIGHT + _charge_height,
-		_charge_rest.z - clamped_span * Stairs.STEP_DEPTH)
+		_charge_rest.y + 2.0 * Stairs.STEP_HEIGHT + _charge_height,
+		_charge_rest.z - 2.0 * Stairs.STEP_DEPTH)
 
 ## Aim the hovering boot at a lane offset while the stride is charged.
 func set_charge_target_x(local_x: float) -> void:
