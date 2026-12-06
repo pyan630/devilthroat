@@ -79,15 +79,15 @@ func is_looking_past_deadzone() -> bool:
 # --- Lane state -----------------------------------------------------------
 
 func lane_offset(lane: int) -> float:
-	# Inside a fork both paths are one lane wide. The locked side owns the X
-	# offset until the paths rejoin, so a look cannot slide through the wall.
+	# Inside a fork the locked side owns the X offset. Each path has inner and
+	# outer lanes, so looking can still change lanes but never cross the wall.
 	if _fork and _fork.is_path_locked():
-		return _fork.get_side_center_x(_fork.get_active_side())
+		return _fork.get_path_lane_x(_fork.get_active_side(), lane)
 	return (float(clampi(lane, Lane.LEFT, Lane.RIGHT)) - 1.0) * lane_width
 
 func lane_name(lane: int) -> String:
 	if _fork and _fork.is_path_locked():
-		return _fork.get_side_name(_fork.get_active_side()) + " PATH"
+		return _fork.get_path_lane_name(_fork.get_active_side(), lane)
 	match clampi(lane, Lane.LEFT, Lane.RIGHT):
 		Lane.LEFT:
 			return "LEFT"
@@ -98,9 +98,10 @@ func lane_name(lane: int) -> String:
 
 ## The lane previewed for the next step; at most one lane from the current one.
 func target_lane_for_look() -> int:
-	# The chosen path is locked until the rejoin, regardless of look.
+	# Path locking keeps the side, but the inner/outer lane still follows look.
 	if _fork and _fork.is_path_locked():
-		return _fork.get_active_lane()
+		return _fork.get_path_lane_for_look(_fork.get_active_side(), _lane,
+			get_yaw_degrees())
 	var yaw_deg := rad_to_deg(_yaw)
 	var target := _lane
 	if yaw_deg > lane_look_deadzone_deg:
@@ -108,6 +109,17 @@ func target_lane_for_look() -> int:
 	elif yaw_deg < -lane_look_deadzone_deg:
 		target += 1
 	return clampi(target, Lane.LEFT, Lane.RIGHT)
+
+## X offset for a previewed step. On the entry step this resolves the fork's
+## inner lane before the side actually locks, so the target outline and the
+## charging foot point at the stair the player will land on.
+func step_lane_offset(target_step: int, lane: int) -> float:
+	if _fork:
+		var preview: float = _fork.get_preview_lane_offset(
+			target_step, _lane, lane, get_yaw_degrees())
+		if not is_nan(preview):
+			return preview
+	return lane_offset(lane)
 
 func get_yaw_degrees() -> float:
 	return rad_to_deg(_yaw)

@@ -22,6 +22,9 @@ extends Node
 @export_node_path("Node") var debug_label_path: NodePath
 @export_node_path("Node") var slip_text_path: NodePath
 @export_node_path("Node") var teleport_text_path: NodePath
+@export_node_path("Node") var treasure_notice_path: NodePath
+@export_node_path("Node") var treasure_title_path: NodePath
+@export_node_path("Node") var treasure_desc_path: NodePath
 @export_node_path("Node") var wind_notice_path: NodePath
 @export_node_path("Node") var wind_timer_path: NodePath
 @export_node_path("Node") var shrine_ui_path: NodePath
@@ -44,6 +47,9 @@ var debug_panel: PanelContainer
 var debug_label: Label
 var slip_text: Label
 var teleport_text: Label
+var treasure_notice: Control
+var treasure_title: Label
+var treasure_desc: Label
 var wind_notice: Label
 var wind_timer: ProgressBar
 var shrine_ui: Control
@@ -68,6 +74,9 @@ func _ready() -> void:
 	debug_label = get_node_or_null(debug_label_path) as Label
 	slip_text = get_node_or_null(slip_text_path) as Label
 	teleport_text = get_node_or_null(teleport_text_path) as Label
+	treasure_notice = get_node_or_null(treasure_notice_path) as Control
+	treasure_title = get_node_or_null(treasure_title_path) as Label
+	treasure_desc = get_node_or_null(treasure_desc_path) as Label
 	wind_notice = get_node_or_null(wind_notice_path) as Label
 	wind_timer = get_node_or_null(wind_timer_path) as ProgressBar
 	shrine_ui = get_node_or_null(shrine_ui_path) as Control

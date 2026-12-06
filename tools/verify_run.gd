@@ -59,9 +59,12 @@ var _fork_sides: Dictionary = {}
 var _treasures: Array[String] = []
 var _fork_left_ok := false
 var _fork_right_ok := false
+var _fork_lane_ok := false
 var _fork_treasure_ok := false
+var _fork_notice_ok := false
 var _fork_failed := false
 var _fork_look_active := false
+var _fork_look_entry_step := 0
 
 func _ready() -> void:
 	seed(SEED)
@@ -154,9 +157,11 @@ func _drive() -> void:
 		_release_in -= 1
 		if _release_in == 0:
 			_main.release_foot(_press_foot)
-			# The step resolution already consumed the look; straighten up so
-			# the normal climb is identical outside forks.
-			if _fork_look_active:
+			# Once the entry step has landed, straighten up so the normal climb
+			# is identical outside forks. During the approach the look is kept
+			# so the lane can actually move to the safe side.
+			if _fork_look_active \
+					and _main.get_step_count() >= _fork_look_entry_step:
 				_lanes.set_look_yaw_degrees(0.0)
 				_fork_look_active = false
 		return
@@ -246,18 +251,39 @@ func _run_fork_probes() -> void:
 	_lanes.set_look_yaw_degrees(35.0)
 	await _probe_step(0)
 	_fork_left_ok = _main.get_step_count() == start \
-		and _fork.get_active_side() == 0
-	_lines.append("FORK_PROBE left_ok=%s step=%d side=%d" % [
-		str(_fork_left_ok), _main.get_step_count(), _fork.get_active_side()])
+		and _fork.get_active_side() == 0 \
+		and _main.get_lane() == _fork.get_entry_lane()
+	_lines.append("FORK_PROBE left_ok=%s step=%d side=%d lane=%d" % [
+		str(_fork_left_ok), _main.get_step_count(), _fork.get_active_side(),
+		_main.get_lane()])
+	# Look outward to the left path's outer lane.
+	_lanes.set_look_yaw_degrees(35.0)
+	await _probe_step(1)
+	var left_outer_ok: bool = _main.get_lane() == 0 \
+		and _main.get_node("Player").position.x < -1.0
+	_lines.append("FORK_PROBE left_outer_ok=%s lane=%d x=%.2f" % [
+		str(left_outer_ok), _main.get_lane(),
+		_main.get_node("Player").position.x])
 
 	_main.debug_teleport(start - 1, 0)
 	await _wait_frames(4)
 	_lanes.set_look_yaw_degrees(-35.0)
-	await _probe_step(1)
+	await _probe_step(0)
 	_fork_right_ok = _main.get_step_count() == start \
-		and _fork.get_active_side() == 1
-	_lines.append("FORK_PROBE right_ok=%s step=%d side=%d" % [
-		str(_fork_right_ok), _main.get_step_count(), _fork.get_active_side()])
+		and _fork.get_active_side() == 1 \
+		and _main.get_lane() == _fork.get_entry_lane()
+	_lines.append("FORK_PROBE right_ok=%s step=%d side=%d lane=%d" % [
+		str(_fork_right_ok), _main.get_step_count(), _fork.get_active_side(),
+		_main.get_lane()])
+	# Look outward to the right path's outer lane.
+	_lanes.set_look_yaw_degrees(-35.0)
+	await _probe_step(1)
+	var right_outer_ok: bool = _main.get_lane() == 2 \
+		and _main.get_node("Player").position.x > 1.0
+	_lines.append("FORK_PROBE right_outer_ok=%s lane=%d x=%.2f" % [
+		str(right_outer_ok), _main.get_lane(),
+		_main.get_node("Player").position.x])
+	_fork_lane_ok = left_outer_ok and right_outer_ok
 
 	var items_before := _upgrades.active_items.size()
 	_main.debug_teleport(end - 1, 0)
@@ -268,11 +294,22 @@ func _run_fork_probes() -> void:
 	await _wait_frames(4)
 	_fork_treasure_ok = _upgrades.active_items.size() == items_before + 1 \
 		and not _treasures.is_empty()
+	var notice := _main.get_node_or_null("UI/TreasureNotice") as Control
+	var title := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
+	var description := _main.get_node_or_null(
+		"UI/TreasureNotice/Description") as Label
+	_fork_notice_ok = notice != null and notice.visible and title != null \
+		and title.text.begins_with("Found: ") and description != null \
+		and not description.text.is_empty()
 	_lines.append("FORK_PROBE treasure_ok=%s items=%d->%d events=%s" % [
 		str(_fork_treasure_ok), items_before,
 		_upgrades.active_items.size(), str(_treasures)])
+	_lines.append("FORK_PROBE notice_ok=%s visible=%s title=%s" % [
+		str(_fork_notice_ok), str(notice.visible if notice else false),
+		title.text if title else "<null>"])
 	_fork_failed = _fork_failed \
-		or not (_fork_left_ok and _fork_right_ok and _fork_treasure_ok)
+		or not (_fork_left_ok and _fork_right_ok and _fork_lane_ok \
+		and _fork_treasure_ok and _fork_notice_ok)
 
 func _probe_step(foot: int) -> void:
 	_main.press_foot(foot)
@@ -292,24 +329,36 @@ func _restart_for_main_climb() -> void:
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	seed(SEED)
 	_lanes.set_look_yaw_degrees(0.0)
+	_fork_look_active = false
+	_fork_look_entry_step = 0
 	_best_step = 0
 	_stall = 0
 	_last_sig = ""
 	_lines.append("FORK_PROBE_DONE failed=%s" % str(_fork_failed))
 
-## Aim at the safe side on the step that enters the next fork. The prior steps
-## stay perfectly straight, so non-fork motion is unchanged.
+## Aim at the safe side a few steps before the fork so the existing lane system
+## actually moves into that lane. The entry side is decided from the lane the
+## player is standing in (CENTER uses look). Straight outside this window.
 func _prepare_fork_look(step: int) -> void:
-	if _fork == null or _fork.is_path_locked():
+	if _fork == null:
+		return
+	if _fork.is_path_locked():
+		if _fork_look_active:
+			_lanes.set_look_yaw_degrees(0.0)
+			_fork_look_active = false
 		return
 	var next := _fork.get_next_fork(step + 1)
-	if next.is_empty():
-		return
-	if step != int(next["start"]) - 1:
-		return
-	var side := int(next["safe_side"])
-	_lanes.set_look_yaw_degrees(35.0 if side == 0 else -35.0)
-	_fork_look_active = true
+	if not next.is_empty():
+		var start := int(next["start"])
+		if step >= start - 4 and step <= start - 1:
+			var side := int(next["safe_side"])
+			_lanes.set_look_yaw_degrees(35.0 if side == 0 else -35.0)
+			_fork_look_active = true
+			_fork_look_entry_step = start
+			return
+	if _fork_look_active:
+		_lanes.set_look_yaw_degrees(0.0)
+		_fork_look_active = false
 
 func _on_fork_entered(side: String) -> void:
 	var entry := "step=%d side=%s" % [_main.get_step_count(), side]
@@ -371,6 +420,12 @@ func _dump_forks() -> void:
 	_lines.append("FORK_FREQUENCY %d" % int(metrics["fork_frequency"]))
 	_lines.append("FORK_PATH_LENGTH %d" % int(metrics["path_length"]))
 	_lines.append("FORK_COUNT %d" % int(metrics["fork_count"]))
+	_lines.append("FORK_LANES %d" % _fork.get_path_lane_count())
+	_lines.append("FORK_GEOMETRY lane_width=%.2f path_width=%.2f wall=%.2f "
+		% [_fork.path_lane_width, _fork.path_width, _fork.wall_width]
+		+ "total=%.2f widen_steps=%d inner=%.2f outer=%.2f"
+		% [_fork.fork_total_width, _fork.widen_steps, _fork.path_inner_x,
+		_fork.path_outer_x])
 	for fork in _fork.get_forks():
 		_lines.append("FORK %d start=%d end=%d safe=%s risky=%s" % [
 			int(fork["index"]), int(fork["start"]), int(fork["end"]),
@@ -430,14 +485,16 @@ func _validate_fork_rules() -> Dictionary:
 		if not _fork.risky_obstacle_types.has(type_name):
 			pool_ok = false
 		if obstacle is SmallSlidingRock:
-			var want_lane := 0 if obstacle.path_side == 0 else 2
-			if int((obstacle as SmallSlidingRock).target_lane) != want_lane:
+			if not _fork.is_lane_in_path(obstacle.path_side,
+					int((obstacle as SmallSlidingRock).target_lane)):
 				lanes_ok = false
 		if reserved.x < int(fork["start"]) + 1 \
 				or reserved.y > int(fork["end"]) - 1:
 			# A near-end collapse intentionally runs past the rejoin.
 			if type_name != "collapsing_stairs":
 				confined = false
+	if _fork.get_path_lane_count() != 2:
+		lanes_ok = false
 	for fork in _fork.get_forks():
 		for step in range(int(fork["start"]), int(fork["end"]) + 1):
 			for side in 2:
@@ -553,8 +610,9 @@ func _finish() -> void:
 		int(metrics["fork_count"])])
 	_lines.append("FORK_SUMMARY sides_entered=%s left_ok=%s right_ok=%s "
 		% [str(_fork_sides.keys()), str(_fork_left_ok), str(_fork_right_ok)]
-		+ "treasure_ok=%s failed=%s" % [str(_fork_treasure_ok),
-		str(_fork_failed)])
+		+ "lane_ok=%s treasure_ok=%s notice_ok=%s failed=%s"
+		% [str(_fork_lane_ok), str(_fork_treasure_ok),
+		str(_fork_notice_ok), str(_fork_failed)])
 	_lines.append("FORK_SUMMARY entries=%s" % str(_fork_entries))
 	_lines.append("FORK_SUMMARY treasures=%s" % str(_treasures))
 	var path := OS.get_environment("VERIFY_OUT")

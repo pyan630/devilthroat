@@ -1,6 +1,7 @@
 class_name HudFeedback
 extends Node
-## Transient centre-screen messages: wet-slip warning and debug teleport text.
+## Transient centre-screen messages: wet-slip warning, debug teleport text and
+## the fork treasure pickup notice.
 
 @export_group("References")
 @export_node_path("Node") var refs_path: NodePath
@@ -8,6 +9,7 @@ extends Node
 var _refs: GameRefs
 var _slip_tween: Tween
 var _teleport_tween: Tween
+var _treasure_tween: Tween
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -45,8 +47,31 @@ func _hide_teleport_text() -> void:
 	if _refs.teleport_text:
 		_refs.teleport_text.visible = false
 
+## Fork treasure pickup: "Found: <item>" with the description underneath.
+func show_treasure(item_name: String, description: String) -> void:
+	if _refs.treasure_notice == null:
+		return
+	if _treasure_tween and _treasure_tween.is_valid():
+		_treasure_tween.kill()
+	if _refs.treasure_title:
+		_refs.treasure_title.text = "Found: %s" % item_name
+	if _refs.treasure_desc:
+		_refs.treasure_desc.text = description
+	_refs.treasure_notice.visible = true
+	_refs.treasure_notice.modulate = Color(1, 1, 1, 1)
+	_treasure_tween = create_tween()
+	_treasure_tween.tween_interval(2.5)
+	_treasure_tween.tween_property(_refs.treasure_notice, "modulate:a", 0.0, 0.5)
+	_treasure_tween.tween_callback(_hide_treasure_notice)
+
+func _hide_treasure_notice() -> void:
+	if _refs.treasure_notice:
+		_refs.treasure_notice.visible = false
+
 func hide_all() -> void:
 	if _refs.slip_text:
 		_refs.slip_text.visible = false
 	if _refs.teleport_text:
 		_refs.teleport_text.visible = false
+	if _refs.treasure_notice:
+		_refs.treasure_notice.visible = false

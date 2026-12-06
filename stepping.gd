@@ -125,7 +125,8 @@ func is_striding_over(step_number: int) -> bool:
 func update_hold_charge(foot: int, hold_time: float) -> void:
 	_lanes.set_aim_lane(_lanes.target_lane_for_look())
 	_refs.feet.set_charge_target_x(
-		_lanes.lane_offset(_lanes.get_aim_lane()) - _refs.player.position.x)
+		_lanes.step_lane_offset(_step_count + 1, _lanes.get_aim_lane()) \
+		- _refs.player.position.x)
 	var hold_needed := get_hold_needed()
 	var max_progress := 1.0 if _can_start_big_charge(foot) else 0.22
 	var progress := minf(hold_time / maxf(0.01, hold_needed), max_progress)
@@ -140,7 +141,8 @@ func begin_hold_cue(foot: int) -> void:
 	_refresh_target_preview(true, false)
 	_refs.feet.begin_charge(foot, big_step_charge_hover_height)
 	_refs.feet.set_charge_target_x(
-		_lanes.lane_offset(_lanes.get_aim_lane()) - _refs.player.position.x)
+		_lanes.step_lane_offset(_step_count + 1, _lanes.get_aim_lane()) \
+		- _refs.player.position.x)
 
 func _begin_big_charge(foot: int) -> void:
 	if _big_charge_active or foot < 0:
@@ -240,7 +242,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	# locks the lane until the two paths rejoin.
 	if _fork:
 		var resolution := _fork.resolve_step(_step_count, _step_count + step_size,
-			target_lane, _lanes.get_yaw_degrees())
+			_lanes.get_current_lane(), target_lane, _lanes.get_yaw_degrees())
 		if not resolution.is_empty():
 			target_lane = int(resolution["lane"])
 	var old_lane := _lanes.get_current_lane()

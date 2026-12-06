@@ -523,9 +523,11 @@ func _place_fork_obstacle(scene: PackedScene, step: int, side: int,
 		step, _context, silhouette_strength, silhouette_distance_steps)
 	obstacle.configure_path(side, _fork.get_side_center_x(side),
 		_fork.path_width)
-	# Lane-specific obstacles only use the lane that exists inside this path.
+	# Lane-specific obstacles only use lanes that exist inside this path.
 	if obstacle is SmallSlidingRock:
-		(obstacle as SmallSlidingRock).target_lane = 0 if side == 0 else 2
+		var lanes := _fork.get_path_lanes(side)
+		(obstacle as SmallSlidingRock).target_lane = \
+			lanes[_rng.randi_range(0, lanes.size() - 1)]
 	parent.add_child(obstacle)
 	_spawned.append(obstacle)
 	_reserved_ranges.append(obstacle.get_reserved_range())

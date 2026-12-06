@@ -49,7 +49,8 @@ func tick(state: int, step_count: int, caught: bool, hold_active: bool,
 	_lanes.set_aim_lane(_lanes.target_lane_for_look())
 	if hold_active:
 		_refs.feet.set_charge_target_x(
-			_lanes.lane_offset(_lanes.get_aim_lane()) - _refs.player.position.x)
+			_lanes.step_lane_offset(target_step, _lanes.get_aim_lane()) \
+			- _refs.player.position.x)
 	var was_active := _target_preview_active
 	_show_step_target(target_step, _lanes.get_aim_lane())
 	if _target_outline == null:
@@ -111,7 +112,7 @@ func _show_step_target(target_step: int, target_lane: int) -> void:
 	mesh.surface_end()
 	_target_outline.mesh = mesh
 	_target_outline.position = Vector3(
-		_lanes.lane_offset(target_lane),
+		_lanes.step_lane_offset(target_step, target_lane),
 		step_node.global_position.y + (step_node.mesh as BoxMesh).size.y * 0.5 + 0.03,
 		step_node.global_position.z)
 
