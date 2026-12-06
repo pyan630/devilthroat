@@ -1,4 +1,4 @@
-[gd_scene load_steps=28 format=3]
+[gd_scene load_steps=29 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -15,6 +15,7 @@
 [ext_resource type="Script" path="res://warning_curves.gd" id="13_warning_curves"]
 [ext_resource type="Script" path="res://game_refs.gd" id="14_refs"]
 [ext_resource type="Script" path="res://lanes.gd" id="15_lanes"]
+[ext_resource type="Script" path="res://camera_fx.gd" id="16_camera_fx"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -116,6 +117,10 @@ shrine_ui_path = NodePath("../UI/ShrineUI")
 
 [node name="Lanes" type="Node" parent="."]
 script = ExtResource("15_lanes")
+refs_path = NodePath("../GameRefs")
+
+[node name="CameraFx" type="Node" parent="."]
+script = ExtResource("16_camera_fx")
 refs_path = NodePath("../GameRefs")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]

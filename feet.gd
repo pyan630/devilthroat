@@ -30,6 +30,8 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 ## Scales the boot and ankle together. The rest positions are lifted so the
 ## soles still sit on the same stair surface.
 @export_range(0.8, 3.0, 0.01) var feet_scale := 1.68
+## Moves both feet forward (camera-facing -Z) so they stay in view.
+@export_range(0.0, 0.6, 0.01) var forward_offset := 0.18
 
 @onready var left_foot: MeshInstance3D = $LeftFoot
 @onready var right_foot: MeshInstance3D = $RightFoot
@@ -62,6 +64,8 @@ func _ready() -> void:
 	_right_rest = right_foot.position
 	_left_rest_rotation = left_foot.rotation
 	_right_rest_rotation = right_foot.rotation
+
+	position += Vector3(0.0, 0.0, -forward_offset)
 
 # --- Charge-to-stride -----------------------------------------------------
 

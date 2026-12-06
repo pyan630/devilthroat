@@ -16,9 +16,6 @@ const Stairs := preload("res://stairs.gd")
 # --- Tuning ---------------------------------------------------------------
 const STEP_TIME := 0.25           # seconds for one step animation
 const STUMBLE_LOCKOUT := 0.6      # seconds of ignored input after a stumble
-const STEP_LIFT := 0.06           # camera bob lift during a step (metres)
-const STEP_TILT_DEG := 3.0        # camera roll toward the stepping foot
-const STUMBLE_WOBBLE_DEG := 8.0   # camera roll during a stumble
 
 enum Foot { LEFT, RIGHT }
 enum Lane { LEFT, CENTER, RIGHT }
@@ -34,30 +31,16 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.0, 1.0, 0.01) var wet_slip_chance := 0.5
 @export_range(0.0, 2.0, 0.01) var wet_normal_slip_interval := 0.5
 @export_range(0.1, 2.0, 0.01) var big_step_time_multiplier := 1.5
-@export_range(0.0, 15.0, 0.1) var big_step_camera_lean_deg := 3.0
 
 @export_group("Big step feel")
 @export_range(0.0, 0.8, 0.01) var big_step_foot_arc_height := 0.30
 @export_range(0.0, 1.5, 0.01) var big_step_foot_reach := 0.44
 @export_range(0.0, 0.6, 0.01) var big_step_charge_hover_height := 0.18
 @export_range(0.1, 8.0, 0.05) var big_step_charge_ease := 2.6
-@export_range(0.0, 0.3, 0.01) var big_step_charge_dip := 0.045
-@export_range(0.0, 0.3, 0.01) var big_step_charge_back := 0.05
-@export_range(0.0, 0.5, 0.01) var big_step_camera_lunge_strength := 0.14
-@export_range(0.0, 0.3, 0.01) var big_step_camera_dip := 0.11
-@export_range(0.0, 10.0, 0.1) var big_step_camera_tilt_deg := 3.6
-@export_range(0.0, 10.0, 0.1) var big_step_landing_lean_deg := 1.8
-@export_range(0.0, 10.0, 0.1) var big_step_fov_kick := 3.0
-@export_range(0.0, 0.5, 0.01) var big_step_camera_settle_time := 0.16
 
 @export_group("Brace")
 ## Normal brace wind-up before the brace counts as active. Anchor Boots skip it.
 @export_range(0.0, 0.5, 0.01) var brace_windup := 0.12
-
-@export_group("Camera")
-@export_range(60.0, 110.0, 1.0) var camera_fov := 90.0
-## Moves the feet forward (camera-facing -Z) when FOV/pitch still leaves them low.
-@export_range(0.0, 0.6, 0.01) var feet_forward_offset := 0.18
 
 @export_group("Target preview")
 ## If enabled, a faint next-lane preview also appears when looking past the deadzone.
@@ -69,6 +52,7 @@ enum State { IDLE, STEPPING, STUMBLING }
 # Node references (filled in by @onready from the shared holder).
 @onready var refs: GameRefs = $GameRefs
 @onready var lanes: Lanes = $Lanes
+@onready var camera_fx: CameraFx = $CameraFx
 @onready var player: Node3D = refs.player
 @onready var head: Node3D = refs.head
 @onready var camera_bob: Node3D = refs.camera_bob
@@ -92,10 +76,7 @@ var _last_foot := -1               # -1 = no step taken yet
 var _state := State.IDLE
 var _skip_mouse_motion := false    # ignore the warp event when capturing
 var _caught := false
-var _head_base_position := Vector3.ZERO
 var _step_tween: Tween
-var _bob_tween: Tween
-var _sag_tween: Tween
 
 # Hold-to-stride state.
 var _left_held := false
@@ -105,14 +86,11 @@ var _hold_foot := -1
 var _hold_time := 0.0
 var _brace_active := false
 var _brace_windup_left := 0.0
-var _charge_tween: Tween
 var _is_big_step := false
 var _stride_start := -1
 var _stride_end := -1
 var _big_charge_active := false
 
-var _base_fov := 75.0
-var _fov_tween: Tween
 var _target_outline: MeshInstance3D
 var _target_fade_tween: Tween
 var _target_outline_alpha := 0.0
@@ -121,10 +99,6 @@ var _target_fading_out := false
 var _wind_debug_state := "idle"
 var _slip_tween: Tween
 var _teleport_tween: Tween
-var _camera_base_position := Vector3.ZERO
-var _camera_base_rotation := Vector3.ZERO
-var _feet_base_position := Vector3.ZERO
-var _hazard_shake := 0.0
 var _debug_refresh_left := 0.0
 ## Run clock. Obstacles sleep when far away; they read this to catch their own
 ## timers up on wake so their behaviour stays identical at any distance.
@@ -133,15 +107,7 @@ var _elapsed_time := 0.0
 # --- Lifecycle ------------------------------------------------------------
 
 func _ready() -> void:
-	_head_base_position = head.position
-	camera.fov = camera_fov
-	_base_fov = camera_fov
-	_camera_base_position = camera.position
-	_camera_base_rotation = camera.rotation
-	_feet_base_position = feet.position
-	feet.position = _feet_base_position + Vector3(0.0, 0.0,
-		-feet_forward_offset)
-	stamina.exhausted.connect(_on_stamina_exhausted)
+	stamina.exhausted.connect(camera_fx.on_stamina_exhausted)
 	darkness.caught.connect(_on_darkness_caught)
 	lanes.lanes_changed.connect(_update_debug_label)
 	_capture_mouse()
@@ -175,26 +141,11 @@ func _process(delta: float) -> void:
 				and _can_start_big_charge():
 			_begin_big_charge()
 	_refresh_target_preview()
-	_update_hazard_shake()
-
-func _update_hazard_shake() -> void:
-	if _hazard_shake > 0.0:
-		var strength := _hazard_shake
-		camera.position = _camera_base_position + Vector3(
-			randf_range(-0.032, 0.032),
-			randf_range(-0.028, 0.028),
-			0.0) * strength
-		camera.rotation = _camera_base_rotation + Vector3(
-			randf_range(-0.012, 0.012),
-			randf_range(-0.012, 0.012),
-			randf_range(-0.02, 0.02)) * strength
-	else:
-		camera.position = _camera_base_position
-		camera.rotation = _camera_base_rotation
+	camera_fx.update_shake()
 
 ## Used by breaking stairs while the player stands on the step.
 func set_hazard_shake(strength: float) -> void:
-	_hazard_shake = clampf(strength, 0.0, 1.0)
+	camera_fx.set_hazard_shake(strength)
 
 func _unhandled_input(event: InputEvent) -> void:
 	# Testing shortcuts are compiled in, but only respond in editor/debug runs.
@@ -484,9 +435,7 @@ func set_wind_debug_state(state: String) -> void:
 	_update_debug_label()
 
 func _begin_hold_cue(foot: int) -> void:
-	if _charge_tween and _charge_tween.is_valid():
-		_charge_tween.kill()
-	_charge_tween = null
+	camera_fx.cancel_charge_pose()
 	_big_charge_active = false
 	# The target starts at one stair, then extends to the two-stair hover point.
 	_refresh_target_preview()
@@ -498,19 +447,7 @@ func _begin_big_charge() -> void:
 	if _big_charge_active or _hold_foot < 0:
 		return
 	_big_charge_active = true
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-	_reset_fov()
-	camera_bob.position = Vector3.ZERO
-	camera_bob.rotation = Vector3.ZERO
-	_charge_tween = create_tween()
-	_charge_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_charge_tween.tween_property(camera_bob, "rotation:x",
-		deg_to_rad(big_step_camera_lean_deg), 0.15)
-	_charge_tween.parallel().tween_property(camera_bob, "position:y",
-		-big_step_charge_dip, 0.15)
-	_charge_tween.parallel().tween_property(camera_bob, "position:z",
-		big_step_charge_back, 0.15)
+	camera_fx.begin_charge_lean()
 	_refresh_target_preview()
 
 func _can_start_big_charge() -> bool:
@@ -524,12 +461,8 @@ func _can_start_big_charge() -> bool:
 	return true
 
 func _end_hold_cue(reset_foot: bool = true) -> void:
-	if _charge_tween and _charge_tween.is_valid():
-		_charge_tween.kill()
-	_charge_tween = null
+	camera_fx.end_hold_cue_pose()
 	_big_charge_active = false
-	camera_bob.position = Vector3.ZERO
-	camera_bob.rotation = Vector3.ZERO
 	if reset_foot:
 		feet.cancel_charge()
 	_refresh_target_preview()
@@ -636,7 +569,7 @@ func interrupt_stride_at(step_number: int) -> void:
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1
-	_reset_fov()
+	camera_fx.reset_fov()
 	_refresh_target_preview()
 	feet.reset_feet()
 	_update_debug_label()
@@ -695,7 +628,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	_step_tween.tween_property(player, "position", target, step_time)
 	_step_tween.finished.connect(_on_step_finished)
 
-	_play_step_bob(foot, step_time, heaviness)
+	camera_fx.play_step_bob(foot, step_time, heaviness, _is_big_step)
 	if is_big_step:
 		feet.play_big_step(foot, step_time,
 			big_step_foot_arc_height, big_step_foot_reach, step_size)
@@ -708,7 +641,7 @@ func _on_step_finished() -> void:
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1
-	_reset_fov()
+	camera_fx.reset_fov()
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
 		darkness.set_paused(true)
@@ -719,81 +652,6 @@ func _on_step_finished() -> void:
 	shrine.on_step_reached(_step_count)
 	upgrades.on_step_reached(_step_count)
 	_update_debug_label()
-
-func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
-	# Big strides get a lunge: push forward/up, then dip and settle heavily.
-	if _is_big_step:
-		_play_big_step_bob(foot, duration)
-		return
-
-	# Normal steps keep the original lift/roll. Low-stamina steps take longer
-	# and add a deeper downward dip on top of the step, making them feel heavy.
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-
-	var tilt := deg_to_rad(STEP_TILT_DEG) * (1.0 if foot == Foot.LEFT else -1.0)
-	_bob_tween = create_tween()
-	_bob_tween.set_trans(Tween.TRANS_SINE)
-
-	if heaviness <= 0.01:
-		var half := duration * 0.5
-		_bob_tween.tween_property(camera_bob, "position:y", STEP_LIFT, half)
-		_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt, half)
-		_bob_tween.tween_property(camera_bob, "position:y", 0.0, half)
-		_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, half)
-	else:
-		var lift_time := duration * 0.35
-		var dip_time := duration * 0.35
-		var settle_time := duration - lift_time - dip_time
-		var dip := -stamina.low_camera_dip * heaviness
-		_bob_tween.tween_property(camera_bob, "position:y", STEP_LIFT, lift_time)
-		_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt, lift_time)
-		_bob_tween.tween_property(camera_bob, "position:y", dip, dip_time)
-		_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, dip_time)
-		_bob_tween.tween_property(camera_bob, "position:y", 0.0, settle_time)
-
-func _play_big_step_bob(foot: int, duration: float) -> void:
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-	_reset_fov()
-
-	var side := 1.0 if foot == Foot.LEFT else -1.0
-	var tilt := deg_to_rad(big_step_camera_tilt_deg) * side
-	var forward := -big_step_camera_lunge_strength
-	var push_time := duration * 0.55
-	var dip_time := duration - push_time
-	var settle := big_step_camera_settle_time
-	var push_pitch := deg_to_rad(-big_step_camera_lean_deg * 0.8)
-	var land_pitch := deg_to_rad(big_step_landing_lean_deg)
-
-	_bob_tween = create_tween()
-	_bob_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_bob_tween.tween_property(camera_bob, "position",
-		Vector3(0.0, big_step_camera_lunge_strength * 0.7, forward), push_time)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", push_pitch, push_time)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt, push_time)
-	_bob_tween.tween_property(camera_bob, "position",
-		Vector3(0.0, -big_step_camera_dip, 0.0), dip_time)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", land_pitch, dip_time)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt * 0.45, dip_time)
-	_bob_tween.tween_property(camera_bob, "position", Vector3.ZERO, settle) \
-		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", 0.0, settle)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, settle)
-
-	if absf(big_step_fov_kick) > 0.01:
-		_fov_tween = create_tween()
-		_fov_tween.tween_property(camera, "fov", _base_fov + big_step_fov_kick,
-			duration * 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-		_fov_tween.tween_property(camera, "fov", _base_fov,
-			duration * 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-
-func _reset_fov() -> void:
-	if _fov_tween and _fov_tween.is_valid():
-		_fov_tween.kill()
-	_fov_tween = null
-	if camera:
-		camera.fov = _base_fov
 
 # --- Big-step target highlight -------------------------------------------
 
@@ -948,29 +806,13 @@ func _stumble(foot: int) -> void:
 
 	_state = State.STUMBLING
 	_update_debug_label()
-	_play_stumble_wobble(foot)
+	camera_fx.play_stumble_wobble(foot)
 	feet.play_stumble(foot)
 
 	# Ignore all step input for the lockout period.
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
 	_state = State.IDLE
 	_update_debug_label()
-
-func _play_stumble_wobble(foot: int) -> void:
-	# A quick side-to-side wobble with a small dip.
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-
-	var direction := 1.0 if foot == Foot.LEFT else -1.0
-	var angle := deg_to_rad(STUMBLE_WOBBLE_DEG) * direction
-	_bob_tween = create_tween()
-	_bob_tween.set_trans(Tween.TRANS_SINE)
-	_bob_tween.tween_property(camera_bob, "rotation:z", angle, 0.08)
-	_bob_tween.parallel().tween_property(camera_bob, "position:y", -STEP_LIFT, 0.08)
-	_bob_tween.tween_property(camera_bob, "rotation:z", -angle * 0.8, 0.1)
-	_bob_tween.parallel().tween_property(camera_bob, "position:y", 0.0, 0.1)
-	_bob_tween.tween_property(camera_bob, "rotation:z", angle * 0.5, 0.1)
-	_bob_tween.tween_property(camera_bob, "rotation:z", 0.0, 0.12)
 
 # --- Wet slip -------------------------------------------------------------
 
@@ -985,30 +827,12 @@ func _slip(foot: int) -> void:
 	_state = State.STUMBLING
 	_update_debug_label()
 	_show_slip_text()
-	_play_slip_camera(foot)
+	camera_fx.play_slip_camera(foot)
 	feet.play_slip(foot)
 
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
 	_state = State.IDLE
 	_update_debug_label()
-
-func _play_slip_camera(foot: int) -> void:
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-	var direction := 1.0 if foot == Foot.LEFT else -1.0
-	_bob_tween = create_tween()
-	_bob_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_bob_tween.tween_property(camera_bob, "position:y", -0.24, 0.08)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z",
-		deg_to_rad(17.0) * direction, 0.08)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:x",
-		deg_to_rad(-7.0), 0.08)
-	_bob_tween.tween_property(camera_bob, "position:y", -0.05, 0.2)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z",
-		deg_to_rad(-4.0) * direction, 0.2)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:x", 0.0, 0.2)
-	_bob_tween.tween_property(camera_bob, "position:y", 0.0, 0.22)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, 0.22)
 
 func _show_slip_text() -> void:
 	if slip_text == null:
@@ -1026,28 +850,13 @@ func _hide_slip_text() -> void:
 	if slip_text:
 		slip_text.visible = false
 
-# --- Stamina / darkness hooks --------------------------------------------
-
-func _on_stamina_exhausted() -> void:
-	# Forced catch-breath: sag the camera and hold it while stamina refills.
-	if _sag_tween and _sag_tween.is_valid():
-		_sag_tween.kill()
-
-	var sag := stamina.exhausted_camera_sag
-	var duration := stamina.catch_breath_time
-	var sag_time := maxf(0.05, minf(0.25, duration * 0.3))
-	_sag_tween = create_tween()
-	_sag_tween.tween_property(head, "position:y",
-		_head_base_position.y - sag, sag_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_sag_tween.tween_interval(maxf(0.1, duration - sag_time * 2.0))
-	_sag_tween.tween_property(head, "position:y",
-		_head_base_position.y, sag_time).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+# --- Darkness hook -------------------------------------------------------
 
 func _on_darkness_caught() -> void:
 	_cancel_hold()
-	_reset_fov()
+	camera_fx.reset_fov()
 	_hide_step_target()
-	set_hazard_shake(0.0)
+	camera_fx.set_hazard_shake(0.0)
 	_caught = true
 	_state = State.IDLE
 	_update_debug_label()
@@ -1064,7 +873,7 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 	_cancel_hold()
 	_hide_step_target()
 	var blocked := false if ignore_iron_shell else bool(upgrades.consume_iron_shell())
-	_reset_fov()
+	camera_fx.reset_fov()
 	if steps_back > 0 and not blocked:
 		if _step_tween and _step_tween.is_valid():
 			_step_tween.kill()
@@ -1081,55 +890,24 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 		_state = State.IDLE
 		feet.reset_feet()
 
-	_play_camera_jolt()
+	camera_fx.play_camera_jolt()
 	stamina.drain(stamina_loss)
 	_update_debug_label()
 
 ## Shrine calls this before turning the camera left.
 func prepare_for_shrine() -> void:
-	# Keep any current roll so the shrine turn can smoothly level the horizon.
-	var roll := camera_bob.rotation.z
 	_cancel_hold()
 	_hide_step_target()
-	_reset_fov()
-	if _sag_tween and _sag_tween.is_valid():
-		_sag_tween.kill()
-	head.position = _head_base_position
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-	# The camera shake lives on the Camera3D child, not on CameraBob.
-	clear_camera_shake()
-	camera_bob.position = Vector3.ZERO
-	camera_bob.rotation = Vector3(0.0, 0.0, roll)
+	camera_fx.prepare_for_shrine()
 
 ## Cancel the hazard shake and return the Camera3D to its neutral transform.
 func clear_camera_shake() -> void:
-	_hazard_shake = 0.0
-	camera.position = _camera_base_position
-	camera.rotation = _camera_base_rotation
+	camera_fx.clear_shake()
 
 ## Final forced level pose used before shrine control resumes or after a restart.
 func finish_shrine_camera() -> void:
 	lanes.cancel_recenter()
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-	if _charge_tween and _charge_tween.is_valid():
-		_charge_tween.kill()
-	clear_camera_shake()
-	head.position = _head_base_position
-	camera_bob.position = Vector3.ZERO
-	camera_bob.rotation = Vector3.ZERO
-
-func _play_camera_jolt() -> void:
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-
-	_bob_tween = create_tween()
-	_bob_tween.set_trans(Tween.TRANS_SINE)
-	_bob_tween.tween_property(camera_bob, "position:y", -0.12, 0.08)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", deg_to_rad(10.0), 0.08)
-	_bob_tween.tween_property(camera_bob, "position:y", 0.0, 0.18)
-	_bob_tween.parallel().tween_property(camera_bob, "rotation:z", 0.0, 0.18)
+	camera_fx.finish_shrine_camera()
 
 # --- Restart --------------------------------------------------------------
 
@@ -1169,27 +947,18 @@ func _restart_at_checkpoint() -> void:
 func _prepare_restart_position(step: int) -> void:
 	_cancel_hold()
 	_hide_step_target()
-	_reset_fov()
-	clear_camera_shake()
+	camera_fx.prepare_for_restart()
 	if slip_text:
 		slip_text.visible = false
 	if teleport_text:
 		teleport_text.visible = false
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
-	if _bob_tween and _bob_tween.is_valid():
-		_bob_tween.kill()
-	if _sag_tween and _sag_tween.is_valid():
-		_sag_tween.kill()
 
 	lanes.reset_for_restart()
 	player.position = lanes.get_start_position() + Vector3(
 		lanes.lane_offset(lanes.get_current_lane()), step * Stairs.STEP_HEIGHT,
 		-step * Stairs.STEP_DEPTH)
-	head.position = _head_base_position
-	camera_bob.position = Vector3.ZERO
-	camera_bob.rotation = Vector3.ZERO
-	clear_camera_shake()
 
 	_step_count = step
 	_last_foot = -1
