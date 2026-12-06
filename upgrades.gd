@@ -15,6 +15,7 @@ extends Node
 @export var darkness_path: NodePath
 @export var lighting_path: NodePath
 @export var debug_label_path: NodePath
+@export var trinkets_path: NodePath
 
 var active_items: Array[ItemData] = []
 
@@ -22,6 +23,7 @@ var _stamina: Stamina
 var _darkness: Darkness
 var _lighting: Lighting
 var _debug_label: Label
+var _trinkets: TrinketManager
 var _sure_footing_stacks := 0
 var _sure_footing_charges := 0
 var _iron_shell_stacks := 0
@@ -35,6 +37,7 @@ func _ready() -> void:
 	_darkness = get_node_or_null(darkness_path) as Darkness
 	_lighting = get_node_or_null(lighting_path) as Lighting
 	_debug_label = get_node_or_null(debug_label_path) as Label
+	_trinkets = get_node_or_null(trinkets_path) as TrinketManager
 
 	if item_pool.is_empty():
 		_load_pool()
@@ -184,6 +187,8 @@ func get_warning_bonus() -> float:
 	var bonus := 0.0
 	for item in active_items:
 		bonus += item.warning_lead_bonus
+	if _trinkets:
+		bonus += _trinkets.get_warning_bonus()
 	return bonus
 
 ## Full-run reset (used when darkness restarts the climb).

@@ -29,6 +29,7 @@ extends GameHost
 @onready var shrine: Shrine = $Shrine
 @onready var fork_manager: ForkManager = $ForkManager
 @onready var obstacle_spawner: ObstacleSpawner = $ObstacleSpawner
+@onready var trinket_manager: TrinketManager = $TrinketManager
 @onready var upgrades: Upgrades = refs.upgrades
 @onready var biome_complete: BiomeComplete = $BiomeComplete
 @onready var start_screen: StartScreen = $StartScreen
@@ -233,6 +234,7 @@ func _format_time(seconds: float) -> String:
 
 func _on_bottom_restart() -> void:
 	upgrades.reset_upgrades()
+	trinket_manager.reset_run()
 	section.reset_section()
 	# Lay out the new forks before the spawner builds their path obstacles.
 	fork_manager.reseed_run()
@@ -249,6 +251,7 @@ func _on_bottom_restart() -> void:
 
 func _on_checkpoint_restart(checkpoint: int) -> void:
 	upgrades.restore_save_state(shrine.checkpoint_items())
+	trinket_manager.on_checkpoint_restart()
 	section.reset_section()
 	fork_manager.reset_for_restart(checkpoint)
 	obstacle_spawner.reroll_after(checkpoint)
@@ -375,5 +378,8 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 		ignore_iron_shell: bool = false) -> void:
 	stepping.apply_hit_at_step(step_number, steps_back, stamina_loss,
 		ignore_iron_shell)
+
+func apply_gap_fall(steps_back: int, stamina_loss: float) -> void:
+	stepping.apply_gap_fall(steps_back, stamina_loss)
 
 

@@ -1,0 +1,363 @@
+class_name TrinketManager
+extends Node
+## One biome trinket slot, its crack states and its per-state effects.
+##
+## Trinkets are separate from shrine items. The manager owns the data-driven
+## trinket pool, the automatic pickup, the 10% crack roll, catch/restart rules
+## and the cleansing option used by shrines.
+
+signal slots_changed
+signal state_changed(slot: int, old_state: int, new_state: int)
+signal cleansed(slot: int)
+
+enum State { INTACT, SLIGHTLY_CRACKED, CRACKED, VERY_CRACKED, BROKEN }
+
+const STATE_NAMES := [
+	"INTACT", "SLIGHTLY CRACKED", "CRACKED", "VERY CRACKED", "BROKEN",
+]
+
+@export_group("Trinket data")
+@export var trinket_dir := "res://trinkets"
+@export var trinket_pool: Array[TrinketData] = []
+## More slots can be added later; this biome only fills slot 0.
+@export var slot_count := 1
+## Chance that a hit, stumble or slip cracks the trinket one state.
+@export_range(0.0, 1.0, 0.01) var crack_chance := 0.1
+## "Per section" trinket effects use this many steps per section.
+@export var section_length := 70
+
+@export_group("References")
+@export_node_path("Node") var hud_path: NodePath
+@export_node_path("Node") var darkness_path: NodePath
+
+var run_seed := 0
+
+var _rng := RandomNumberGenerator.new()
+## Untyped to avoid a GameRefs <-> HudFeedback class-reference cycle.
+var _hud = null
+var _darkness: Darkness
+var _slot_trinkets: Array[TrinketData] = []
+var _slot_states: Array[int] = []
+var _gap_ignored_sections: Dictionary = {}
+var _cleansing_used := false
+var _cleansing_offered := false
+var _cleansing_target_step := -1
+
+func _ready() -> void:
+	_hud = get_node_or_null(hud_path)
+	_darkness = get_node_or_null(darkness_path) as Darkness
+	if trinket_pool.is_empty():
+		_load_pool()
+	trinket_pool.sort_custom(func(a: TrinketData, b: TrinketData) -> bool:
+		return str(a.id) < str(b.id))
+	_init_slots()
+	_rng.randomize()
+	run_seed = _rng.seed
+	_apply_darkness_effect()
+	slots_changed.emit()
+
+func _load_pool() -> void:
+	var dir := DirAccess.open(trinket_dir)
+	if dir == null:
+		push_warning("Trinkets: could not open " + trinket_dir)
+		return
+	var seen: Dictionary = {}
+	for file in dir.get_files():
+		var source_name := file
+		# Export-safe: exported resources are listed as .remap files.
+		if source_name.ends_with(".remap"):
+			source_name = source_name.trim_suffix(".remap")
+		if not (source_name.ends_with(".tres") or source_name.ends_with(".res")):
+			continue
+		var resource_path := trinket_dir.path_join(source_name)
+		if seen.has(resource_path):
+			continue
+		seen[resource_path] = true
+		var resource := load(resource_path)
+		if resource is TrinketData:
+			trinket_pool.append(resource)
+
+func _init_slots() -> void:
+	slot_count = maxi(1, slot_count)
+	_slot_trinkets.resize(slot_count)
+	_slot_states.resize(slot_count)
+	for i in slot_count:
+		_slot_trinkets[i] = null
+		_slot_states[i] = State.INTACT
+
+# --- Lifecycle ------------------------------------------------------------
+
+func reseed_run() -> void:
+	_rng.randomize()
+	run_seed = _rng.seed
+	reset_run()
+
+## Full bottom restart / Play Again: the trinket is lost.
+func reset_run() -> void:
+	for i in slot_count:
+		_slot_trinkets[i] = null
+		_slot_states[i] = State.INTACT
+	_gap_ignored_sections.clear()
+	_cleansing_used = false
+	_cleansing_offered = false
+	_cleansing_target_step = -1
+	_apply_darkness_effect()
+	slots_changed.emit()
+
+## Deterministic probe hook. Clears the held trinket and resets RNG state.
+func debug_prepare_run(seed_value: int) -> void:
+	_rng = RandomNumberGenerator.new()
+	_rng.seed = seed_value
+	run_seed = seed_value
+	reset_run()
+
+## Probe hook: equip a specific data resource without consuming the run RNG.
+func debug_equip(trinket_id: String) -> bool:
+	for trinket in trinket_pool:
+		if str(trinket.id) == trinket_id:
+			_slot_trinkets[0] = trinket
+			_slot_states[0] = State.INTACT
+			_gap_ignored_sections.clear()
+			_apply_darkness_effect()
+			slots_changed.emit()
+			return true
+	return false
+
+func debug_set_state(slot: int, state: int) -> void:
+	if slot < 0 or slot >= slot_count or _slot_trinkets[slot] == null:
+		return
+	_slot_states[slot] = clampi(state, State.INTACT, State.BROKEN)
+	_apply_darkness_effect()
+	slots_changed.emit()
+
+# --- Pickup / crack -------------------------------------------------------
+
+func equip_random(slot: int = -1) -> bool:
+	if trinket_pool.is_empty():
+		return false
+	var target_slot := slot
+	if target_slot < 0:
+		target_slot = _first_empty_slot()
+	if target_slot < 0 or target_slot >= slot_count:
+		return false
+	if _slot_trinkets[target_slot] != null:
+		return false
+	var trinket := trinket_pool[_rng.randi_range(0, trinket_pool.size() - 1)]
+	_slot_trinkets[target_slot] = trinket
+	_slot_states[target_slot] = State.INTACT
+	_gap_ignored_sections.clear()
+	_apply_darkness_effect()
+	if _hud:
+		_hud.show_trinket_found(trinket.display_name, trinket.description)
+	slots_changed.emit()
+	return true
+
+## Every hit, stumble or slip calls this once; only 10% roll by default.
+func try_crack(_reason: String = "") -> bool:
+	var slot := _first_occupied_slot()
+	if slot < 0 or _slot_states[slot] >= State.BROKEN:
+		return false
+	if _rng.randf() >= crack_chance:
+		return false
+	return _crack_slot(slot)
+
+## Save-shrine catch: always one state, and the trinket is kept.
+func on_checkpoint_restart() -> void:
+	for i in slot_count:
+		if _slot_trinkets[i] != null:
+			_crack_slot(i)
+
+func _crack_slot(slot: int) -> bool:
+	var old_state: int = _slot_states[slot]
+	if old_state >= State.BROKEN:
+		return false
+	var new_state := old_state + 1
+	_slot_states[slot] = new_state
+	_apply_darkness_effect()
+	var trinket := _slot_trinkets[slot]
+	if _hud and trinket:
+		match new_state:
+			State.VERY_CRACKED:
+				_hud.show_trinket_state(
+					"Your %s is leaking dark energy" % trinket.display_name)
+			State.BROKEN:
+				_hud.show_trinket_state("Your %s broke" % trinket.display_name)
+			_:
+				_hud.show_trinket_state(
+					"Your %s cracked" % trinket.display_name)
+	state_changed.emit(slot, old_state, new_state)
+	slots_changed.emit()
+	return true
+
+func cleanse() -> bool:
+	var slot := _first_cracked_slot()
+	if slot < 0:
+		return false
+	var old_state: int = _slot_states[slot]
+	_slot_states[slot] = State.INTACT
+	_gap_ignored_sections.clear()
+	_apply_darkness_effect()
+	if _hud and _slot_trinkets[slot]:
+		_hud.show_trinket_state(
+			"Your %s is restored" % _slot_trinkets[slot].display_name)
+	cleansed.emit(slot)
+	state_changed.emit(slot, old_state, State.INTACT)
+	slots_changed.emit()
+	return true
+
+# --- Shrine cleansing offer ----------------------------------------------
+
+## At most once per run, at a randomly chosen remaining shrine. The caller
+## passes the shrine steps; if the chosen target is missed because the trinket
+## is no longer cracked, the next eligible shrine chooses a fresh target.
+func should_offer_cleansing(current_step: int,
+		shrine_steps: Array[int]) -> bool:
+	if _cleansing_used or _cleansing_offered or not can_cleanse():
+		return false
+	var remaining: Array[int] = []
+	for step in shrine_steps:
+		if step >= current_step:
+			remaining.append(step)
+	if remaining.is_empty():
+		return false
+	if _cleansing_target_step < 0 \
+			or not remaining.has(_cleansing_target_step):
+		_cleansing_target_step = remaining[
+			_rng.randi_range(0, remaining.size() - 1)]
+	if current_step != _cleansing_target_step:
+		return false
+	# The option appeared, even if the player picks the other item.
+	_cleansing_offered = true
+	return true
+
+func mark_cleansing_used() -> void:
+	_cleansing_used = true
+	_cleansing_offered = true
+	_cleansing_target_step = -1
+
+func get_random_cleansing_side() -> int:
+	return _rng.randi_range(0, 1)
+
+func is_cleansing_used() -> bool:
+	return _cleansing_used
+
+func is_cleansing_offered() -> bool:
+	return _cleansing_offered
+
+func can_cleanse() -> bool:
+	return _first_cracked_slot() >= 0
+
+func debug_force_cleansing_target(step: int) -> void:
+	_cleansing_target_step = step
+
+# --- State / effect queries ----------------------------------------------
+
+func get_slot_count() -> int:
+	return slot_count
+
+func get_trinket(slot: int) -> TrinketData:
+	if slot < 0 or slot >= slot_count:
+		return null
+	return _slot_trinkets[slot]
+
+func get_state(slot: int) -> int:
+	if slot < 0 or slot >= slot_count:
+		return State.INTACT
+	return _slot_states[slot]
+
+func get_state_name(state: int) -> String:
+	if state < 0 or state >= STATE_NAMES.size():
+		return "INTACT"
+	return STATE_NAMES[state]
+
+func has_trinket() -> bool:
+	for trinket in _slot_trinkets:
+		if trinket != null:
+			return true
+	return false
+
+func get_active_trinket() -> TrinketData:
+	var slot := _first_occupied_slot()
+	return _slot_trinkets[slot] if slot >= 0 else null
+
+func get_active_state() -> int:
+	var slot := _first_occupied_slot()
+	return _slot_states[slot] if slot >= 0 else State.INTACT
+
+func get_active_state_name() -> String:
+	return get_state_name(get_active_state())
+
+func get_warning_bonus() -> float:
+	var slot := _first_occupied_slot()
+	if slot < 0:
+		return 0.0
+	var trinket := _slot_trinkets[slot]
+	if trinket == null or trinket.effect_type != "warning_lead":
+		return 0.0
+	return trinket.get_value(_slot_states[slot])
+
+func get_darkness_rise_multiplier() -> float:
+	var slot := _first_occupied_slot()
+	if slot < 0:
+		return 1.0
+	var trinket := _slot_trinkets[slot]
+	if trinket == null or trinket.effect_type != "darkness_rise":
+		return 1.0
+	return maxf(0.01, trinket.get_value(_slot_states[slot]))
+
+## Result for a gap fall. `ignore` means the fall has no effect at all.
+func handle_gap_fall(step: int, steps_back: int) -> Dictionary:
+	var result := {"ignore": false, "steps_back": steps_back}
+	var slot := _first_occupied_slot()
+	if slot < 0:
+		return result
+	var trinket := _slot_trinkets[slot]
+	if trinket == null or trinket.effect_type != "gap_fall":
+		return result
+	var mode := trinket.get_mode(_slot_states[slot])
+	var section := _section_for_step(step)
+	match mode:
+		"first_per_section":
+			if not _gap_ignored_sections.has(section):
+				_gap_ignored_sections[section] = true
+				result["ignore"] = true
+		"every_second_section":
+			# Sections are 0-based: sections 1, 3, 5... are every second one.
+			if section % 2 == 1:
+				result["ignore"] = true
+		"extra_2":
+			result["steps_back"] = steps_back + 2
+		"extra_4":
+			result["steps_back"] = steps_back + 4
+		_:
+			var extra := int(trinket.get_value(_slot_states[slot]))
+			if extra > 0:
+				result["steps_back"] = steps_back + extra
+	return result
+
+func _section_for_step(step: int) -> int:
+	return maxi(0, floori(float(maxi(0, step - 1)) / float(
+		maxi(1, section_length))))
+
+func _apply_darkness_effect() -> void:
+	if _darkness:
+		_darkness.set_trinket_rise_speed_multiplier(
+			get_darkness_rise_multiplier())
+
+func _first_empty_slot() -> int:
+	for i in slot_count:
+		if _slot_trinkets[i] == null:
+			return i
+	return -1
+
+func _first_occupied_slot() -> int:
+	for i in slot_count:
+		if _slot_trinkets[i] != null:
+			return i
+	return -1
+
+func _first_cracked_slot() -> int:
+	for i in slot_count:
+		if _slot_trinkets[i] != null and _slot_states[i] > State.INTACT:
+			return i
+	return -1

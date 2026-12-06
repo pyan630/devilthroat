@@ -272,7 +272,7 @@ func apply_hit(steps_back: int, stamina_loss: float) -> void:
 ## Used by a missing stair: the fall must not be cancelled by Iron Shell.
 func apply_hit_ignore_iron(steps_back: int, stamina_loss: float) -> void:
 	if _main:
-		_main.apply_hit(steps_back, stamina_loss, true)
+		_main.apply_gap_fall(steps_back, stamina_loss)
 
 ## Interrupt a big stride at an intermediate step, then apply the hit there.
 func apply_hit_at_step(step: int, steps_back: int, stamina_loss: float) -> void:

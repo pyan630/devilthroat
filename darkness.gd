@@ -57,6 +57,7 @@ var _caught := false
 var _paused := false
 var _rise_speed_multiplier := 1.0
 var _height_speed_multiplier := 1.0
+var _trinket_rise_speed_multiplier := 1.0
 var _stumble_pulse := 0.0
 var _overhold_active := false
 var _fade_tween: Tween
@@ -89,7 +90,7 @@ func _process(delta: float) -> void:
 	_time_since_step += delta
 	if _time_since_step >= grace_time:
 		var rise := rise_speed * _rise_speed_multiplier \
-			* _height_speed_multiplier
+			* _height_speed_multiplier * _trinket_rise_speed_multiplier
 		if _overhold_active:
 			rise *= overhold_rise_multiplier
 		_darkness = minf(catch_threshold, _darkness + rise * delta)
@@ -161,8 +162,14 @@ func set_rise_speed_multiplier(value: float) -> void:
 func set_height_speed_multiplier(value: float) -> void:
 	_height_speed_multiplier = maxf(0.0, value)
 
+## Trinket hook. Kept separate from the shrine-item multiplier so cleansing or
+## cracking only changes the trinket part.
+func set_trinket_rise_speed_multiplier(value: float) -> void:
+	_trinket_rise_speed_multiplier = maxf(0.0, value)
+
 func get_effective_rise_speed() -> float:
-	return rise_speed * _rise_speed_multiplier * _height_speed_multiplier
+	return rise_speed * _rise_speed_multiplier * _height_speed_multiplier \
+		* _trinket_rise_speed_multiplier
 
 ## Current darkness level, used by Adrenaline's threshold trigger.
 func get_darkness_level() -> float:

@@ -29,6 +29,8 @@ var _upgrades: Upgrades
 var _fork: ForkManager
 var _lanes: Lanes
 var _events: GameEvents
+var _trinkets: TrinketManager
+var _remains: RemainsManager
 
 var _lines: PackedStringArray = []
 var _frame := 0
@@ -82,6 +84,8 @@ func _ready() -> void:
 	_darkness = _main.get_node("DarknessLayer") as Darkness
 	_upgrades = _main.get_node("Upgrades") as Upgrades
 	_fork = _main.get_node("ForkManager") as ForkManager
+	_trinkets = _main.get_node("TrinketManager") as TrinketManager
+	_remains = _main.get_node("RemainsManager") as RemainsManager
 	_lanes = _main.get_node("Lanes") as Lanes
 	_events = _main.get_node("GameEvents") as GameEvents
 	_events.fork_entered.connect(_on_fork_entered)
@@ -468,6 +472,7 @@ func _reseed() -> void:
 	# The spawner randomises its seed in _ready and plans on the next idle frame;
 	# replace both so the plan depends only on SEED.
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
+	_trinkets.debug_prepare_run(SEED)
 	# Seed the global RNG only once the world is built, so nothing that happened
 	# during setup (which is randomised) can shift the stream.
 	seed(SEED)
@@ -499,10 +504,24 @@ func _dump_plan() -> void:
 	for item in _upgrades.item_pool:
 		pool_ids.append(str(item.id))
 	_lines.append("POOL %s" % ",".join(pool_ids))
+	_dump_remains()
 	_dump_stairs()
 	_lines.append("METRIC visible_at_start=%d" % _count_visible_steps())
 	_lines.append("METRIC processing_at_start=%d beep=%s"
 		% [_count_processing(), _beep_report()])
+
+func _dump_remains() -> void:
+	var trinket_ids: Array[String] = []
+	for trinket in _trinkets.trinket_pool:
+		trinket_ids.append(str(trinket.id))
+	_lines.append("TRINKET_POOL %s" % ",".join(trinket_ids))
+	for site in _remains.get_sites():
+		_lines.append("REMAIN index=%d step=%d side=%d fork=%d trinket=%s note=%s" % [
+			int(site["index"]), int(site["step"]), int(site["side"]),
+			int(site["fork_index"]),
+			str(_remains.has_trinket_site(int(site["index"]))),
+			str(site["note"])])
+	_lines.append("TRINKET_SITE %d" % _remains.get_trinket_site_index())
 
 ## Fork frequency, path length, safe/risky sides and per-path obstacle counts.
 func _dump_forks() -> void:
@@ -795,6 +814,11 @@ func _finish() -> void:
 	_lines.append("FORK_SUMMARY entries=%s" % str(_fork_entries))
 	_lines.append("FORK_SUMMARY treasures=%s" % str(_treasures))
 	_lines.append("FORK_SUMMARY rest_events=%s" % str(_rest_events))
+	var trinket := _trinkets.get_active_trinket()
+	_lines.append("TRINKET_SUMMARY held=%s name=%s state=%s" % [
+		str(_trinkets.has_trinket()),
+		trinket.display_name if trinket else "",
+		_trinkets.get_active_state_name()])
 	var path := OS.get_environment("VERIFY_OUT")
 	if path.is_empty():
 		path = "user://verify_out.txt"

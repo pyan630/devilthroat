@@ -40,6 +40,7 @@ var _head: Node3D
 var _stamina: Stamina
 var _darkness: Darkness
 var _upgrades: Upgrades
+var _trinkets: TrinketManager
 var _ui: Control
 var _choices_root: Control
 var _confirmation: Label
@@ -54,6 +55,7 @@ var _active := false
 var _active_index := -1
 var _chosen := false
 var _choices: Array[ItemData] = []
+var _cleansing_side := -1
 var _turn_tween: Tween
 
 var _locked := false
@@ -75,6 +77,7 @@ func _ready() -> void:
 	_stamina = _refs.stamina
 	_darkness = _refs.darkness
 	_upgrades = _refs.upgrades
+	_trinkets = _refs.trinkets
 	_ui = _refs.shrine_ui
 
 	if _ui:
@@ -291,6 +294,12 @@ func _begin(index: int) -> void:
 	_locked = true
 	_lock_left = choice_lock_time
 	_sites[index]["used"] = true
+	_cleansing_side = -1
+	if _trinkets and drawn.size() >= 2 \
+			and _trinkets.should_offer_cleansing(
+				int(_sites[index]["step"]), get_shrine_steps()):
+		_cleansing_side = mini(
+			_trinkets.get_random_cleansing_side(), drawn.size() - 1)
 
 	var site_cube: MeshInstance3D = _sites[index]["cube"]
 	var cube_x := site_cube.global_position.x if site_cube else 0.0
@@ -315,19 +324,35 @@ func _begin(index: int) -> void:
 func choose(side: int) -> void:
 	if not _active or _chosen or _locked:
 		return
-	if side < 0 or side >= _choices.size():
+	var choice_count := maxi(_choices.size(), _cleansing_side + 1)
+	if side < 0 or side >= choice_count:
 		return
 
 	_chosen = true
-	var item: ItemData = _choices[side]
-	_upgrades.add_item(item)
 	var site: Dictionary = _sites[_active_index]
+	var is_cleansing := side == _cleansing_side
+	var cleansing_name := ""
+	var chosen_item: ItemData = null
+	if is_cleansing:
+		var trinket := _trinkets.get_active_trinket() if _trinkets else null
+		cleansing_name = trinket.display_name if trinket else "trinket"
+		if _trinkets:
+			_trinkets.cleanse()
+			_trinkets.mark_cleansing_used()
+		_cleansing_side = -1
+	else:
+		chosen_item = _choices[side]
+		_upgrades.add_item(chosen_item)
 
 	if _choices_root:
 		_choices_root.visible = false
 	if _confirmation:
 		_confirmation.visible = true
-		_confirmation.text = "GOT: %s\n%s" % [item.display_name, item.description]
+		if is_cleansing:
+			_confirmation.text = "CLEANSED: %s\nRestored to INTACT" % cleansing_name
+		else:
+			_confirmation.text = "GOT: %s\n%s" % [
+				chosen_item.display_name, chosen_item.description]
 
 	_turn_back()
 	await get_tree().create_timer(confirmation_time).timeout
@@ -341,6 +366,7 @@ func choose(side: int) -> void:
 
 	if _ui:
 		_ui.visible = false
+	_cleansing_side = -1
 	# Force a level forward view before the player regains control.
 	_refs.events.shrine_finished.emit()
 	_active = false
@@ -353,14 +379,25 @@ func choose(side: int) -> void:
 		_darkness.reset_darkness()
 
 func _update_choice_text() -> void:
-	if _left_name and _choices.size() > 0:
-		_left_name.text = _choices[0].display_name
-	if _left_desc and _choices.size() > 0:
-		_left_desc.text = _choices[0].description
-	if _right_name and _choices.size() > 1:
-		_right_name.text = _choices[1].display_name
-	if _right_desc and _choices.size() > 1:
-		_right_desc.text = _choices[1].description
+	_set_choice_text(0, _left_name, _left_desc)
+	_set_choice_text(1, _right_name, _right_desc)
+
+func _set_choice_text(side: int, name_label: Label, desc_label: Label) -> void:
+	if name_label == null or desc_label == null:
+		return
+	if side == _cleansing_side:
+		name_label.text = "Cleansing"
+		desc_label.text = "Restore your trinket"
+		return
+	if side < _choices.size():
+		name_label.text = _choices[side].display_name
+		desc_label.text = _choices[side].description
+	else:
+		name_label.text = ""
+		desc_label.text = ""
+
+func get_cleansing_side() -> int:
+	return _cleansing_side
 
 func _set_countdown_text(text: String) -> void:
 	if _title == null:

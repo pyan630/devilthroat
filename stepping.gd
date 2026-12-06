@@ -352,6 +352,8 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 
 func _stumble(foot: int) -> void:
 	_stumble_count += 1
+	if _refs.trinkets:
+		_refs.trinkets.try_crack("stumble")
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
@@ -375,6 +377,8 @@ func _stumble(foot: int) -> void:
 
 func _slip(foot: int) -> void:
 	_stumble_count += 1
+	if _refs.trinkets:
+		_refs.trinkets.try_crack("slip")
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	_refs.stamina.drain(stumble_stamina_cost)
@@ -398,7 +402,7 @@ func _slip(foot: int) -> void:
 ## the stamina cost; the camera jolt still happens. The gap fall passes
 ## ignore_iron_shell=true because standing on a missing stair is invalid.
 func apply_hit(steps_back: int, stamina_loss: float,
-		ignore_iron_shell: bool = false) -> void:
+		ignore_iron_shell: bool = false, source: String = "hit") -> void:
 	if _caught or _shrine.is_active():
 		return
 
@@ -433,6 +437,20 @@ func apply_hit(steps_back: int, stamina_loss: float,
 		_refs.darkness.add_hit_penalty(hit_darkness_gain)
 	_refs.events.player_hit.emit(steps_back, stamina_loss)
 	_refs.events.debug_refresh_requested.emit()
+	if _refs.trinkets and not source.is_empty():
+		_refs.trinkets.try_crack(source)
+
+## Missing-stair fall. A gap trinket can ignore it or push the player farther
+## back before the normal unavoidable-hit path runs.
+func apply_gap_fall(steps_back: int, stamina_loss: float) -> void:
+	if _caught or _shrine.is_active():
+		return
+	var result := {"ignore": false, "steps_back": steps_back}
+	if _refs.trinkets:
+		result = _refs.trinkets.handle_gap_fall(_step_count, steps_back)
+	if bool(result["ignore"]):
+		return
+	apply_hit(int(result["steps_back"]), stamina_loss, true, "gap")
 
 # --- Shrine camera handoff ------------------------------------------------
 

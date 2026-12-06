@@ -1,0 +1,12 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://trinkets/trinket_data.gd" id="1_trinket"]
+
+[resource]
+script = ExtResource("1_trinket")
+id = &"climbers_rope"
+display_name = "Climber's Rope"
+description = "Frayed, knotted, and still willing to catch one more fall."
+effect_type = "gap_fall"
+state_values = [0.0, 0.0, 0.0, 2.0, 4.0]
+state_modes = ["first_per_section", "every_second_section", "none", "extra_2", "extra_4"]

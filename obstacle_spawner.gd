@@ -213,6 +213,8 @@ func _spawn_from(from_step: int) -> void:
 	for obstacle in _spawned:
 		obstacle.update_activity(player_step)
 	_apply_frozen()
+	if _refs and _refs.events:
+		_refs.events.obstacles_planned.emit(run_seed, from_step)
 
 func _place_plan_step(step: int, parent: Node) -> void:
 	if step <= _covered_until or _in_reserved(step):
@@ -719,3 +721,10 @@ func debug_prepare_run(seed_value: int, from_step: int) -> void:
 
 func get_spawned() -> Array[Obstacle]:
 	return _spawned
+
+## Probe/remains query: is this step inside any obstacle's reserved range?
+func is_step_reserved(step: int) -> bool:
+	for reserved in _reserved_ranges:
+		if step >= reserved.x and step <= reserved.y:
+			return true
+	return false

@@ -1,0 +1,233 @@
+class_name TrinketUI
+extends Control
+## Diamond trinket slots above the stamina panel. Drawing only; every slot
+## reads its trinket and crack state from TrinketManager. The panel is built as
+## a row so more biome slots can be added later.
+
+const DIAMOND_SIZE := 54.0
+const SLOT_GAP := 10.0
+const RIGHT_INSET := 20.0
+const BOTTOM_INSET := 96.0
+
+@export_node_path("Node") var trinkets_path: NodePath
+
+var _manager: TrinketManager
+var _flash_time := 0.0
+var _shake_time := 0.0
+var _shatter_time := 0.0
+var _animated_slot := -1
+var _pulse := 0.0
+
+func _ready() -> void:
+	anchor_left = 1.0
+	anchor_top = 1.0
+	anchor_right = 1.0
+	anchor_bottom = 1.0
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_manager = get_node_or_null(trinkets_path) as TrinketManager
+	if _manager:
+		_manager.slots_changed.connect(_on_slots_changed)
+		_manager.state_changed.connect(_on_state_changed)
+	_apply_layout()
+	queue_redraw()
+
+func _apply_layout() -> void:
+	var slots := 1
+	if _manager:
+		slots = maxi(1, _manager.get_slot_count())
+	var width := slots * DIAMOND_SIZE + (slots - 1) * SLOT_GAP
+	var height := DIAMOND_SIZE + 12.0
+	custom_minimum_size = Vector2(width, height)
+	offset_left = -RIGHT_INSET - width
+	offset_right = -RIGHT_INSET
+	offset_top = -BOTTOM_INSET - height
+	offset_bottom = -BOTTOM_INSET
+
+func _process(delta: float) -> void:
+	_pulse += delta
+	_flash_time = maxf(0.0, _flash_time - delta)
+	_shake_time = maxf(0.0, _shake_time - delta)
+	_shatter_time = maxf(0.0, _shatter_time - delta)
+	queue_redraw()
+
+func _on_slots_changed() -> void:
+	_apply_layout()
+	queue_redraw()
+
+func _on_state_changed(slot: int, old_state: int, new_state: int) -> void:
+	_animated_slot = slot
+	if new_state == TrinketManager.State.BROKEN:
+		_shatter_time = 0.65
+		_shake_time = 0.45
+	else:
+		_shake_time = 0.28
+		_flash_time = 0.32
+	queue_redraw()
+
+func _draw() -> void:
+	var slots := 1
+	if _manager:
+		slots = maxi(1, _manager.get_slot_count())
+	var step := DIAMOND_SIZE + SLOT_GAP
+	for i in slots:
+		var center := Vector2(
+			size.x - DIAMOND_SIZE * 0.5 - i * step,
+			DIAMOND_SIZE * 0.5 + 6.0)
+		var trinket: TrinketData = _manager.get_trinket(i) if _manager else null
+		var state := _manager.get_state(i) if _manager else TrinketManager.State.INTACT
+		if trinket == null:
+			_draw_empty(center)
+		else:
+			_draw_slot(i, center, trinket, state)
+
+func _draw_empty(center: Vector2) -> void:
+	var points := _diamond(center, DIAMOND_SIZE * 0.43)
+	var outline := Color(0.62, 0.6, 0.55, 0.28)
+	draw_polyline(_closed(points), outline, 1.5, true)
+	draw_circle(center, 2.0, Color(0.7, 0.68, 0.6, 0.16))
+
+func _draw_slot(slot: int, center: Vector2, trinket: TrinketData,
+		state: int) -> void:
+	var offset := Vector2.ZERO
+	if slot == _animated_slot and _shake_time > 0.0:
+		offset.x = sin(_shake_time * 95.0) * 4.5 * (_shake_time / 0.28)
+	center += offset
+
+	var broken := state == TrinketManager.State.BROKEN
+	var shatter := 0.0
+	if broken and slot == _animated_slot and _shatter_time > 0.0:
+		shatter = 1.0 - (_shatter_time / 0.65)
+	var base := _state_color(state)
+	var glow := base
+	glow.a = 0.16 if state == TrinketManager.State.INTACT else 0.1
+	if state == TrinketManager.State.VERY_CRACKED:
+		glow = Color(0.55, 0.2, 0.85, 0.16 + 0.06 * sin(_pulse * 6.0))
+	if broken:
+		glow = Color(0.35, 0.1, 0.45, 0.05)
+	draw_colored_polygon(_diamond(center, DIAMOND_SIZE * 0.62), glow)
+
+	var points := _diamond(center, DIAMOND_SIZE * 0.42)
+	if broken:
+		_draw_broken(center, base, shatter)
+		return
+
+	draw_colored_polygon(points, base)
+	var edge := base.lightened(0.32)
+	draw_polyline(_closed(points), edge, 1.6, true)
+
+	if state == TrinketManager.State.VERY_CRACKED:
+		_draw_smoke(center, base)
+		_draw_cracks(center, 5, Color(0.42, 0.12, 0.58, 0.9))
+	elif state == TrinketManager.State.CRACKED:
+		_draw_cracks(center, 3, Color(0.1, 0.075, 0.09, 0.95))
+	elif state == TrinketManager.State.SLIGHTLY_CRACKED:
+		_draw_cracks(center, 1, Color(0.12, 0.1, 0.11, 0.85))
+
+	if state == TrinketManager.State.INTACT:
+		var sparkle := center + Vector2(-7.0, -9.0)
+		draw_circle(sparkle, 2.0 + sin(_pulse * 3.0) * 0.4,
+			Color(1.0, 0.95, 0.75, 0.75))
+		draw_circle(sparkle, 4.5, Color(1.0, 0.88, 0.55, 0.1))
+
+	if slot == _animated_slot and _flash_time > 0.0:
+		var flash := Color(1.0, 0.92, 0.75, 0.7 * (_flash_time / 0.32))
+		draw_colored_polygon(points, flash)
+		draw_polyline(_closed(_diamond(center, DIAMOND_SIZE * 0.55)),
+			Color(1.0, 0.8, 0.5, 0.45 * (_flash_time / 0.32)), 2.0, true)
+
+func _draw_cracks(center: Vector2, count: int, color: Color) -> void:
+	var start := center + Vector2(-10.0, -12.0)
+	var middle := center + Vector2(1.0, -1.0)
+	draw_line(start, middle, color, 1.6, true)
+	for i in count:
+		var angle := -2.5 + i * 0.85
+		var length := 9.0 + i * 2.0
+		var from := middle
+		var to := middle + Vector2(cos(angle), sin(angle)) * length
+		draw_line(from, to, color, 1.4, true)
+		if i == 0:
+			draw_line(to, to + Vector2(5.0, 4.0), color, 1.1, true)
+	draw_line(center + Vector2(8.0, 10.0),
+		center + Vector2(2.0, 3.0), color, 1.2, true)
+
+func _draw_smoke(center: Vector2, base: Color) -> void:
+	for i in 4:
+		var t := _pulse * 2.2 + i * 1.7
+		var rise := fmod(t, 2.4) / 2.4
+		var position := center + Vector2(
+			sin(t * 2.1 + i) * (5.0 + i * 2.0),
+			-14.0 - rise * 25.0)
+		var alpha := (1.0 - rise) * (0.16 + 0.05 * sin(t * 4.0))
+		draw_circle(position, 4.0 + rise * 5.0,
+			Color(0.55, 0.16, 0.85, maxf(0.0, alpha)))
+	draw_line(center + Vector2(-7.0, 9.0), center + Vector2(-3.0, 19.0),
+		Color(0.55, 0.15, 0.8, 0.45), 2.0, true)
+	draw_circle(center + Vector2(-2.0, 20.0), 2.2,
+		Color(0.55, 0.15, 0.8, 0.25))
+
+func _draw_broken(center: Vector2, base: Color, shatter: float) -> void:
+	var pieces := [
+		PackedVector2Array([
+			center + Vector2(-15.0, -12.0),
+			center + Vector2(-24.0, -2.0),
+			center + Vector2(-11.0, 4.0),
+			center + Vector2(-8.0, -9.0),
+		]),
+		PackedVector2Array([
+			center + Vector2(-3.0, -14.0),
+			center + Vector2(11.0, -15.0),
+			center + Vector2(15.0, -4.0),
+			center + Vector2(2.0, -5.0),
+		]),
+		PackedVector2Array([
+			center + Vector2(-6.0, 7.0),
+			center + Vector2(8.0, 5.0),
+			center + Vector2(17.0, 18.0),
+			center + Vector2(1.0, 16.0),
+		]),
+		PackedVector2Array([
+			center + Vector2(-23.0, 9.0),
+			center + Vector2(-10.0, 13.0),
+			center + Vector2(-19.0, 23.0),
+		]),
+	]
+	var directions := [
+		Vector2(-1.0, -0.5), Vector2(0.6, -1.0),
+		Vector2(0.7, 1.0), Vector2(-0.9, 0.7),
+	]
+	for i in pieces.size():
+		var piece: PackedVector2Array = pieces[i]
+		var push: Vector2 = directions[i] * shatter * 18.0
+		for j in piece.size():
+			piece[j] += push
+		draw_colored_polygon(piece, base.darkened(0.15 + i * 0.04))
+		draw_polyline(_closed(piece),
+			Color(0.5, 0.32, 0.52, 0.55), 1.0, true)
+	draw_circle(center + Vector2(0.0, 18.0), 2.0,
+		Color(0.55, 0.16, 0.8, 0.3))
+
+func _state_color(state: int) -> Color:
+	match state:
+		TrinketManager.State.INTACT:
+			return Color(0.62, 0.9, 0.98)
+		TrinketManager.State.SLIGHTLY_CRACKED:
+			return Color(0.62, 0.78, 0.82)
+		TrinketManager.State.CRACKED:
+			return Color(0.46, 0.53, 0.56)
+		TrinketManager.State.VERY_CRACKED:
+			return Color(0.38, 0.2, 0.46)
+		_:
+			return Color(0.2, 0.14, 0.19)
+
+func _diamond(center: Vector2, radius: float) -> PackedVector2Array:
+	return PackedVector2Array([
+		center + Vector2(0.0, -radius),
+		center + Vector2(radius * 0.82, 0.0),
+		center + Vector2(0.0, radius),
+		center + Vector2(-radius * 0.82, 0.0),
+	])
+
+func _closed(points: PackedVector2Array) -> PackedVector2Array:
+	var copy := points.duplicate()
+	copy.append(points[0])
+	return copy

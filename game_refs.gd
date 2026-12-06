@@ -30,6 +30,8 @@ extends Node
 @export_node_path("Node") var shrine_ui_path: NodePath
 @export_node_path("Node") var events_path: NodePath
 @export_node_path("Node") var fork_path: NodePath
+@export_node_path("Node") var trinkets_path: NodePath
+@export_node_path("Node") var note_text_path: NodePath
 
 var player: Node3D
 var head: Node3D
@@ -56,6 +58,8 @@ var shrine_ui: Control
 var events: GameEvents
 ## Kept as Node to avoid a GameRefs <-> ForkManager class-reference cycle.
 var fork: Node
+var trinkets: TrinketManager
+var note_text: Label
 
 func _ready() -> void:
 	player = get_node_or_null(player_path) as Node3D
@@ -82,3 +86,5 @@ func _ready() -> void:
 	shrine_ui = get_node_or_null(shrine_ui_path) as Control
 	events = get_node_or_null(events_path) as GameEvents
 	fork = get_node_or_null(fork_path)
+	trinkets = get_node_or_null(trinkets_path) as TrinketManager
+	note_text = get_node_or_null(note_text_path) as Label

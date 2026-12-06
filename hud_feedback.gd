@@ -10,6 +10,8 @@ var _refs: GameRefs
 var _slip_tween: Tween
 var _teleport_tween: Tween
 var _treasure_tween: Tween
+var _note_tween: Tween
+var _note_hiding := false
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -55,6 +57,47 @@ func show_treasure(item_name: String, description: String) -> void:
 func show_rest() -> void:
 	_show_notice("You catch your breath", "", 1.8)
 
+## Automatic trinket pickup: "Found trinket: <name>" plus its description.
+func show_trinket_found(trinket_name: String, description: String) -> void:
+	_show_notice("Found trinket: %s" % trinket_name, description, 2.8)
+
+## Crack / leak / break message on the existing notice panel.
+func show_trinket_state(text: String) -> void:
+	_show_notice(text, "", 1.8)
+
+## Bottom-centre climber note. Fades in and stays until RemainsManager hides it.
+func show_note(text: String) -> void:
+	if _refs == null or _refs.note_text == null:
+		return
+	if _refs.note_text.visible and _refs.note_text.text == text \
+			and not _note_hiding:
+		return
+	if _note_tween and _note_tween.is_valid():
+		_note_tween.kill()
+	_note_hiding = false
+	_refs.note_text.text = text
+	_refs.note_text.visible = true
+	_refs.note_text.modulate = Color(1, 1, 1, 0)
+	_note_tween = create_tween()
+	_note_tween.tween_property(_refs.note_text, "modulate:a", 1.0, 0.3)
+
+func hide_note() -> void:
+	if _refs == null or _refs.note_text == null:
+		return
+	if not _refs.note_text.visible:
+		return
+	if _note_tween and _note_tween.is_valid():
+		_note_tween.kill()
+	_note_hiding = true
+	_note_tween = create_tween()
+	_note_tween.tween_property(_refs.note_text, "modulate:a", 0.0, 0.35)
+	_note_tween.tween_callback(_hide_note_text)
+
+func _hide_note_text() -> void:
+	_note_hiding = false
+	if _refs and _refs.note_text:
+		_refs.note_text.visible = false
+
 func _show_notice(title_text: String, description: String,
 		hold_time: float) -> void:
 	if _refs.treasure_notice == null:
@@ -83,3 +126,8 @@ func hide_all() -> void:
 		_refs.teleport_text.visible = false
 	if _refs.treasure_notice:
 		_refs.treasure_notice.visible = false
+	if _note_tween and _note_tween.is_valid():
+		_note_tween.kill()
+	_note_hiding = false
+	if _refs.note_text:
+		_refs.note_text.visible = false

@@ -78,6 +78,11 @@ func apply_hit_at_step(_step: int, _steps_back: int, _stamina_loss: float,
 		_ignore_iron_shell: bool = false) -> void:
 	pass
 
+## A missing-stair fall. Goes through the trinket gap effect before the normal
+## iron-shell-ignoring hit path.
+func apply_gap_fall(_steps_back: int, _stamina_loss: float) -> void:
+	pass
+
 func set_hazard_shake(_strength: float) -> void:
 	pass
 

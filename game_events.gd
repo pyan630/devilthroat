@@ -14,6 +14,9 @@ signal shrine_finished
 signal big_step_unaffordable
 signal debug_refresh_requested
 signal wind_state_changed(state: String)
+## Emitted after the spawner rebuilds a plan. Remains are placed afterwards so
+## the same seed keeps the exact same obstacle layout.
+signal obstacles_planned(seed_value: int, from_step: int)
 ## Fork flow. `side` is "LEFT" or "RIGHT"; the fork exits when both paths
 ## rejoin the full-width staircase.
 signal fork_entered(side: String)
