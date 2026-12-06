@@ -134,6 +134,7 @@ func on_step_reached(step_count: int) -> void:
 
 func reset_obstacle() -> void:
 	show_right_warning(false)
+	show_left_warning(false)
 	show_top_warning(false)
 	if _beep_player:
 		_beep_player.stop()
@@ -172,6 +173,7 @@ func deactivate() -> void:
 	if _beep_player:
 		_beep_player.stop()
 	show_right_warning(false)
+	show_left_warning(false)
 	show_top_warning(false)
 	_detail_visible = false
 	for silhouette in _silhouettes:

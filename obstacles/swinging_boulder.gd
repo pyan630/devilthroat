@@ -18,6 +18,8 @@ var _boulder_silhouette: MeshInstance3D
 var _boulder_time := 0.0
 var _boulder_last_warned_center := -999
 var _boulder_cooldown := 0.0
+var _boulder_last_position := Vector3.ZERO
+var _boulder_has_last_position := false
 
 func _build() -> void:
 	var step := _step_node(step_number)
@@ -84,6 +86,15 @@ func _process_obstacle(delta: float) -> void:
 	var on_step := step_count == step_number and not caught and on_path
 	var striding := is_striding_over(step_number) and not caught and on_path
 
+	var boulder_position := _boulder_pivot.to_global(
+		Vector3(0.0, -boulder_rope_length, 0.0))
+	var velocity := Vector3.ZERO
+	if _boulder_has_last_position:
+		velocity = boulder_position - _boulder_last_position
+	var swing_offset := boulder_position - _boulder_pivot.global_position
+	_boulder_last_position = boulder_position
+	_boulder_has_last_position = true
+
 	# Early warning still belongs to the player standing on the boulder step.
 	var center_index := int(floor((_boulder_time - period * 0.25) / half)) + 1
 	var next_center := period * 0.25 + center_index * half
@@ -92,19 +103,15 @@ func _process_obstacle(delta: float) -> void:
 	if on_step and to_center <= lead:
 		var urgency := clampf(1.0 - maxf(0.0, to_center) / maxf(0.01, lead),
 			0.0, 1.0)
-		show_left_warning(true, urgency)
-		show_right_warning(true, urgency)
+		_show_motion_warning(boulder_position, swing_offset, velocity, urgency)
 		if _boulder_last_warned_center != center_index:
 			_boulder_last_warned_center = center_index
 			beep()
 	else:
-		show_left_warning(false)
-		show_right_warning(false)
+		_clear_motion_warnings()
 		if not on_step:
 			_boulder_last_warned_center = -999
 
-	var boulder_position := _boulder_pivot.to_global(
-		Vector3(0.0, -boulder_rope_length, 0.0))
 	_detail_visible = _is_in_spotlight(boulder_position)
 	_boulder_pivot.visible = _detail_visible
 	if _boulder_silhouette:
@@ -118,7 +125,7 @@ func _process_obstacle(delta: float) -> void:
 		return
 
 	_boulder_cooldown = 1.0
-	show_right_warning(false)
+	_clear_motion_warnings()
 	if on_step:
 		apply_hit(boulder_knockback, boulder_stamina_loss)
 	elif striding:
@@ -128,6 +135,8 @@ func _reset_obstacle() -> void:
 	_boulder_time = 0.0
 	_boulder_cooldown = 0.0
 	_boulder_last_warned_center = -999
+	_boulder_has_last_position = false
+	_clear_motion_warnings()
 	if _boulder_pivot:
 		_boulder_pivot.rotation.x = 0.0
 		_boulder_pivot.rotation.z = 0.0
@@ -137,6 +146,46 @@ func _reset_obstacle() -> void:
 func _on_reactivated(away_seconds: float) -> void:
 	_boulder_time += away_seconds
 	_boulder_cooldown = maxf(0.0, _boulder_cooldown - away_seconds)
+	_boulder_has_last_position = false
+
+## Choose the warning from the boulder's actual motion relative to the player:
+## a mostly lateral swing uses the side curve it comes from; a mostly
+## front-to-back swing uses the top curve. Spawn location is irrelevant.
+func _show_motion_warning(boulder_position: Vector3, swing_offset: Vector3,
+		velocity: Vector3, urgency: float) -> void:
+	var motion := swing_offset
+	if motion.length() < 0.05:
+		motion = velocity
+	var lateral := absf(motion.x) >= absf(motion.z)
+	if not lateral:
+		show_left_warning(false)
+		show_right_warning(false)
+		show_top_warning(true, urgency)
+		return
+
+	show_top_warning(false)
+	var player: Node3D = _main.get_node_or_null("Player") as Node3D \
+		if _main else null
+	var player_x := player.global_position.x if player else 0.0
+	# The side warning names where the boulder comes from: movement to the right
+	# means it came from the left, and vice versa. At an extreme (zero velocity)
+	# fall back to which side of the player it currently occupies.
+	var from_left := false
+	if absf(velocity.x) > 0.001:
+		from_left = velocity.x > 0.0
+	else:
+		from_left = boulder_position.x < player_x
+	if from_left:
+		show_left_warning(true, urgency)
+		show_right_warning(false)
+	else:
+		show_right_warning(true, urgency)
+		show_left_warning(false)
+
+func _clear_motion_warnings() -> void:
+	show_top_warning(false)
+	show_left_warning(false)
+	show_right_warning(false)
 
 func _stone_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
