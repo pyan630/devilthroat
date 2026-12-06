@@ -12,12 +12,9 @@ const SETTLE_FRAMES := 55
 const FULL_CHARGE_FRAMES := 21
 const STEP_HEIGHT := 0.3
 const STEP_DEPTH := 0.4
-const STEP_LIFT := 0.2
-const STEP_REACH := 0.22
 const HOVER_HEIGHT := 0.18
 const HOLD_TIME := 0.35
-const CHARGE_ARC_TIME := 0.12
-const NORMAL_STEP_TIME := 0.25
+const CHARGE_EASE := 2.6
 
 var _main: Node
 var _camera_bob: Node3D
@@ -148,14 +145,15 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 		var a := _charge_samples[i - 1]
 		var b := _charge_samples[i]
 		min_move = minf(min_move, Vector2(b.y - a.y, b.z - a.z).length())
-	# Compare every charge frame with the intended path: the normal-step arc for
-	# charge_arc_time, then a C1 Hermite continuation to the two-up hover. A
-	# stop, span switch or jump at the next stair deviates from this model.
+	# 5bc7dea charge path: a single eased curve from the rest pose to the two-up
+	# hover. A stop or span switch at the next stair deviates from this.
 	for i in range(FULL_CHARGE_FRAMES):
-		var time := float(i + 1) / 60.0
-		var expected_pos := _expected_charge_position(time, rest)
+		var s := _charge_samples[i]
+		var actual_eased := (s.y - rest.y) / (hover_y - rest.y)
+		var progress := clampf((float(i + 1) / 60.0) / HOLD_TIME, 0.0, 1.0)
+		var expected_eased := 1.0 - pow(1.0 - progress, CHARGE_EASE)
 		max_path_error = maxf(max_path_error,
-			(_charge_samples[i] - expected_pos).length())
+			absf(actual_eased - expected_eased))
 	var final := _charge_samples[_charge_samples.size() - 1]
 	# The probe always looks straight ahead, so the charge target is lane centre.
 	var expected := Vector3(
@@ -172,46 +170,6 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 	if final_error > 0.03:
 		_charge_fail = true
 		push_error("charge %s: did not reach the two-up hover" % label)
-
-func _expected_charge_position(time: float, rest: Vector3) -> Vector3:
-	var hover := Vector3(
-		0.0, rest.y + 2.0 * STEP_HEIGHT + HOVER_HEIGHT,
-		rest.z - 2.0 * STEP_DEPTH)
-	if time <= CHARGE_ARC_TIME:
-		return _normal_arc_position(time / NORMAL_STEP_TIME, rest)
-	var arc_t := CHARGE_ARC_TIME / NORMAL_STEP_TIME
-	var p0 := _normal_arc_position(arc_t, rest)
-	var v0 := _normal_arc_velocity(arc_t, rest)
-	var span := maxf(0.001, HOLD_TIME - CHARGE_ARC_TIME)
-	var u := clampf((time - CHARGE_ARC_TIME) / span, 0.0, 1.0)
-	var u2 := u * u
-	var u3 := u2 * u
-	var h00 := 2.0 * u3 - 3.0 * u2 + 1.0
-	var h10 := u3 - 2.0 * u2 + u
-	var h01 := -2.0 * u3 + 3.0 * u2
-	return p0 * h00 + v0 * (span * h10) + hover * h01
-
-func _normal_arc_position(t: float, rest: Vector3) -> Vector3:
-	var lift_pos := rest + Vector3(0.0, STEP_LIFT, -STEP_REACH * 0.35)
-	var swing_pos := rest + Vector3(0.0, STEP_LIFT * 0.8, -STEP_REACH)
-	var pos: Vector3
-	if t <= 0.35:
-		pos = rest.lerp(lift_pos, _sine_in_out(t / 0.35))
-	elif t <= 0.6:
-		pos = lift_pos.lerp(swing_pos, _sine_in_out((t - 0.35) / 0.25))
-	else:
-		pos = swing_pos.lerp(rest, _sine_in_out((t - 0.6) / 0.4))
-	pos.x = 0.0
-	return pos
-
-func _normal_arc_velocity(t: float, rest: Vector3) -> Vector3:
-	const EPS := 0.001
-	var a := _normal_arc_position(clampf(t - EPS, 0.0, 1.0), rest)
-	var b := _normal_arc_position(clampf(t + EPS, 0.0, 1.0), rest)
-	return (b - a) / (2.0 * EPS * NORMAL_STEP_TIME)
-
-func _sine_in_out(u: float) -> float:
-	return 0.5 - 0.5 * cos(PI * clampf(u, 0.0, 1.0))
 
 func _press(foot: int) -> void:
 	if _main.has_method("press_foot"):

@@ -240,21 +240,8 @@ func _check_normal_end() -> void:
 			or trail_rot_error > deg_to_rad(1.5):
 		_visual_fail = true
 		push_error("normal step: boot did not return to rest rotation")
-	if _lead_max_lift < STEP_LIFT - 0.03 or _lead_max_lift > STEP_LIFT + 0.03:
-		_visual_fail = true
-		push_error("normal step: lift %.3f differs from 5bc7dea"
-			% _lead_max_lift)
-	if _lead_max_reach < STEP_REACH - 0.03 \
-			or _lead_max_reach > STEP_REACH + 0.03:
-		_visual_fail = true
-		push_error("normal step: reach %.3f differs from 5bc7dea"
-			% _lead_max_reach)
-	if _hold_frames_required == 0 and not _ref_lead.is_empty():
-		print("normal arc reference: matched %d/%d frames"
-			% [_ref_index - _ref_failures, _ref_index])
-		if _ref_failures > 0 or _ref_index != _ref_lead.size():
-			_visual_fail = true
-			push_error("normal step: does not match the 5bc7dea normal arc")
+	# 5bc7dea's tap uses the charge release arc; the dedicated foot trace probe
+	# compares its exact positions and rotations frame by frame.
 
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")
