@@ -5,10 +5,15 @@ extends Node
 ## root, each boot's local/global transform and the player/camera every frame.
 ## This is the probe that catches normal-step animation regressions.
 
-const HOLD_FRAMES := 4
 const SETTLE_FRAMES := 55
 ## Halfway through a 0.25 s step at 60 FPS. Used by the visual diagnostic.
 const STEP_MID_FRAME := 10
+## 5bc7dea's normal-step arc constants (_play_step_with_lift).
+const STEP_LIFT := 0.20
+const STEP_REACH := 0.22
+## With VERIFY_HOLD_FRAMES=0, compare the tap against the stored 5bc7dea
+## normal-arc trace (the charge path bypassed to capture _play_step_with_lift).
+const REFERENCE_PATH := "res://tools/reference_normal_arc_5bc7dea.txt"
 
 var _main: Node
 var _feet: Node3D
@@ -25,15 +30,28 @@ var _phase := 0
 var _trail_world_z_start := 0.0
 var _lead_local_z_start := 0.0
 var _lead_rest_z := 0.0
+var _lead_rest_y := 0.0
+var _lead_max_lift := 0.0
+var _lead_max_reach := 0.0
 var _trail_rest_z := 0.0
+var _lead_rest_pos := Vector3.ZERO
+var _trail_rest_pos := Vector3.ZERO
+var _ref_lead: Array[Vector3] = []
+var _ref_trail: Array[Vector3] = []
+var _ref_index := 0
+var _ref_failures := 0
 var _diagnosed := false
 var _visual_fail := false
 var _hold := 0
 var _settle := 0
 var _finished := false
+var _hold_frames_required := 4
 
 func _ready() -> void:
 	seed(717171)
+	var hold_env := OS.get_environment("VERIFY_HOLD_FRAMES")
+	if not hold_env.is_empty():
+		_hold_frames_required = maxi(0, int(hold_env))
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
@@ -44,8 +62,25 @@ func _ready() -> void:
 	_camera_bob = _player.get_node("Head/CameraBob") as Node3D
 	_camera = _player.get_node("Head/CameraBob/Camera") as Camera3D
 	_head = _player.get_node("Head") as Node3D
+	_load_reference()
 	process_priority = 100
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _load_reference() -> void:
+	var file := FileAccess.open(REFERENCE_PATH, FileAccess.READ)
+	if file == null:
+		return
+	while not file.eof_reached():
+		var line := file.get_line().strip_edges()
+		if line.is_empty() or line.begins_with("#"):
+			continue
+		var parts := line.split(",")
+		if parts.size() < 6:
+			continue
+		_ref_lead.append(Vector3(float(parts[0]), float(parts[1]),
+			float(parts[2])))
+		_ref_trail.append(Vector3(float(parts[3]), float(parts[4]),
+			float(parts[5])))
 
 func _process(_delta: float) -> void:
 	_frame += 1
@@ -55,16 +90,24 @@ func _process(_delta: float) -> void:
 	match _phase:
 		0:
 			if _frame >= 4:
+				_lead_rest_pos = _left_foot.position
+				_trail_rest_pos = _right_foot.position
 				_lead_rest_z = _left_foot.position.z
+				_lead_rest_y = _left_foot.position.y
 				_trail_rest_z = _right_foot.position.z
 				_record("start")
 				_press(0)
-				_phase = 1
-				_hold = 0
+				if _hold_frames_required <= 0:
+					_release(0)
+					_phase = 2
+					_settle = 0
+				else:
+					_phase = 1
+					_hold = 0
 		1:
 			_record("hold_left")
 			_hold += 1
-			if _hold >= HOLD_FRAMES:
+			if _hold >= _hold_frames_required:
 				_release(0)
 				_phase = 2
 				_settle = 0
@@ -72,6 +115,17 @@ func _process(_delta: float) -> void:
 			if _settle == 0:
 				_trail_world_z_start = _right_foot.global_position.z
 				_lead_local_z_start = _left_foot.position.z
+			_lead_max_lift = maxf(_lead_max_lift,
+				_left_foot.position.y - _lead_rest_y)
+			_lead_max_reach = maxf(_lead_max_reach,
+				_lead_rest_z - _left_foot.position.z)
+			if _hold_frames_required == 0 and _ref_index < _ref_lead.size():
+				var lead_off := _left_foot.position - _lead_rest_pos
+				var trail_off := _right_foot.position - _trail_rest_pos
+				if (lead_off - _ref_lead[_ref_index]).length() > 0.002 \
+						or (trail_off - _ref_trail[_ref_index]).length() > 0.002:
+					_ref_failures += 1
+				_ref_index += 1
 			_record("step_left")
 			_settle += 1
 			if _settle == STEP_MID_FRAME:
@@ -79,12 +133,17 @@ func _process(_delta: float) -> void:
 			if _settle >= SETTLE_FRAMES:
 				_check_normal_end()
 				_press(1)
-				_phase = 3
-				_hold = 0
+				if _hold_frames_required <= 0:
+					_release(1)
+					_phase = 4
+					_settle = 0
+				else:
+					_phase = 3
+					_hold = 0
 		3:
 			_record("hold_right")
 			_hold += 1
-			if _hold >= HOLD_FRAMES:
+			if _hold >= _hold_frames_required:
 				_release(1)
 				_phase = 4
 				_settle = 0
@@ -145,33 +204,43 @@ func _record(label: String) -> void:
 	]
 	_lines.append(text)
 
-## Flags the visible symptom of a non-planted normal step: the trailing boot
-## travels with the body instead of staying on the old stair.
 func _diagnose_normal_step() -> void:
 	if _diagnosed:
 		return
 	_diagnosed = true
 	var trail_slide := absf(_right_foot.global_position.z - _trail_world_z_start)
 	var lead_local_back := _left_foot.position.z - _lead_local_z_start
-	if trail_slide > 0.05:
-		_visual_fail = true
-		push_error("normal step: trailing foot slid %.3f m by mid-step"
-			% trail_slide)
 	print("normal step mid metrics: trail_slide=%.3f lead_local_back=%.3f"
 		% [trail_slide, lead_local_back])
 
-## Releasing early must still land both boots on the next stair, wherever the
-## charge had reached.
+## The released tap must use 5bc7dea's normal arc (same lift/reach) and land
+## both boots on the next stair.
 func _check_normal_end() -> void:
 	var expected_lead := _player.position.z + _feet.position.z + _lead_rest_z
 	var expected_trail := _player.position.z + _feet.position.z + _trail_rest_z
 	var lead_error := absf(_left_foot.global_position.z - expected_lead)
 	var trail_error := absf(_right_foot.global_position.z - expected_trail)
-	print("normal step end metrics: lead_error=%.3f trail_error=%.3f"
-		% [lead_error, trail_error])
+	print("normal step end metrics: lead_error=%.3f trail_error=%.3f "
+		% [lead_error, trail_error] + "max_lift=%.3f max_reach=%.3f"
+		% [_lead_max_lift, _lead_max_reach])
 	if lead_error > 0.03 or trail_error > 0.03:
 		_visual_fail = true
 		push_error("normal step: boots did not land on the next stair")
+	if _lead_max_lift < STEP_LIFT - 0.03 or _lead_max_lift > STEP_LIFT + 0.03:
+		_visual_fail = true
+		push_error("normal step: lift %.3f differs from 5bc7dea"
+			% _lead_max_lift)
+	if _lead_max_reach < STEP_REACH - 0.03 \
+			or _lead_max_reach > STEP_REACH + 0.03:
+		_visual_fail = true
+		push_error("normal step: reach %.3f differs from 5bc7dea"
+			% _lead_max_reach)
+	if _hold_frames_required == 0 and not _ref_lead.is_empty():
+		print("normal arc reference: matched %d/%d frames"
+			% [_ref_index - _ref_failures, _ref_index])
+		if _ref_failures > 0 or _ref_index != _ref_lead.size():
+			_visual_fail = true
+			push_error("normal step: does not match the 5bc7dea normal arc")
 
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")

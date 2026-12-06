@@ -116,7 +116,8 @@ func update_hold_charge(foot: int, hold_time: float) -> void:
 		_lanes.lane_offset(_lanes.get_aim_lane()) - _refs.player.position.x)
 	var hold_needed := get_hold_needed()
 	var progress := minf(hold_time / maxf(0.01, hold_needed), _charge_limit)
-	_refs.feet.update_charge(progress, big_step_charge_ease)
+	_refs.feet.update_charge(progress, big_step_charge_ease,
+		progress * hold_needed, hold_needed)
 	if not _big_charge_active and hold_time >= hold_needed \
 			and _charge_limit >= 1.0 and _can_start_big_charge(foot):
 		_begin_big_charge(foot)

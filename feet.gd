@@ -21,6 +21,12 @@ const STEP_LIFT := 0.20        # how high the boot lifts during a normal step (m
 const STEP_REACH := 0.22       # how far ahead the boot swings (m)
 const TOE_UP_DEG := 14.0       # toe-up rotation while the boot is in the air
 const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
+const NORMAL_STEP_TIME := 0.25 # authored normal step duration
+
+@export_group("Charge")
+## The charge starts with this much of the normal-step arc before reaching
+## toward the two-up big-step hover.
+@export_range(0.05, 0.3, 0.01) var charge_arc_time := 0.12
 
 @export_group("Big-step feel")
 @export_range(0.05, 0.4, 0.01) var big_step_trailing_drag_time := 0.14
@@ -49,6 +55,14 @@ var _charge_rest := Vector3.ZERO
 var _charge_hover := Vector3.ZERO
 var _charge_height := 0.0
 var _charge_target_x := 0.0
+var _charge_elapsed := 0.0
+var _charge_in_arc := true
+var _release_foot: MeshInstance3D
+var _release_rest := Vector3.ZERO
+var _release_rest_rotation := Vector3.ZERO
+var _release_start_x := 0.0
+var _release_target_x := 0.0
+var _release_start_t := 0.0
 
 func _ready() -> void:
 	left_foot.scale = Vector3.ONE * feet_scale
@@ -80,22 +94,71 @@ func begin_charge(foot: int, hover_height: float) -> void:
 	_charge_rest = _rest_position(foot)
 	_charge_height = hover_height
 	_charge_target_x = _charge_rest.x
+	_charge_elapsed = 0.0
+	_charge_in_arc = true
 	_update_charge_hover()
 	_foot(foot).position = _charge_rest
 
-## progress 0..1 over the hold. A single eased path from the planted stance to
-## the hover above the two-up target, so the foot passes over the next stair
-## without stopping or switching pose there.
-func update_charge(progress: float, ease_strength: float) -> void:
+## `charge_time` is the effective time spent charging (capped when a big step
+## is not available). The first charge_arc_time follows the normal-step arc,
+## then a C1 Hermite curve continues to the two-up hover without a pause.
+func update_charge(progress: float, _ease_strength: float, charge_time: float,
+		hold_needed: float) -> void:
 	if not _charge_active or _charge_foot < 0:
 		return
+	_charge_elapsed = maxf(0.0, charge_time)
 	_update_charge_hover()
-	var t := clampf(progress, 0.0, 1.0)
-	var eased := 1.0 - pow(1.0 - t, maxf(0.1, ease_strength))
 	var boot := _foot(_charge_foot)
-	var rotation := _rest_rotation(_charge_foot)
-	boot.position = _charge_rest.lerp(_charge_hover, eased)
-	boot.rotation.x = rotation.x + deg_to_rad(TOE_UP_DEG * 0.6) * eased
+	var rest_rotation := _rest_rotation(_charge_foot)
+	if _charge_elapsed <= charge_arc_time:
+		_charge_in_arc = true
+		var t := _charge_elapsed / NORMAL_STEP_TIME
+		boot.position = _normal_arc_position(t, _charge_rest)
+		boot.rotation.x = _normal_arc_rotation(t, rest_rotation)
+		return
+	_charge_in_arc = false
+	var arc_t := charge_arc_time / NORMAL_STEP_TIME
+	var p0 := _normal_arc_position(arc_t, _charge_rest)
+	var v0 := _normal_arc_velocity(arc_t, _charge_rest)
+	var span := maxf(0.001, hold_needed - charge_arc_time)
+	var u := clampf((_charge_elapsed - charge_arc_time) / span, 0.0, 1.0)
+	boot.position = _hermite(p0, _charge_hover, v0, span, u)
+	boot.rotation.x = rest_rotation.x + deg_to_rad(TOE_UP_DEG)
+
+func _normal_arc_position(t: float, rest: Vector3) -> Vector3:
+	var lift_pos := rest + Vector3(0.0, STEP_LIFT, -STEP_REACH * 0.35)
+	var swing_pos := rest + Vector3(0.0, STEP_LIFT * 0.8, -STEP_REACH)
+	var pos: Vector3
+	if t <= 0.35:
+		pos = rest.lerp(lift_pos, _sine_in_out(t / 0.35))
+	elif t <= 0.6:
+		pos = lift_pos.lerp(swing_pos, _sine_in_out((t - 0.35) / 0.25))
+	else:
+		pos = swing_pos.lerp(rest, _sine_in_out((t - 0.6) / 0.4))
+	pos.x = _charge_target_x
+	return pos
+
+func _normal_arc_rotation(t: float, rest_rotation: Vector3) -> float:
+	var lift := _sine_in_out(clampf(t / 0.35, 0.0, 1.0))
+	return rest_rotation.x + deg_to_rad(TOE_UP_DEG) * lift
+
+func _normal_arc_velocity(t: float, rest: Vector3) -> Vector3:
+	const EPS := 0.001
+	var a := _normal_arc_position(clampf(t - EPS, 0.0, 1.0), rest)
+	var b := _normal_arc_position(clampf(t + EPS, 0.0, 1.0), rest)
+	return (b - a) / (2.0 * EPS * NORMAL_STEP_TIME)
+
+func _hermite(p0: Vector3, p1: Vector3, v0: Vector3, span: float,
+		u: float) -> Vector3:
+	var u2 := u * u
+	var u3 := u2 * u
+	var h00 := 2.0 * u3 - 3.0 * u2 + 1.0
+	var h10 := u3 - 2.0 * u2 + u
+	var h01 := -2.0 * u3 + 3.0 * u2
+	return p0 * h00 + v0 * (span * h10) + p1 * h01
+
+func _sine_in_out(u: float) -> float:
+	return 0.5 - 0.5 * cos(PI * clampf(u, 0.0, 1.0))
 
 func _update_charge_hover() -> void:
 	_charge_hover = Vector3(
@@ -123,6 +186,8 @@ func cancel_charge() -> void:
 	var rest_rotation := _rest_rotation(_charge_foot)
 	_charge_active = false
 	_charge_foot = -1
+	_charge_elapsed = 0.0
+	_charge_in_arc = true
 	_charge_tween = create_tween()
 	_charge_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_charge_tween.tween_property(boot, "position", rest, charge_return_time)
@@ -133,45 +198,51 @@ func _release_charge_normal(foot: int, duration: float) -> void:
 	var boot := _foot(foot)
 	var rest := _rest_position(foot)
 	var rest_rotation := _rest_rotation(foot)
-	var trail := _foot(1 - foot)
-	var trail_rest := _rest_position(1 - foot)
-	var trail_rest_rotation := _rest_rotation(1 - foot)
-	# Start the lead boot from wherever the charge left it and land it with a
-	# visible lift instead of a flat slide back to the body.
-	var lead_lift := maxf(STEP_LIFT, boot.position.y - rest.y) + 0.08
-	var over_target := Vector3(rest.x, rest.y + lead_lift, rest.z)
+	var was_in_arc := _charge_elapsed < charge_arc_time
 	_charge_active = false
 	_charge_foot = -1
+	_charge_elapsed = 0.0
+	_charge_in_arc = true
 
 	if _tween and _tween.is_valid():
 		_tween.kill()
-	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.tween_property(boot, "position", over_target, duration * 0.55)
-	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5), duration * 0.55)
-	_tween.tween_property(boot, "position", rest, duration * 0.45)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x,
-		duration * 0.45)
-
-	# The trailing boot stays on the old stair while the body moves, then drags
-	# up to the new stair. Normal steps move one stair, so it catches up to the
-	# rest pose rather than one step behind it (that is the big-step case).
-	var body_offset := Vector3(
-		0.0, Stairs.STEP_HEIGHT, -Stairs.STEP_DEPTH)
-	var planted := trail_rest - body_offset
 	if _trailing_tween and _trailing_tween.is_valid():
 		_trailing_tween.kill()
-	_trailing_tween = create_tween()
-	_trailing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_trailing_tween.tween_property(trail, "position", planted, duration)
-	_trailing_tween.tween_property(trail, "position", trail_rest,
-		big_step_trailing_drag_time)
-	_trailing_tween.parallel().tween_property(trail, "rotation:x",
-		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5),
-		big_step_trailing_drag_time * 0.45)
-	_trailing_tween.tween_property(trail, "rotation:x",
-		trail_rest_rotation.x, big_step_trailing_drag_time * 0.55)
+	_trailing_tween = null
+
+	if was_in_arc:
+		# Finish the normal-step arc from wherever the preview reached. This is
+		# the same lift, reach and segment easing as _play_step_with_lift().
+		_release_foot = boot
+		_release_rest = rest
+		_release_rest_rotation = rest_rotation
+		_release_start_x = boot.position.x
+		_release_target_x = _charge_target_x
+		_release_start_t = clampf(_charge_elapsed / NORMAL_STEP_TIME, 0.0, 1.0)
+		_tween = create_tween()
+		_tween.tween_method(_set_release_arc, 0.0, 1.0, duration)
+		return
+
+	# Released after the arc window: lower the boot from wherever the charge
+	# path reached, with no extra lift.
+	_tween = create_tween()
+	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_tween.tween_property(boot, "position", rest, duration)
+	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x,
+		duration)
+
+func _set_release_arc(u: float) -> void:
+	if _release_foot == null:
+		return
+	var blend := clampf(u, 0.0, 1.0)
+	var t := lerpf(_release_start_t, 1.0, blend)
+	var old_target := _charge_target_x
+	_charge_target_x = _release_target_x
+	_release_foot.position = _normal_arc_position(t, _release_rest)
+	_release_foot.rotation.x = _normal_arc_rotation(t, _release_rest_rotation)
+	_charge_target_x = old_target
+	# Return to this boot's stance x as the arc lands.
+	_release_foot.position.x = lerpf(_release_start_x, _release_rest.x, blend)
 
 func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
 	var boot := _foot(foot)
