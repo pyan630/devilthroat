@@ -10,3 +10,4 @@ description = "A coal that remembers warmth, and keeps the dark at arm's length.
 effect_type = "darkness_rise"
 state_values = [0.85, 0.92, 1.0, 1.08, 1.15]
 state_modes = ["", "", "", "", ""]
+state_effects = ["Darkness rises 15% slower", "Darkness rises 8% slower", "No effect anymore", "Leaking dark energy: darkness rises 8% faster", "Cursed: darkness rises 15% faster"]

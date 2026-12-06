@@ -17,9 +17,12 @@ var _shrine: Shrine
 var _fork: ForkManager
 var _note: Label
 var _trinket_ui: TrinketUI
+var _effect_label: Label
 var _debug: DebugTools
 var _stamina: Stamina
 var _darkness: Darkness
+var _stepping: Stepping
+var _upgrades: Upgrades
 
 var _lines: PackedStringArray = []
 var _failed := false
@@ -36,15 +39,20 @@ func _ready() -> void:
 	_fork = _main.get_node("ForkManager") as ForkManager
 	_note = _main.get_node("UI/ClimberNote") as Label
 	_trinket_ui = _main.get_node("UI/TrinketUI") as TrinketUI
+	_effect_label = _main.get_node("UI/TrinketEffect") as Label
 	_debug = _main.get_node("DebugTools") as DebugTools
 	_stamina = _main.get_node("Stamina") as Stamina
 	_darkness = _main.get_node("DarknessLayer") as Darkness
+	_stepping = _main.get_node("Stepping") as Stepping
+	_upgrades = _main.get_node("Upgrades") as Upgrades
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	await _wait(4)
 	_check_plan()
+	await _check_seed_site_repro()
 	await _check_notes()
 	await _check_pickup()
 	_check_effects()
+	_check_rng_isolation()
 	await _check_cleansing()
 	await _check_catch_rules()
 	await _check_debug_remains()
@@ -59,6 +67,9 @@ func _check_plan() -> void:
 	for i in sites.size():
 		var site: Dictionary = sites[i]
 		var step := int(site["step"])
+		_lines.append("SITE index=%d step=%d side=%d fork=%d trinket=%s" % [
+			i, step, int(site["side"]), int(site["fork_index"]),
+			str(_remains.has_trinket_site(i))])
 		used_steps.append(step)
 		_expect(absi(step - int(targets[i])) <= 30,
 			"remain %d step %d outside target %d +/-30" % [i, step, targets[i]])
@@ -86,21 +97,51 @@ func _check_plan() -> void:
 			"remain visible outside the spotlight at start")
 	for note in EXPECTED_NOTES:
 		_expect(_remains.get_notes().has(note), "missing note: %s" % note)
+	for trinket in _trinkets.trinket_pool:
+		for state in 5:
+			var text := trinket.get_effect_text(state)
+			_expect(not text.is_empty() and text != "No effect text",
+				"%s state %d has no effect text" % [trinket.id, state])
+
+func _check_seed_site_repro() -> void:
+	var first := _site_signature()
+	_remains.debug_prepare_run(SEED)
+	await _wait(1)
+	var second := _site_signature()
+	_expect(str(first) == str(second),
+		"same seed produced different trinket sites")
+	_expect(_remains.get_trinket_site_index() == int(
+		second.get("trinket_site", -1)), "trinket site signature mismatch")
+
+func _site_signature() -> Dictionary:
+	var steps: Array[int] = []
+	var sides: Array[int] = []
+	var forks: Array[int] = []
+	for site in _remains.get_sites():
+		steps.append(int(site["step"]))
+		sides.append(int(site["side"]))
+		forks.append(int(site["fork_index"]))
+	return {
+		"steps": steps,
+		"sides": sides,
+		"forks": forks,
+		"trinket_site": _remains.get_trinket_site_index(),
+	}
 
 func _check_notes() -> void:
 	var site := _pick_test_site(false)
 	if site.is_empty():
 		_expect(false, "no non-trinket remain to test notes")
 		return
-	_main.call("debug_teleport", int(site["step"]) - 2, 0)
+	_force_step(int(site["step"]) - 2)
 	_activate_site_side(site)
 	await _wait(3)
 	_expect(_note.visible, "note did not appear within 2 steps")
 	_expect(_note.text == str(site["note"]), "wrong note text: %s" % _note.text)
-	_main.call("debug_teleport", int(site["step"]) + 3, 0)
+	_force_step(int(site["step"]) + 3)
 	await _wait(3)
 	_expect(_note.visible, "note disappeared before 3 steps past")
-	_main.call("debug_teleport", int(site["step"]) + 4, 0)
+	_force_step(int(site["step"]) + 4)
 	await _wait(30)
 	_expect(not _note.visible, "note stayed past 3 steps")
 
@@ -110,7 +151,7 @@ func _check_pickup() -> void:
 	if site.is_empty():
 		_expect(false, "no trinket remain to test pickup")
 		return
-	_main.call("debug_teleport", int(site["step"]) - 1, 0)
+	_force_step(int(site["step"]) - 1)
 	_activate_site_side(site)
 	await _wait(3)
 	_expect(_trinkets.has_trinket(), "trinket was not picked up automatically")
@@ -118,10 +159,18 @@ func _check_pickup() -> void:
 		"new trinket is not intact")
 	_expect(_trinkets.get_slot_count() == 1, "unexpected trinket slot count")
 	_expect(_trinket_ui.visible, "trinket diamond UI is not visible")
+	var active := _trinkets.get_active_trinket()
+	var intact_effect := active.get_effect_text(TrinketManager.State.INTACT)
+	_expect(_effect_label.text == intact_effect,
+		"effect label does not show the intact effect")
 	var found_label := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
+	var found_desc := _main.get_node_or_null("UI/TreasureNotice/Description") as Label
 	_expect(found_label != null
-		and found_label.text.begins_with("Found trinket:"),
-		"pickup notice did not say Found trinket")
+		and found_label.text.begins_with("Found trinket:")
+		and found_label.text.contains("intact"),
+		"pickup notice did not say Found trinket / intact")
+	_expect(found_desc != null and found_desc.text.contains(intact_effect),
+		"pickup notice missing the intact effect text")
 
 func _check_effects() -> void:
 	_expect(_trinkets.debug_equip("old_compass"), "could not equip Old Compass")
@@ -180,24 +229,89 @@ func _check_effects() -> void:
 	_trinkets.debug_equip("old_compass")
 	_trinkets.crack_chance = 1.0
 	var notice_label := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
+	var notice_desc := _main.get_node_or_null("UI/TreasureNotice/Description") as Label
+	var effect_texts := [
+		"Warnings come 1 s earlier", "Warnings come 0.6 s earlier",
+		"No effect anymore",
+		"Leaking dark energy: warnings come 0.5 s later",
+		"Cursed: warnings come 1 s later",
+	]
 	for expected_state in [1, 2, 3, 4, 4]:
 		_trinkets.try_crack("probe")
-		_expect(_trinkets.get_active_state() == expected_state,
-			"crack stage expected %d got %d" % [expected_state,
-			_trinkets.get_active_state()])
+		var state := _trinkets.get_active_state()
+		_expect(state == expected_state,
+			"crack stage expected %d got %d" % [expected_state, state])
+		if expected_state <= 4:
+			_expect(_effect_label.text == effect_texts[state],
+				"effect label did not follow crack state %d" % state)
 		if expected_state == 1:
 			_expect(notice_label != null
-				and notice_label.text.ends_with("cracked"),
-				"crack notice missing")
+				and notice_label.text.contains("cracked")
+				and notice_desc != null
+				and notice_desc.text == effect_texts[state],
+				"crack notice missing state/effect")
 		elif expected_state == 3:
 			_expect(notice_label != null
-				and notice_label.text.ends_with("leaking dark energy"),
-				"very-cracked notice missing")
+				and notice_label.text.contains("very cracked")
+				and notice_desc != null
+				and notice_desc.text == effect_texts[state],
+				"very-cracked notice missing state/effect")
+			_expect(notice_label.modulate.is_equal_approx(
+				TrinketManager.TINT_VERY_CRACKED),
+				"very-cracked notice is not purple")
 		elif expected_state == 4:
 			_expect(notice_label != null
-				and notice_label.text.ends_with("broke"),
-				"broken notice missing")
+				and notice_label.text.contains("broke")
+				and notice_desc != null
+				and notice_desc.text == effect_texts[state],
+				"broken notice missing state/effect")
+			_expect(notice_label.modulate.is_equal_approx(
+				TrinketManager.TINT_BROKEN),
+				"broken notice is not red")
 	_expect(_trinket_ui._shatter_time > 0.0, "broken diamond did not shatter")
+	_expect(_effect_label.text == effect_texts[TrinketManager.State.BROKEN],
+		"effect label did not show the broken effect")
+
+func _check_rng_isolation() -> void:
+	# Shrine item offers use the global RNG. Trinket selection and crack rolls
+	# must not consume it, so the same global seed yields the same offer.
+	seed(SEED)
+	var before_offer := _draw_choice_ids()
+	seed(SEED)
+	_trinkets.seed_run(SEED)
+	_trinkets.reset_run()
+	_expect(_trinkets.equip_random(), "RNG isolation could not equip a trinket")
+	_trinkets.crack_chance = 1.0
+	_trinkets.try_crack("rng")
+	_trinkets.try_crack("rng")
+	var after_offer := _draw_choice_ids()
+	_expect(str(before_offer) == str(after_offer),
+		"trinket operations changed shrine item offers")
+
+	_trinkets.seed_run(SEED)
+	_trinkets.reset_run()
+	_expect(_trinkets.equip_random(), "seed replay could not equip a trinket")
+	var first_name := str(_trinkets.get_active_trinket().id)
+	_trinkets.try_crack("seed")
+	_trinkets.try_crack("seed")
+	var first_state := _trinkets.get_active_state()
+	_trinkets.seed_run(SEED)
+	_trinkets.reset_run()
+	_expect(_trinkets.equip_random(), "seed replay 2 could not equip a trinket")
+	_expect(str(_trinkets.get_active_trinket().id) == first_name,
+		"same seed picked a different trinket")
+	_trinkets.try_crack("seed")
+	_trinkets.try_crack("seed")
+	_expect(_trinkets.get_active_state() == first_state,
+		"same seed produced different crack rolls")
+	_trinkets.reset_run()
+	_trinkets.crack_chance = 0.2
+
+func _draw_choice_ids() -> Array[String]:
+	var ids: Array[String] = []
+	for item in _upgrades.draw_choices(2):
+		ids.append(str(item.id))
+	return ids
 
 func _check_cleansing() -> void:
 	_trinkets.crack_chance = 1.0
@@ -219,6 +333,12 @@ func _check_cleansing() -> void:
 		"cleansing did not restore the trinket")
 	_expect(_trinkets.is_cleansing_used(), "cleansing was not marked used")
 	_expect(_trinkets.is_cleansing_offered(), "cleansing offer was not recorded")
+	var cleanse_title := _main.get_node("UI/TreasureNotice/Title") as Label
+	var cleanse_desc := _main.get_node("UI/TreasureNotice/Description") as Label
+	_expect(cleanse_title.text == "Your Old Compass is restored:",
+		"cleansing notice title missing")
+	_expect(cleanse_desc.text
+		== "Warnings come 1 s earlier", "cleansing notice effect missing")
 
 	_trinkets.try_crack("probe")
 	_main.call("debug_teleport", 330, 0)
@@ -297,7 +417,11 @@ func _check_catch_rules() -> void:
 		"bottom restart did not leave exactly one trinket remain")
 
 func _check_debug_remains() -> void:
-	_trinkets.reset_run()
+	# Put the world back on a known seed so an obstacle at a teleport target
+	# cannot knock the player off the remain boundary being tested.
+	_spawner.debug_prepare_run(SEED, _spawner.first_step)
+	await _wait(2)
+	_trinkets.debug_prepare_run(SEED)
 	_trinkets.debug_equip("old_compass")
 	_main.call("debug_teleport", 0, 0)
 	_stamina.set("_stamina", 10.0)
@@ -362,6 +486,17 @@ func _check_debug_remains() -> void:
 			"Shift+1-5: shrine 10-14 (-3)", "PgUp: step 997",
 			"Arrow Up/Down: next/previous remains"]:
 		_expect(rows.has(expected), "debug panel missing row: %s" % expected)
+	_remains.notes_fallback = true
+	_debug.call("refresh")
+	_expect(label.text.contains("[notes fallback]"),
+		"debug panel missing notes fallback marker")
+	_remains.notes_fallback = false
+	_trinkets.pool_empty = true
+	_debug.call("refresh")
+	_expect(label.text.contains("[trinkets empty]"),
+		"debug panel missing empty trinket marker")
+	_trinkets.pool_empty = false
+	_debug.call("refresh")
 	panel.visible = false
 
 func _key_event(key: int) -> InputEventKey:
@@ -380,6 +515,13 @@ func _pick_test_site(want_trinket: bool) -> Dictionary:
 		if bool(_remains.has_trinket_site(int(site["index"]))) == want_trinket:
 			return site
 	return {}
+
+func _force_step(step: int) -> void:
+	_main.call("debug_teleport", step, 0)
+	# A debug teleport can land on an obstacle and be knocked back; probes that
+	# need an exact position re-apply the safe restart position without hazards.
+	if int(_main.call("get_step_count")) != step:
+		_stepping.call("prepare_restart_position", step)
 
 func _activate_site_side(site: Dictionary) -> void:
 	var fork_index := int(site["fork_index"])

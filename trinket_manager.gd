@@ -30,9 +30,17 @@ const STATE_NAMES := [
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var darkness_path: NodePath
 
-var run_seed := 0
+const TINT_VERY_CRACKED := Color(0.82, 0.46, 1.0)
+const TINT_BROKEN := Color(1.0, 0.34, 0.28)
 
-var _rng := RandomNumberGenerator.new()
+var run_seed := 0
+var pool_empty := false
+
+## Trinket selection, crack rolls and cleansing picks each have their own
+## stream. None of them touch the global RNG used by shrine item offers.
+var _select_rng := RandomNumberGenerator.new()
+var _crack_rng := RandomNumberGenerator.new()
+var _system_rng := RandomNumberGenerator.new()
 ## Untyped to avoid a GameRefs <-> HudFeedback class-reference cycle.
 var _hud = null
 var _darkness: Darkness
@@ -51,15 +59,18 @@ func _ready() -> void:
 	trinket_pool.sort_custom(func(a: TrinketData, b: TrinketData) -> bool:
 		return str(a.id) < str(b.id))
 	_init_slots()
-	_rng.randomize()
-	run_seed = _rng.seed
+	var boot_rng := RandomNumberGenerator.new()
+	boot_rng.randomize()
+	seed_run(boot_rng.seed)
 	_apply_darkness_effect()
 	slots_changed.emit()
 
 func _load_pool() -> void:
 	var dir := DirAccess.open(trinket_dir)
 	if dir == null:
-		push_warning("Trinkets: could not open " + trinket_dir)
+		pool_empty = true
+		push_warning("Trinkets: could not open %s; no trinket pool"
+			% trinket_dir)
 		return
 	var seen: Dictionary = {}
 	for file in dir.get_files():
@@ -76,6 +87,10 @@ func _load_pool() -> void:
 		var resource := load(resource_path)
 		if resource is TrinketData:
 			trinket_pool.append(resource)
+	pool_empty = trinket_pool.is_empty()
+	if pool_empty:
+		push_warning("Trinkets: no valid trinket resources found in %s" \
+			% trinket_dir)
 
 func _init_slots() -> void:
 	slot_count = maxi(1, slot_count)
@@ -87,9 +102,18 @@ func _init_slots() -> void:
 
 # --- Lifecycle ------------------------------------------------------------
 
+## Seed all three trinket streams from the run seed. This does not clear the
+## held trinket; reset_run() owns that.
+func seed_run(seed_value: int) -> void:
+	run_seed = seed_value
+	_select_rng.seed = seed_value ^ 0x5EED11
+	_crack_rng.seed = seed_value ^ 0xC0FFEE
+	_system_rng.seed = seed_value ^ 0x51A7E
+
 func reseed_run() -> void:
-	_rng.randomize()
-	run_seed = _rng.seed
+	var boot_rng := RandomNumberGenerator.new()
+	boot_rng.randomize()
+	seed_run(boot_rng.seed)
 	reset_run()
 
 ## Full bottom restart / Play Again: the trinket is lost.
@@ -106,9 +130,7 @@ func reset_run() -> void:
 
 ## Deterministic probe hook. Clears the held trinket and resets RNG state.
 func debug_prepare_run(seed_value: int) -> void:
-	_rng = RandomNumberGenerator.new()
-	_rng.seed = seed_value
-	run_seed = seed_value
+	seed_run(seed_value)
 	reset_run()
 
 ## Probe hook: equip a specific data resource without consuming the run RNG.
@@ -142,22 +164,24 @@ func equip_random(slot: int = -1) -> bool:
 		return false
 	if _slot_trinkets[target_slot] != null:
 		return false
-	var trinket := trinket_pool[_rng.randi_range(0, trinket_pool.size() - 1)]
+	var trinket := trinket_pool[
+		_select_rng.randi_range(0, trinket_pool.size() - 1)]
 	_slot_trinkets[target_slot] = trinket
 	_slot_states[target_slot] = State.INTACT
 	_gap_ignored_sections.clear()
 	_apply_darkness_effect()
 	if _hud:
-		_hud.show_trinket_found(trinket.display_name, trinket.description)
+		_hud.show_trinket_found(trinket.display_name, trinket.description,
+			trinket.get_effect_text(State.INTACT))
 	slots_changed.emit()
 	return true
 
-## Every hit, stumble or slip calls this once; only 10% roll by default.
+## Every hit, stumble or slip calls this once; the export controls the roll.
 func try_crack(_reason: String = "") -> bool:
 	var slot := _first_occupied_slot()
 	if slot < 0 or _slot_states[slot] >= State.BROKEN:
 		return false
-	if _rng.randf() >= crack_chance:
+	if _crack_rng.randf() >= crack_chance:
 		return false
 	return _crack_slot(slot)
 
@@ -176,15 +200,9 @@ func _crack_slot(slot: int) -> bool:
 	_apply_darkness_effect()
 	var trinket := _slot_trinkets[slot]
 	if _hud and trinket:
-		match new_state:
-			State.VERY_CRACKED:
-				_hud.show_trinket_state(
-					"Your %s is leaking dark energy" % trinket.display_name)
-			State.BROKEN:
-				_hud.show_trinket_state("Your %s broke" % trinket.display_name)
-			_:
-				_hud.show_trinket_state(
-					"Your %s cracked" % trinket.display_name)
+		_hud.show_trinket_state(
+			"Your %s %s:" % [trinket.display_name, _state_phrase(new_state)],
+			trinket.get_effect_text(new_state), _state_tint(new_state))
 	state_changed.emit(slot, old_state, new_state)
 	slots_changed.emit()
 	return true
@@ -198,8 +216,10 @@ func cleanse() -> bool:
 	_gap_ignored_sections.clear()
 	_apply_darkness_effect()
 	if _hud and _slot_trinkets[slot]:
+		var trinket := _slot_trinkets[slot]
 		_hud.show_trinket_state(
-			"Your %s is restored" % _slot_trinkets[slot].display_name)
+			"Your %s is restored:" % trinket.display_name,
+			trinket.get_effect_text(State.INTACT))
 	cleansed.emit(slot)
 	state_changed.emit(slot, old_state, State.INTACT)
 	slots_changed.emit()
@@ -223,7 +243,7 @@ func should_offer_cleansing(current_step: int,
 	if _cleansing_target_step < 0 \
 			or not remaining.has(_cleansing_target_step):
 		_cleansing_target_step = remaining[
-			_rng.randi_range(0, remaining.size() - 1)]
+			_system_rng.randi_range(0, remaining.size() - 1)]
 	if current_step != _cleansing_target_step:
 		return false
 	# The option appeared, even if the player picks the other item.
@@ -236,7 +256,7 @@ func mark_cleansing_used() -> void:
 	_cleansing_target_step = -1
 
 func get_random_cleansing_side() -> int:
-	return _rng.randi_range(0, 1)
+	return _system_rng.randi_range(0, 1)
 
 func is_cleansing_used() -> bool:
 	return _cleansing_used
@@ -269,6 +289,36 @@ func get_state_name(state: int) -> String:
 	if state < 0 or state >= STATE_NAMES.size():
 		return "INTACT"
 	return STATE_NAMES[state]
+
+func get_effect_text(state: int) -> String:
+	var trinket := get_active_trinket()
+	return trinket.get_effect_text(state) if trinket else "No effect text"
+
+func get_active_effect_text() -> String:
+	return get_effect_text(get_active_state())
+
+func _state_phrase(state: int) -> String:
+	match state:
+		State.SLIGHTLY_CRACKED:
+			return "is slightly cracked"
+		State.CRACKED:
+			return "cracked"
+		State.VERY_CRACKED:
+			return "is very cracked"
+		State.BROKEN:
+			return "broke"
+		_:
+			return "is intact"
+
+func _state_tint(state: int) -> Color:
+	if state == State.VERY_CRACKED:
+		return TINT_VERY_CRACKED
+	if state == State.BROKEN:
+		return TINT_BROKEN
+	return Color.WHITE
+
+func is_pool_empty() -> bool:
+	return pool_empty
 
 func has_trinket() -> bool:
 	for trinket in _slot_trinkets:

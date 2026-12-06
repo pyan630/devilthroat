@@ -10,3 +10,4 @@ description = "Frayed, knotted, and still willing to catch one more fall."
 effect_type = "gap_fall"
 state_values = [0.0, 0.0, 0.0, 2.0, 4.0]
 state_modes = ["first_per_section", "every_second_section", "none", "extra_2", "extra_4"]
+state_effects = ["The first gap fall each section is ignored", "Every second section ignores gap falls", "No effect anymore", "Leaking dark energy: gap falls push 2 extra steps back", "Cursed: gap falls push 4 extra steps back"]

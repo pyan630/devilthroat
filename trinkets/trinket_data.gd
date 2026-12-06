@@ -15,6 +15,8 @@ extends Resource
 @export var state_values: Array = [0.0, 0.0, 0.0, 0.0, 0.0]
 ## Optional five behaviour names for gap-fall trinkets.
 @export var state_modes: Array = ["", "", "", "", ""]
+## Player-facing effect text for each of the five states.
+@export var state_effects: Array = ["", "", "", "", ""]
 
 func get_value(state: int) -> float:
 	if state < 0 or state >= state_values.size():
@@ -25,3 +27,9 @@ func get_mode(state: int) -> String:
 	if state < 0 or state >= state_modes.size():
 		return ""
 	return str(state_modes[state])
+
+func get_effect_text(state: int) -> String:
+	if state < 0 or state >= state_effects.size():
+		return "No effect text"
+	var text := str(state_effects[state])
+	return "No effect text" if text.is_empty() else text

@@ -46,7 +46,11 @@ var _trinkets: TrinketManager
 var _hud: HudFeedback
 
 var _rng := RandomNumberGenerator.new()
+## Trinket-site choice has its own stream so remain placement cannot change it.
+var _trinket_site_rng := RandomNumberGenerator.new()
 var run_seed := 0
+var notes_fallback := false
+var notes_warning := ""
 var _notes: Array[String] = []
 var _sites: Array[Dictionary] = []
 var _planned := false
@@ -69,22 +73,39 @@ func _ready() -> void:
 
 func _load_notes() -> void:
 	_notes.clear()
+	notes_fallback = false
+	notes_warning = ""
 	# Resource loading is export-safe; FileAccess on a plain .json can hit the
 	# exported ".remap" name. Godot imports JSON as a JSON resource.
-	var resource: Resource = load(DATA_PATH)
-	if resource is JSON:
-		var data = (resource as JSON).data
-		if data is Array:
-			for entry in data:
-				if entry is Dictionary:
-					var text := str(entry.get("text", ""))
-					if not text.is_empty():
-						_notes.append(text)
-				elif entry is String:
-					if not entry.is_empty():
-						_notes.append(entry)
+	var resource: Resource = null
+	if ResourceLoader.exists(DATA_PATH):
+		resource = load(DATA_PATH)
+	if resource == null:
+		_use_notes_fallback("climber_notes.json could not be loaded")
+		return
+	if not resource is JSON:
+		_use_notes_fallback("climber_notes.json is not a JSON resource")
+		return
+	var data = (resource as JSON).data
+	if not data is Array:
+		_use_notes_fallback("climber_notes.json does not contain an array")
+		return
+	for entry in data:
+		if entry is Dictionary:
+			var text := str(entry.get("text", ""))
+			if not text.is_empty():
+				_notes.append(text)
+		elif entry is String:
+			if not entry.is_empty():
+				_notes.append(entry)
 	if _notes.is_empty():
-		_notes.assign(FALLBACK_NOTES)
+		_use_notes_fallback("climber_notes.json has no valid note entries")
+
+func _use_notes_fallback(reason: String) -> void:
+	notes_fallback = true
+	notes_warning = reason
+	push_warning("[Remains] %s; using built-in fallback notes." % reason)
+	_notes.assign(FALLBACK_NOTES)
 
 # --- Planning -------------------------------------------------------------
 
@@ -101,6 +122,10 @@ func debug_prepare_run(seed_value: int) -> void:
 func _rebuild_sites(seed_value: int) -> void:
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = seed_value
+	_trinket_site_rng = RandomNumberGenerator.new()
+	_trinket_site_rng.seed = seed_value ^ 0x7A17E
+	if _trinkets:
+		_trinkets.seed_run(seed_value)
 	run_seed = seed_value
 	_clear_site_nodes()
 	_sites.clear()
@@ -223,7 +248,7 @@ func _assign_trinket_site() -> void:
 			reachable.append(i)
 	var candidates := reachable if not reachable.is_empty() else range(_sites.size())
 	_trinket_site_index = int(candidates[
-		_rng.randi_range(0, candidates.size() - 1)])
+		_trinket_site_rng.randi_range(0, candidates.size() - 1)])
 
 # --- Site visuals ---------------------------------------------------------
 

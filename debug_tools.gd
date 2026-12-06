@@ -205,6 +205,10 @@ func refresh(_a = null, _b = null) -> void:
 		text += "\nShift+1-5: shrine 10-14 (-3)"
 		text += "\nPgUp: step %d" % maxi(0, Stairs.STEP_COUNT - 3)
 		text += "\nArrow Up/Down: next/previous remains"
+		if _remains and _remains.notes_fallback:
+			text += "\n[notes fallback]"
+		if _refs.trinkets and _refs.trinkets.is_pool_empty():
+			text += "\n[trinkets empty]"
 	var font := _refs.debug_label.get_theme_font("font")
 	var font_size := _refs.debug_label.get_theme_font_size("font_size")
 	var max_line_width := 0.0

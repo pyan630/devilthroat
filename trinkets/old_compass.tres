@@ -10,3 +10,4 @@ description = "Its needle trembles toward danger long before you see it."
 effect_type = "warning_lead"
 state_values = [1.0, 0.6, 0.0, -0.5, -1.0]
 state_modes = ["", "", "", "", ""]
+state_effects = ["Warnings come 1 s earlier", "Warnings come 0.6 s earlier", "No effect anymore", "Leaking dark energy: warnings come 0.5 s later", "Cursed: warnings come 1 s later"]

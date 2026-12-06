@@ -10,8 +10,10 @@ const RIGHT_INSET := 20.0
 const BOTTOM_INSET := 96.0
 
 @export_node_path("Node") var trinkets_path: NodePath
+@export_node_path("Node") var effect_label_path: NodePath
 
 var _manager: TrinketManager
+var _effect_label: Label
 var _flash_time := 0.0
 var _shake_time := 0.0
 var _shatter_time := 0.0
@@ -25,10 +27,12 @@ func _ready() -> void:
 	anchor_bottom = 1.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_manager = get_node_or_null(trinkets_path) as TrinketManager
+	_effect_label = get_node_or_null(effect_label_path) as Label
 	if _manager:
 		_manager.slots_changed.connect(_on_slots_changed)
 		_manager.state_changed.connect(_on_state_changed)
 	_apply_layout()
+	_update_effect_label()
 	queue_redraw()
 
 func _apply_layout() -> void:
@@ -52,6 +56,7 @@ func _process(delta: float) -> void:
 
 func _on_slots_changed() -> void:
 	_apply_layout()
+	_update_effect_label()
 	queue_redraw()
 
 func _on_state_changed(slot: int, old_state: int, new_state: int) -> void:
@@ -62,7 +67,33 @@ func _on_state_changed(slot: int, old_state: int, new_state: int) -> void:
 	else:
 		_shake_time = 0.28
 		_flash_time = 0.32
+	_update_effect_label()
 	queue_redraw()
+
+func _update_effect_label() -> void:
+	if _effect_label == null:
+		return
+	if _manager == null or not _manager.has_trinket():
+		_effect_label.text = "No trinket"
+		_effect_label.modulate = Color(0.72, 0.7, 0.64, 0.35)
+		return
+	var trinket := _manager.get_active_trinket()
+	var state := _manager.get_active_state()
+	_effect_label.text = trinket.get_effect_text(state)
+	_effect_label.modulate = _effect_color(state)
+
+func _effect_color(state: int) -> Color:
+	match state:
+		TrinketManager.State.INTACT:
+			return Color(0.7, 0.9, 1.0, 0.9)
+		TrinketManager.State.SLIGHTLY_CRACKED:
+			return Color(0.72, 0.82, 0.86, 0.85)
+		TrinketManager.State.CRACKED:
+			return Color(0.68, 0.68, 0.66, 0.8)
+		TrinketManager.State.VERY_CRACKED:
+			return Color(0.82, 0.46, 1.0, 0.9)
+		_:
+			return Color(1.0, 0.34, 0.28, 0.9)
 
 func _draw() -> void:
 	var slots := 1

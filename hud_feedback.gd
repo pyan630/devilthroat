@@ -57,13 +57,16 @@ func show_treasure(item_name: String, description: String) -> void:
 func show_rest() -> void:
 	_show_notice("You catch your breath", "", 1.8)
 
-## Automatic trinket pickup: "Found trinket: <name>" plus its description.
-func show_trinket_found(trinket_name: String, description: String) -> void:
-	_show_notice("Found trinket: %s" % trinket_name, description, 2.8)
+## Automatic trinket pickup: name, intact state, effect text and description.
+func show_trinket_found(trinket_name: String, description: String,
+		effect_text: String) -> void:
+	_show_notice("Found trinket: %s (intact):" % trinket_name,
+		"%s\n%s" % [effect_text, description], 2.8)
 
-## Crack / leak / break message on the existing notice panel.
-func show_trinket_state(text: String) -> void:
-	_show_notice(text, "", 1.8)
+## Crack / leak / break message: state line plus its current effect text.
+func show_trinket_state(title_text: String, effect_text: String,
+		tint := Color.WHITE) -> void:
+	_show_notice(title_text, effect_text, 1.8, tint)
 
 ## Bottom-centre climber note. Fades in and stays until RemainsManager hides it.
 func show_note(text: String) -> void:
@@ -99,15 +102,17 @@ func _hide_note_text() -> void:
 		_refs.note_text.visible = false
 
 func _show_notice(title_text: String, description: String,
-		hold_time: float) -> void:
+		hold_time: float, tint := Color.WHITE) -> void:
 	if _refs.treasure_notice == null:
 		return
 	if _treasure_tween and _treasure_tween.is_valid():
 		_treasure_tween.kill()
 	if _refs.treasure_title:
 		_refs.treasure_title.text = title_text
+		_refs.treasure_title.modulate = tint
 	if _refs.treasure_desc:
 		_refs.treasure_desc.text = description
+		_refs.treasure_desc.modulate = tint
 	_refs.treasure_notice.visible = true
 	_refs.treasure_notice.modulate = Color(1, 1, 1, 1)
 	_treasure_tween = create_tween()
@@ -118,6 +123,10 @@ func _show_notice(title_text: String, description: String,
 func _hide_treasure_notice() -> void:
 	if _refs.treasure_notice:
 		_refs.treasure_notice.visible = false
+	if _refs.treasure_title:
+		_refs.treasure_title.modulate = Color.WHITE
+	if _refs.treasure_desc:
+		_refs.treasure_desc.modulate = Color.WHITE
 
 func hide_all() -> void:
 	if _refs.slip_text:
