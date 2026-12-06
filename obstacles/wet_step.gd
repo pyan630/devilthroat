@@ -18,14 +18,21 @@ func _build() -> void:
 		return
 
 	# The spawner's wet list is authoritative; never add a visual for a step
-	# that is not registered as wet.
-	if _context == null or not _context.is_step_wet.call(step_number):
+	# that is not registered as wet. Fork paths use the side-aware registry so
+	# only the wet path slips.
+	if _context == null:
+		return
+	if path_side >= 0:
+		if not _context.is_step_wet_for_side.call(step_number, path_side):
+			return
+	elif not _context.is_step_wet.call(step_number):
 		return
 
 	var step_top := _step_top(step)
 	var sheen_mesh := BoxMesh.new()
 	sheen_mesh.size = Vector3(
-		Stairs.STEP_WIDTH - 0.06, 0.008, Stairs.STEP_DEPTH - 0.04)
+		path_extent(Stairs.STEP_WIDTH - 0.06), 0.008,
+		Stairs.STEP_DEPTH - 0.04)
 	var sheen_material := StandardMaterial3D.new()
 	sheen_material.albedo_color = sheen_color
 	sheen_material.roughness = sheen_roughness
@@ -38,7 +45,8 @@ func _build() -> void:
 	_sheen.name = "WetSheen"
 	_sheen.mesh = sheen_mesh
 	_sheen.material_override = sheen_material
-	_sheen.position = Vector3(0.0, step_top + 0.018, step.global_position.z)
+	_sheen.position = Vector3(path_center(), step_top + 0.018,
+		step.global_position.z)
 	_sheen.visible = false
 	add_child(_sheen)
 

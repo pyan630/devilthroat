@@ -31,7 +31,12 @@ var _break_pulse_phase := 0.0
 var _step_hidden := false
 
 func _build() -> void:
-	_break_node = _step_node(step_number)
+	# Inside a fork the breaking tread is the path surface, so the other path
+	# keeps its stair and the drop reveals the pit below only on this side.
+	if path_side >= 0:
+		_break_node = path_surface()
+	else:
+		_break_node = _step_node(step_number)
 	if _break_node == null:
 		return
 	_break_orig_position = _break_node.position
@@ -60,7 +65,8 @@ func _build() -> void:
 		var crack := MeshInstance3D.new()
 		crack.mesh = crack_mesh
 		var offset: Vector3 = crack_offsets[i]
-		crack.position = Vector3(offset.x, step_top + 0.022,
+		var crack_x := offset.x * _path_scale() + path_center()
+		crack.position = Vector3(crack_x, step_top + 0.022,
 			step_z + offset.z)
 		crack.rotation.y = deg_to_rad(-24.0 + float(i) * 13.0)
 		crack.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -68,7 +74,8 @@ func _build() -> void:
 	_break_cracks.visible = false
 
 	var box := BoxMesh.new()
-	box.size = Vector3(Stairs.STEP_WIDTH + 0.05, 0.02, Stairs.STEP_DEPTH + 0.05)
+	box.size = Vector3(path_extent(Stairs.STEP_WIDTH + 0.05), 0.02,
+		Stairs.STEP_DEPTH + 0.05)
 	_break_flash_material = StandardMaterial3D.new()
 	# Normal lit material: the flashlight is what makes the flash readable.
 	_break_flash_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -81,7 +88,7 @@ func _build() -> void:
 	_break_flash.visible = false
 	add_child(_break_flash)
 	_break_flash.global_position = Vector3(
-		0.0, step_top + 0.035, step_z)
+		path_center(), step_top + 0.035, step_z)
 
 	# Small stone chips falling from the tread edges while it is failing.
 	_break_debris = CPUParticles3D.new()
@@ -93,7 +100,8 @@ func _build() -> void:
 	_break_debris.local_coords = false
 	_break_debris.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	_break_debris.emission_box_extents = Vector3(
-		Stairs.STEP_WIDTH * 0.5, 0.03, Stairs.STEP_DEPTH * 0.42)
+		path_extent(Stairs.STEP_WIDTH) * 0.5, 0.03,
+		Stairs.STEP_DEPTH * 0.42)
 	_break_debris.direction = Vector3(0.0, -1.0, 0.0)
 	_break_debris.spread = 22.0
 	_break_debris.gravity = Vector3(0.0, -6.0, 0.0)
@@ -108,15 +116,15 @@ func _build() -> void:
 	debris_material.roughness = 1.0
 	debris_mesh.material = debris_material
 	_break_debris.mesh = debris_mesh
-	_break_debris.position = Vector3(0.0, step_top + 0.03, step_z)
+	_break_debris.position = Vector3(path_center(), step_top + 0.03, step_z)
 	add_child(_break_debris)
 
 	var silhouette_mesh := BoxMesh.new()
 	silhouette_mesh.size = Vector3(
-		Stairs.STEP_WIDTH + 0.04, Stairs.STEP_HEIGHT + 0.01, 0.01)
+		path_extent(Stairs.STEP_WIDTH + 0.04), Stairs.STEP_HEIGHT + 0.01, 0.01)
 	var silhouette := add_silhouette(silhouette_mesh, Color(0.5, 0.04, 0.03))
 	silhouette.position = Vector3(
-		0.0,
+		path_center(),
 		_step_top(_break_node) - Stairs.STEP_HEIGHT * 0.5,
 		_break_node.global_position.z + Stairs.STEP_DEPTH * 0.5 + 0.025)
 
@@ -132,7 +140,7 @@ func _build() -> void:
 
 	var front_mesh := BoxMesh.new()
 	front_mesh.size = Vector3(
-		Stairs.STEP_WIDTH + 0.03, Stairs.STEP_HEIGHT + 0.01, 0.012)
+		path_extent(Stairs.STEP_WIDTH + 0.03), Stairs.STEP_HEIGHT + 0.01, 0.012)
 	_break_front_marker = MeshInstance3D.new()
 	_break_front_marker.name = "BreakMarkerFront"
 	_break_front_marker.mesh = front_mesh
@@ -144,7 +152,7 @@ func _build() -> void:
 
 	var top_mesh := BoxMesh.new()
 	top_mesh.size = Vector3(
-		Stairs.STEP_WIDTH + 0.03, 0.008, Stairs.STEP_DEPTH + 0.03)
+		path_extent(Stairs.STEP_WIDTH + 0.03), 0.008, Stairs.STEP_DEPTH + 0.03)
 	_break_top_marker = MeshInstance3D.new()
 	_break_top_marker.name = "BreakMarkerTop"
 	_break_top_marker.mesh = top_mesh
@@ -155,7 +163,7 @@ func _build() -> void:
 	_break_node.add_child(_break_top_marker)
 
 func _process_obstacle(delta: float) -> void:
-	if _break_flash == null or _break_node == null:
+	if _break_flash == null or not _valid_break_node():
 		return
 	var near := absi(_main_step() - step_number) <= 1
 	var lit := _is_in_spotlight(_break_node.global_position)
@@ -183,11 +191,12 @@ func _process_obstacle(delta: float) -> void:
 		_main.set_hazard_shake(0.0)
 
 func _on_step_reached(step_count: int) -> void:
-	if step_count == step_number and _break_state == BreakState.IDLE:
+	if step_count == step_number and _break_state == BreakState.IDLE \
+			and player_on_path():
 		_start_breaking_step()
 
 func _start_breaking_step() -> void:
-	if _break_node == null:
+	if not _valid_break_node():
 		return
 	_break_state = BreakState.FLASHING
 	_break_elapsed = 0.0
@@ -222,6 +231,8 @@ func _start_breaking_step() -> void:
 		_restore_breaking_step()
 
 func _play_sag() -> void:
+	if not _valid_break_node():
+		return
 	if _break_sag_tween and _break_sag_tween.is_valid():
 		_break_sag_tween.kill()
 	var direction := 1.0 if (step_number % 2 == 0) else -1.0
@@ -243,17 +254,34 @@ func _stop_break_flash() -> void:
 
 func _hide_break_node() -> void:
 	# Hide through the stairs so distance culling stays the only writer of step
-	# visibility.
-	if _stairs == null or _step_hidden:
+	# visibility. Inside a fork only the path surface drops; the other path and
+	# its stair mesh stay visible.
+	if _step_hidden:
 		return
 	_step_hidden = true
+	if path_side >= 0:
+		set_path_surface_visible(false)
+		return
+	if _stairs == null:
+		return
 	_stairs.hide_step(step_number)
 
 func _show_break_node() -> void:
-	if _stairs == null or not _step_hidden:
+	if not _step_hidden:
 		return
 	_step_hidden = false
+	if path_side >= 0:
+		set_path_surface_visible(true)
+		return
+	if _stairs == null:
+		return
 	_stairs.show_step(step_number)
+
+## Fork paths are narrower; scale crack X offsets into the path width.
+func _path_scale() -> float:
+	if path_side < 0 or Stairs.STEP_WIDTH <= 0.0:
+		return 1.0
+	return path_width / Stairs.STEP_WIDTH
 
 func _restore_breaking_step() -> void:
 	_break_state = BreakState.IDLE
@@ -261,7 +289,7 @@ func _restore_breaking_step() -> void:
 		_break_drop_tween.kill()
 	if _break_sag_tween and _break_sag_tween.is_valid():
 		_break_sag_tween.kill()
-	if _break_node:
+	if _valid_break_node():
 		_break_node.position = _break_orig_position
 		_break_node.rotation = _break_orig_rotation
 	_show_break_node()
@@ -283,12 +311,15 @@ func _reset_obstacle() -> void:
 		_break_cracks.visible = false
 	if _break_debris:
 		_break_debris.emitting = false
-	if _break_node:
+	if _valid_break_node():
 		_break_node.position = _break_orig_position
 		_break_node.rotation = _break_orig_rotation
 	_show_break_node()
 	if _main:
 		_main.set_hazard_shake(0.0)
+
+func _valid_break_node() -> bool:
+	return _break_node != null and is_instance_valid(_break_node)
 
 func _exit_tree() -> void:
 	# Never leave the main camera shaking after a checkpoint reroll/free.

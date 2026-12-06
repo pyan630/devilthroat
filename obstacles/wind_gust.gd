@@ -101,6 +101,16 @@ func _build() -> void:
 		_timer_bar.add_theme_stylebox_override("fill", timer_fill)
 	var low_step := clampi(step_number - gust_zone_radius_steps, 1, Stairs.STEP_COUNT)
 	var high_step := clampi(step_number + gust_zone_radius_steps, 1, Stairs.STEP_COUNT)
+	# Keep a path's wind zone inside the fork instead of spilling over the wall
+	# or onto the full-width approach.
+	if path_side >= 0 and _fork:
+		var index := _fork.get_fork_index_at(step_number)
+		if index >= 0:
+			var fork: Dictionary = _fork.get_fork(index)
+			low_step = maxi(low_step, int(fork["start"]))
+			high_step = mini(high_step, int(fork["end"]))
+	if high_step < low_step:
+		return
 	var low_node := _step_node(low_step)
 	var high_node := _step_node(high_step)
 	if low_node == null or high_node == null:
@@ -109,11 +119,11 @@ func _build() -> void:
 	var low_top := _step_top(low_node)
 	var high_top := _step_top(high_node)
 	var size := Vector3(
-		Stairs.STEP_WIDTH + 0.12,
+		path_extent(Stairs.STEP_WIDTH + 0.12),
 		(high_top - low_top) + 1.8,
 		(high_step - low_step + 1) * Stairs.STEP_DEPTH + 0.1)
 	var center := Vector3(
-		0.0,
+		path_center(),
 		(low_top + high_top) * 0.5,
 		(low_node.global_position.z + high_node.global_position.z) * 0.5)
 
@@ -209,7 +219,8 @@ func _process_obstacle(delta: float) -> void:
 	_time += delta
 	var caught := _is_caught()
 	var distance := absi(_main_step() - step_number)
-	var in_zone := distance <= gust_zone_radius_steps and not caught
+	var in_zone := distance <= gust_zone_radius_steps and not caught \
+		and player_on_path()
 	var bracing := _main.is_bracing()
 	var until_gust := _next_gust - _time
 
@@ -290,7 +301,7 @@ func _end_active(in_zone: bool) -> void:
 
 func _gust() -> void:
 	var distance := absi(_main_step() - step_number)
-	if distance > gust_zone_radius_steps:
+	if distance > gust_zone_radius_steps or not player_on_path():
 		return
 	if _main.is_bracing():
 		return

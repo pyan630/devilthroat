@@ -45,6 +45,13 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export var small_sliding_rock_cluster_from_step := 200
 @export_range(0.0, 1.0, 0.01) var small_sliding_rock_cluster_chance := 0.35
 
+@export_group("Forks")
+## Full-width obstacles stay this far from a fork range, so the entrance and
+## rejoin are always clear and nothing straddles the wall.
+@export var fork_clearance := 4
+## Fork-path obstacles start/end this far inside the split range.
+@export var fork_path_edge_offset := 2
+
 @export_group("Gaps")
 ## Relative spawn weight for the single-missing-stair scene.
 @export_range(1.0, 8.0, 0.1) var gap_spawn_weight := 3.0
@@ -83,6 +90,7 @@ var _rng := RandomNumberGenerator.new()
 var _main: GameHost
 var _refs: GameRefs
 var _section: SectionOne
+var _fork: ForkManager
 var _context: HazardContext
 var _stairs: Stairs
 var _upgrades: Upgrades
@@ -101,6 +109,8 @@ var _covered_until := -1
 var _reserved_ranges: Array[Vector2i] = []
 var _gap_ranges: Array[Vector2i] = []
 var _frozen := false
+## fork index -> {"left": count, "right": count}
+var _fork_obstacle_counts: Dictionary = {}
 
 func _ready() -> void:
 	_rng.randomize()
@@ -108,6 +118,7 @@ func _ready() -> void:
 	_main = get_node_or_null(main_path) as GameHost
 	_refs = get_node_or_null(refs_path) as GameRefs
 	_section = get_node_or_null(section_path) as SectionOne
+	_fork = _refs.fork as ForkManager
 	_stairs = _refs.stairs
 	_upgrades = _refs.upgrades
 	_right_arrow = _refs.warning_curves
@@ -122,7 +133,9 @@ func _ready() -> void:
 	_context.spotlight = _refs.spotlight
 	_context.wind_notice = _refs.wind_notice
 	_context.wind_timer = _refs.wind_timer
+	_context.fork = _fork
 	_context.is_step_wet = _section.is_step_wet
+	_context.is_step_wet_for_side = _section.is_step_wet_for_side
 	if _shrine:
 		_shrine_steps.assign(_shrine.get_shrine_steps())
 	_scenes = obstacle_scenes if not obstacle_scenes.is_empty() else DEFAULT_SCENES
@@ -186,6 +199,10 @@ func _spawn_from(from_step: int) -> void:
 		for step in _build_plan(chunk.x, chunk.y):
 			_place_plan_step(step, parent)
 
+	# Fork paths have their own safe/risky rules and stay inside their path.
+	_spawn_fork_obstacles(parent, from_step)
+	_rebuild_fork_counts()
+
 	# Wake the obstacles that are already close to the player (a checkpoint reroll
 	# spawns next to them) and keep the distant ones asleep.
 	var player_step := _main.get_step_count() if _main else 0
@@ -237,6 +254,9 @@ func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 	var step := maxi(from_step, first_step)
 	while step <= to_step:
 		if _near_shrine(step):
+			step += 1
+			continue
+		if _fork and _fork.is_near_fork(step, fork_clearance):
 			step += 1
 			continue
 		steps.append(step)
@@ -302,12 +322,16 @@ func _range_blocked(reserved: Vector2i) -> bool:
 	for step in range(reserved.x, reserved.y + 1):
 		if _near_shrine(step):
 			return true
+	if _fork and _fork.range_overlaps_fork(reserved, fork_clearance):
+		return true
 	return false
 
 ## A candidate gap must also keep its own clearance free of obstacles that
 ## were already placed before it.
 func _gap_clearance_blocked(step: int) -> bool:
 	if absi(step - _nearest_shrine(step)) <= gap_shrine_clearance:
+		return true
+	if _fork and _fork.is_near_fork(step, fork_clearance + gap_clearance_before):
 		return true
 	var low := step - gap_clearance_before
 	var high := step + gap_clearance_after
@@ -347,6 +371,8 @@ func _wet_fit_length(start_step: int) -> int:
 		var step := start_step + offset
 		if step > limit_step or _near_shrine(step) or _in_reserved(step) \
 				or _step_in_gap_clearance(step):
+			break
+		if _fork and _fork.is_near_fork(step, fork_clearance):
 			break
 		length += 1
 	return length
@@ -391,6 +417,195 @@ func _place_small_sliding_rocks(scene: PackedScene, step: int, parent: Node) -> 
 		_spawned.append(rock)
 	return lanes.size()
 
+# --- Fork paths -----------------------------------------------------------
+
+## Build each fork path from its own rule set. Global obstacles are kept out of
+## the fork range; these obstacles are placed inside one path and never cross
+## the wall.
+func _spawn_fork_obstacles(parent: Node, from_step: int) -> void:
+	if _fork == null:
+		return
+	var forks := _fork.get_forks()
+	for index in forks.size():
+		var fork: Dictionary = forks[index]
+		var end := int(fork["end"])
+		if end < from_step:
+			continue
+		_spawn_fork_path(index, fork, 0, int(fork["left_type"]), parent, from_step)
+		_spawn_fork_path(index, fork, 1, int(fork["right_type"]), parent, from_step)
+
+func _spawn_fork_path(index: int, fork: Dictionary, side: int, path_type: int,
+		parent: Node, from_step: int) -> void:
+	var rules: Dictionary = _fork.get_path_rules(path_type)
+	var allowed: Array = rules["obstacle_types"]
+	var spacing_min := int(rules["spacing_min"])
+	var spacing_max := int(rules["spacing_max"])
+	var start := int(fork["start"])
+	var end := int(fork["end"])
+	var first := start + fork_path_edge_offset
+	var last := end - fork_path_edge_offset
+	var step := maxi(first, from_step + 1)
+	var last_name := ""
+	while step <= last:
+		# Only this path's obstacles block this path. The other side of the wall
+		# may use the same steps.
+		if _path_reserved(index, side, step):
+			step += 1
+			continue
+		var preferred := ""
+		var spacing := _rng.randi_range(spacing_min, spacing_max)
+		# Harder, deliberate combinations on the risky path: wet then gap, and
+		# sliding rock during a wind gust. Both remain passable with a big
+		# stride, a brace or a hit.
+		if path_type == ForkManager.PathType.RISKY \
+				and _rng.randf() < _fork.risky_combo_chance:
+			if last_name == "wet_step":
+				spacing = 2
+				preferred = "gap"
+			elif last_name == "wind_gust":
+				spacing = mini(4, spacing)
+				preferred = "small_sliding_rock"
+		var scene := _pick_fork_scene(index, side, step, allowed, last_name,
+			start, end, preferred)
+		if scene == null:
+			step += 1
+			continue
+		_place_fork_obstacle(scene, step, side, parent)
+		last_name = _scene_name(scene)
+		step += spacing
+
+func _pick_fork_scene(index: int, side: int, step: int, allowed: Array,
+		last_name: String, start: int, end: int,
+		preferred: String = "") -> PackedScene:
+	var candidates: Array[PackedScene] = []
+	for type_name in allowed:
+		var scene := _scene_for_name(str(type_name))
+		if scene == null:
+			continue
+		var info: Dictionary = _scene_info.get(scene.resource_path, {})
+		if info.is_empty():
+			continue
+		if int(info["min_step"]) > step:
+			continue
+		var scene_name := _scene_name(scene)
+		if scene_name == last_name:
+			continue
+		var reserved := Vector2i(step + int(info["low"]), step + int(info["high"]))
+		if scene_name == "collapsing_stairs":
+			# A collapse chases the player up the path. Place it only near the
+			# end so its long reserved range cannot starve the whole path.
+			if step < end - 3:
+				continue
+		elif reserved.x < start + 1 or reserved.y > end - 1:
+			continue
+		if scene_name == "wind_gust" and _wind_too_close(step):
+			continue
+		if _path_range_blocked(index, side, reserved):
+			continue
+		candidates.append(scene)
+	if candidates.is_empty():
+		return null
+	if not preferred.is_empty():
+		for scene in candidates:
+			if _scene_name(scene) == preferred:
+				return scene
+	return candidates[_rng.randi_range(0, candidates.size() - 1)]
+
+func _place_fork_obstacle(scene: PackedScene, step: int, side: int,
+		parent: Node) -> void:
+	var scene_name := _scene_name(scene)
+	if scene_name == "wet_step" and _section:
+		_section.register_wet_step(step, side)
+	var obstacle := scene.instantiate() as Obstacle
+	# Configure the context first so configure_path can capture the fork
+	# geometry generation; then add_child builds the path-confined visuals.
+	obstacle.configure(
+		step, _context, silhouette_strength, silhouette_distance_steps)
+	obstacle.configure_path(side, _fork.get_side_center_x(side),
+		_fork.path_width)
+	# Lane-specific obstacles only use the lane that exists inside this path.
+	if obstacle is SmallSlidingRock:
+		(obstacle as SmallSlidingRock).target_lane = 0 if side == 0 else 2
+	parent.add_child(obstacle)
+	_spawned.append(obstacle)
+	_reserved_ranges.append(obstacle.get_reserved_range())
+
+func _path_reserved(index: int, side: int, step: int) -> bool:
+	return _path_range_blocked(index, side, Vector2i(step, step))
+
+func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle) or obstacle.path_side != side:
+			continue
+		if _fork.get_fork_index_at(obstacle.step_number) != index:
+			continue
+		var existing := obstacle.get_reserved_range()
+		if reserved.x <= existing.y and existing.x <= reserved.y:
+			return true
+	return false
+
+## Wind zones are four steps wide. Keep fork gusts at least nine steps from any
+## other gust (global or path) so a one-lane path never becomes unwinnable.
+func _wind_too_close(step: int) -> bool:
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle):
+			continue
+		if not str(obstacle.scene_file_path).ends_with("wind_gust.tscn"):
+			continue
+		if absi(step - obstacle.step_number) < 9:
+			return true
+	return false
+
+func _scene_for_name(type_name: String) -> PackedScene:
+	for scene in _scenes:
+		if _scene_name(scene) == type_name:
+			return scene
+	return null
+
+func _scene_name(scene: PackedScene) -> String:
+	return str(scene.resource_path).get_file().get_basename()
+
+func _rebuild_fork_counts() -> void:
+	_fork_obstacle_counts.clear()
+	if _fork == null:
+		return
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle) or obstacle.path_side < 0:
+			continue
+		var index := _fork.get_fork_index_at(obstacle.step_number)
+		if index < 0:
+			continue
+		var fork: Dictionary = _fork.get_fork(index)
+		var key := "safe" if obstacle.path_side == int(fork["safe_side"]) else "risky"
+		var counts: Dictionary = _fork_obstacle_counts.get(
+			index, {"safe": 0, "risky": 0, "total": 0})
+		counts[key] = int(counts[key]) + 1
+		counts["total"] = int(counts["total"]) + 1
+		_fork_obstacle_counts[index] = counts
+
+## Probe report: per-fork safe/risky obstacle counts plus the exported rules.
+func get_fork_obstacle_report() -> Dictionary:
+	var report := {
+		"fork_frequency": _fork.fork_interval if _fork else 0,
+		"path_length": _fork.path_length if _fork else 0,
+		"total": 0,
+		"safe": 0,
+		"risky": 0,
+		"per_fork": _fork_obstacle_counts.duplicate(true),
+	}
+	for index in _fork_obstacle_counts:
+		var counts: Dictionary = _fork_obstacle_counts[index]
+		report["total"] = int(report["total"]) + int(counts["total"])
+		report["safe"] = int(report["safe"]) + int(counts["safe"])
+		report["risky"] = int(report["risky"]) + int(counts["risky"])
+	report["safe_spacing"] = Vector2i(_fork.safe_spacing_min,
+		_fork.safe_spacing_max) if _fork else Vector2i.ZERO
+	report["risky_spacing"] = Vector2i(_fork.risky_spacing_min,
+		_fork.risky_spacing_max) if _fork else Vector2i.ZERO
+	report["safe_types"] = _fork.safe_obstacle_types.duplicate() if _fork else []
+	report["risky_types"] = _fork.risky_obstacle_types.duplicate() if _fork else []
+	return report
+
 # --- Reseeding / checkpoint reroll ---------------------------------------
 
 ## Full new run: remove everything and use a fresh seed.
@@ -417,6 +632,7 @@ func _clear_all() -> void:
 		obstacle.queue_free()
 	_spawned.clear()
 	_gap_ranges.clear()
+	_fork_obstacle_counts.clear()
 
 func _clear_after(step: int) -> void:
 	var kept: Array[Obstacle] = []
@@ -429,12 +645,13 @@ func _clear_after(step: int) -> void:
 		else:
 			kept.append(obstacle)
 	_spawned = kept
+	_rebuild_fork_counts()
 
 func _remove_wet_registration(obstacle: Obstacle) -> void:
 	if obstacle.scene_file_path != "res://obstacles/wet_step.tscn":
 		return
 	if _section:
-		_section.unregister_wet_step(obstacle.step_number)
+		_section.unregister_wet_step(obstacle.step_number, obstacle.path_side)
 
 func _last_scene_path_at_or_before(step: int) -> String:
 	var result := ""
@@ -483,6 +700,10 @@ func debug_prepare_run(seed_value: int, from_step: int) -> void:
 	_rng.seed = seed_value
 	run_seed = seed_value
 	_clear_all()
+	# The fork layout must be deterministic before the spawner plans path
+	# obstacles, so reseed it from the same value.
+	if _refs and _refs.fork:
+		_refs.fork.debug_prepare_run(seed_value)
 	_last_scene_path = ""
 	_spawn_from(from_step)
 

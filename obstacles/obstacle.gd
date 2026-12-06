@@ -44,6 +44,13 @@ var _upgrades: Upgrades
 var _right_arrow: WarningCurves
 var _top_arrow: WarningCurves
 var _spotlight: SpotLight3D
+var _fork: ForkManager
+
+## -1 for a normal full-width obstacle; 0/1 for a fork path (LEFT/RIGHT).
+var path_side := -1
+var path_center_x := 0.0
+var path_width := 0.0
+var _path_generation := -1
 
 var _silhouettes: Array[MeshInstance3D] = []
 var _silhouette_materials: Array[StandardMaterial3D] = []
@@ -67,8 +74,16 @@ func configure(p_step: int, p_context: HazardContext, p_strength: float,
 	_right_arrow = p_context.warning_curves
 	_top_arrow = p_context.warning_curves
 	_spotlight = p_context.spotlight
+	_fork = p_context.fork
 	silhouette_strength = p_strength
 	silhouette_distance_steps = p_distance
+
+## Called by ObstacleSpawner for obstacles placed inside a fork path.
+func configure_path(p_side: int, p_center_x: float, p_width: float) -> void:
+	path_side = p_side
+	path_center_x = p_center_x
+	path_width = p_width
+	_path_generation = _fork.get_generation() if _fork else -1
 
 func _ready() -> void:
 	_last_clock = _clock()
@@ -172,6 +187,39 @@ func _clock() -> float:
 	if _main == null:
 		return 0.0
 	return _main.get_elapsed_time()
+
+# --- Fork-path confinement ------------------------------------------------
+
+func is_path_obstacle() -> bool:
+	return path_side >= 0
+
+## World X for this obstacle's visuals: centred on the path inside a fork.
+func path_center() -> float:
+	return path_center_x if path_side >= 0 else 0.0
+
+## Width for this obstacle's visuals: the path width inside a fork.
+func path_extent(full_width: float) -> float:
+	return path_width if path_side >= 0 else full_width
+
+## True when the player is on this obstacle's side of the fork wall. Normal
+## full-width obstacles always match.
+func player_on_path() -> bool:
+	if path_side < 0:
+		return true
+	return _fork != null and _fork.get_active_side() == path_side
+
+func is_path_generation_current() -> bool:
+	return _fork != null and _fork.get_generation() == _path_generation
+
+func path_surface() -> MeshInstance3D:
+	if _fork == null or path_side < 0 or not is_path_generation_current():
+		return null
+	return _fork.get_path_surface(step_number, path_side)
+
+func set_path_surface_visible(value: bool) -> void:
+	if _fork == null or path_side < 0 or not is_path_generation_current():
+		return
+	_fork.set_path_surface_visible(step_number, path_side, value)
 
 # --- Shared stair / spotlight helpers ------------------------------------
 

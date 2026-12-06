@@ -11,11 +11,17 @@ extends "res://obstacles/obstacle.gd"
 var _step_released := false
 
 func _build() -> void:
+	if path_side >= 0:
+		# Inside a fork only this path's tread disappears; the other path and the
+		# central wall are untouched. The dark underlay built by ForkManager
+		# shows through as the missing stair.
+		set_path_surface_visible(false)
+		return
 	if _stairs:
 		_stairs.remove_gap_step(step_number)
 
 func _on_step_reached(step_count: int) -> void:
-	if step_count == step_number:
+	if step_count == step_number and player_on_path():
 		# A fall is not a hit: Iron Shell must not leave the player standing on
 		# the missing tread.
 		apply_hit_ignore_iron(gap_knockback, gap_stamina_loss)
@@ -25,6 +31,9 @@ func release_gap_step() -> void:
 	if _step_released:
 		return
 	_step_released = true
+	if path_side >= 0:
+		set_path_surface_visible(true)
+		return
 	if _stairs and is_instance_valid(_stairs):
 		_stairs.restore_gap_step(step_number)
 

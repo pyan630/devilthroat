@@ -52,7 +52,8 @@ func _build() -> void:
 	_rock_root.name = "HangingRock"
 	add_child(_rock_root)
 	_rock_root.global_position = Vector3(
-		0.0, _step_top(step) + rock_hang_height, step.global_position.z)
+		path_center(), _step_top(step) + rock_hang_height,
+		step.global_position.z)
 	_rock_base_position = _rock_root.position
 
 	var rock_mesh := _irregular_rock_mesh(rock_size)
@@ -109,7 +110,7 @@ func _build() -> void:
 	_rock_shadow.visible = false
 	add_child(_rock_shadow)
 	_rock_shadow.global_position = Vector3(
-		0.0, _step_top(step) + 0.012, step.global_position.z)
+		path_center(), _step_top(step) + 0.012, step.global_position.z)
 	_rock_shadow.scale = Vector3.ONE * 0.25
 
 func _process_obstacle(delta: float) -> void:
@@ -133,7 +134,8 @@ func _process_obstacle(delta: float) -> void:
 
 	if _rock_state == RockState.IDLE and not caught:
 		var first_step := step_number - rock_trigger_range
-		if step_count >= first_step and step_count <= step_number:
+		if step_count >= first_step and step_count <= step_number \
+				and player_on_path():
 			_start_falling_rock()
 	elif _rock_state == RockState.SPENT:
 		var first := step_number - rock_trigger_range
@@ -214,10 +216,10 @@ func _start_falling_rock() -> void:
 	_rock_state = RockState.SPENT
 
 func _hits_target_at_impact() -> bool:
-	return _main_step() == step_number
+	return _main_step() == step_number and player_on_path()
 
 func _hits_stride_at_impact() -> bool:
-	return is_striding_over(step_number)
+	return is_striding_over(step_number) and player_on_path()
 
 func _reset_rock() -> void:
 	if _rock_fall_tween and _rock_fall_tween.is_valid():
@@ -280,8 +282,8 @@ func _spawn_pebble() -> void:
 	pebble.material_override = _pebble_material
 	pebble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(pebble)
-	var x := _pebble_rng.randf_range(
-		-Stairs.STEP_WIDTH * 0.3, Stairs.STEP_WIDTH * 0.3)
+	var pebble_half := path_extent(Stairs.STEP_WIDTH) * 0.3
+	var x := path_center() + _pebble_rng.randf_range(-pebble_half, pebble_half)
 	var z := step.global_position.z + _pebble_rng.randf_range(
 		-Stairs.STEP_DEPTH * 0.3, Stairs.STEP_DEPTH * 0.3)
 	var spawn_y := step_top + _pebble_rng.randf_range(3.6, 5.0)

@@ -32,9 +32,13 @@ func _build() -> void:
 	if _step_node(step_number) == null:
 		return
 	if target_lane < 0:
-		var lane_rng := RandomNumberGenerator.new()
-		lane_rng.seed = step_number * 104729 + 17
-		target_lane = lane_rng.randi_range(0, 2)
+		if path_side >= 0:
+			# Only the lane that exists inside this fork path.
+			target_lane = 0 if path_side == 0 else 2
+		else:
+			var lane_rng := RandomNumberGenerator.new()
+			lane_rng.seed = step_number * 104729 + 17
+			target_lane = lane_rng.randi_range(0, 2)
 	_rock = MeshInstance3D.new()
 	_rock.name = "SlidingRock"
 	_rock.mesh = _irregular_rock_mesh(rock_size)
@@ -70,11 +74,16 @@ func _process_obstacle(delta: float) -> void:
 	# Hit only while crossing the player's step in the rock's lane.
 	if not _has_hit and _last_step_coord >= float(player_step) \
 			and current_step < float(player_step):
-		if _main.get_current_lane() == target_lane:
+		if _main.get_current_lane() == target_lane and player_on_path():
 			_has_hit = true
-			apply_hit(rock_knockback, rock_stamina_loss)
-			_despawn_on_hit()
-			return
+			# Inside a one-lane fork path a brace is the only way past the rock;
+			# normal full-width behaviour is unchanged.
+			if is_path_obstacle() and _main.is_bracing():
+				_last_step_coord = current_step
+			else:
+				apply_hit(rock_knockback, rock_stamina_loss)
+				_despawn_on_hit()
+				return
 	_last_step_coord = current_step
 
 	if not _warning_done:

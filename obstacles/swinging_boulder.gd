@@ -28,7 +28,7 @@ func _build() -> void:
 	_boulder_pivot.name = "BoulderPivot"
 	add_child(_boulder_pivot)
 	_boulder_pivot.global_position = Vector3(
-		0.0,
+		path_center(),
 		_step_top(step) + boulder_rope_length + 1.2,
 		step.global_position.z - 1.2)
 
@@ -54,7 +54,12 @@ func _build() -> void:
 	silhouette_mesh.height = 0.88
 	_boulder_silhouette = add_silhouette(silhouette_mesh, Color(0.24, 0.20, 0.16))
 
-	_boulder_pivot.rotation.z = deg_to_rad(boulder_swing_angle_deg)
+	if path_side >= 0:
+		# Inside a path the boulder swings along the stair direction so it never
+		# crosses the fork wall into the other path.
+		_boulder_pivot.rotation.x = deg_to_rad(boulder_swing_angle_deg)
+	else:
+		_boulder_pivot.rotation.z = deg_to_rad(boulder_swing_angle_deg)
 
 func _process_obstacle(delta: float) -> void:
 	if _boulder_pivot == null:
@@ -67,12 +72,17 @@ func _process_obstacle(delta: float) -> void:
 	var half := period * 0.5
 	var phase := fmod(_boulder_time, period) / period * TAU
 	var angle := deg_to_rad(boulder_swing_angle_deg) * cos(phase)
-	_boulder_pivot.rotation.z = angle
+	if path_side >= 0:
+		_boulder_pivot.rotation.x = angle
+		_boulder_pivot.rotation.z = 0.0
+	else:
+		_boulder_pivot.rotation.z = angle
 
 	var step_count := _main_step()
 	var caught := _is_caught()
-	var on_step := step_count == step_number and not caught
-	var striding := is_striding_over(step_number) and not caught
+	var on_path := player_on_path()
+	var on_step := step_count == step_number and not caught and on_path
+	var striding := is_striding_over(step_number) and not caught and on_path
 
 	# Early warning still belongs to the player standing on the boulder step.
 	var center_index := int(floor((_boulder_time - period * 0.25) / half)) + 1
@@ -119,6 +129,7 @@ func _reset_obstacle() -> void:
 	_boulder_cooldown = 0.0
 	_boulder_last_warned_center = -999
 	if _boulder_pivot:
+		_boulder_pivot.rotation.x = 0.0
 		_boulder_pivot.rotation.z = 0.0
 
 ## The swing is driven by an accumulating clock; catch it up while the boulder
