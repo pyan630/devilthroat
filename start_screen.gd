@@ -86,7 +86,7 @@ func show_start() -> void:
 	_mode = "start"
 	_title.text = "Climbing Through Devil's Throat"
 	_primary.text = "Left click / L1 — Start"
-	_secondary.text = "Right click / L2 — Quit"
+	_secondary.text = "Right click / R1 — Quit"
 	_secondary.visible = not OS.has_feature("web")
 	_show(DARK_START, START_DELAY)
 

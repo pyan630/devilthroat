@@ -95,7 +95,7 @@ func handle_event(event: InputEvent) -> bool:
 		capture_mouse()
 		return true
 
-	# Left mouse / L1 = left foot, right mouse / L2 = right foot.
+	# Left mouse / L1 = left foot, right mouse / R1 = right foot.
 	# Press starts a charge; release performs the step. Holding both is reserved
 	# for bracing and must never become a big step.
 	if event.is_action_pressed("step_left"):
