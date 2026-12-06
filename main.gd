@@ -38,16 +38,13 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.0, 0.6, 0.01) var big_step_charge_hover_height := 0.18
 @export_range(0.1, 8.0, 0.05) var big_step_charge_ease := 2.6
 
-@export_group("Brace")
-## Normal brace wind-up before the brace counts as active. Anchor Boots skip it.
-@export_range(0.0, 0.5, 0.01) var brace_windup := 0.12
-
 # Node references (filled in by @onready from the shared holder).
 @onready var refs: GameRefs = $GameRefs
 @onready var lanes: Lanes = $Lanes
 @onready var camera_fx: CameraFx = $CameraFx
 @onready var target_preview: TargetPreview = $TargetPreview
 @onready var hud: HudFeedback = $HudFeedback
+@onready var input: PlayerInput = $PlayerInput
 @onready var player: Node3D = refs.player
 @onready var head: Node3D = refs.head
 @onready var camera_bob: Node3D = refs.camera_bob
@@ -67,18 +64,10 @@ enum State { IDLE, STEPPING, STUMBLING }
 var _step_count := 0
 var _last_foot := -1               # -1 = no step taken yet
 var _state := State.IDLE
-var _skip_mouse_motion := false    # ignore the warp event when capturing
 var _caught := false
 var _step_tween: Tween
 
-# Hold-to-stride state.
-var _left_held := false
-var _right_held := false
-var _hold_active := false
-var _hold_foot := -1
-var _hold_time := 0.0
-var _brace_active := false
-var _brace_windup_left := 0.0
+# Stride state.
 var _is_big_step := false
 var _stride_start := -1
 var _stride_end := -1
@@ -96,7 +85,7 @@ func _ready() -> void:
 	stamina.exhausted.connect(camera_fx.on_stamina_exhausted)
 	darkness.caught.connect(_on_darkness_caught)
 	lanes.lanes_changed.connect(_update_debug_label)
-	_capture_mouse()
+	input.capture_mouse()
 	_debug_panel.visible = OS.is_debug_build()
 	_debug_panel.visibility_changed.connect(_update_debug_label)
 	_update_debug_label()
@@ -108,24 +97,7 @@ func _process(delta: float) -> void:
 		_debug_refresh_left = 0.1
 		_update_debug_label()
 	lanes.update_gamepad_look(delta)
-	if _brace_windup_left > 0.0:
-		_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
-		if _brace_windup_left <= 0.0:
-			_brace_active = true
-			_update_debug_label()
-	if _hold_active:
-		_hold_time += delta
-		lanes.set_aim_lane(lanes.target_lane_for_look())
-		feet.set_charge_target_x(
-			lanes.lane_offset(lanes.get_aim_lane()) - player.position.x)
-		var hold_needed := big_step_hold_time \
-			+ float(upgrades.get_big_step_charge_bonus())
-		var max_progress := 1.0 if _can_start_big_charge() else 0.22
-		var progress := minf(_hold_time / maxf(0.01, hold_needed), max_progress)
-		feet.update_charge(progress, big_step_charge_ease)
-		if not _big_charge_active and _hold_time >= hold_needed \
-				and _can_start_big_charge():
-			_begin_big_charge()
+	input.update(delta)
 	_tick_target_preview()
 	camera_fx.update_shake()
 
@@ -146,68 +118,16 @@ func _unhandled_input(event: InputEvent) -> void:
 	# The shrine is a modal choice: block look and route the step buttons to it.
 	if shrine.is_active():
 		if event.is_action_pressed("ui_cancel"):
-			_release_mouse()
+			input.release_mouse()
 		elif event.is_action_pressed("step_left"):
-			_capture_mouse()
+			input.capture_mouse()
 			shrine.choose(0)
 		elif event.is_action_pressed("step_right"):
-			_capture_mouse()
+			input.capture_mouse()
 			shrine.choose(1)
 		return
 
-	# Mouse look only while the cursor is captured.
-	if event is InputEventMouseMotion and Input.get_mouse_mode() == Input.MOUSE_MODE_CAPTURED:
-		# Capturing warps the cursor to the window centre and can emit one
-		# large motion event. Skip it so the view does not snap.
-		if _skip_mouse_motion:
-			_skip_mouse_motion = false
-		else:
-			lanes.look(event.relative)
-		return
-
-	# Esc releases the mouse so the window can be used normally.
-	if event.is_action_pressed("ui_cancel"):
-		_release_mouse()
-		return
-
-	# While caught, any step button restarts even if the mouse is currently free.
-	if _caught and (event.is_action_pressed("step_left") or event.is_action_pressed("step_right")):
-		_restart_after_caught()
-		return
-
-	# Clicking a released window captures the mouse again without taking a step.
-	if event is InputEventMouseButton and event.pressed and Input.get_mouse_mode() != Input.MOUSE_MODE_CAPTURED:
-		_capture_mouse()
-		return
-
-	# Left mouse / L1 = left foot, right mouse / L2 = right foot.
-	# Press starts a charge; release performs the step. Holding both is reserved
-	# for bracing and must never become a big step.
-	if event.is_action_pressed("step_left"):
-		if _caught:
-			_restart_after_caught()
-		else:
-			_on_foot_pressed(Foot.LEFT)
-	elif event.is_action_pressed("step_right"):
-		if _caught:
-			_restart_after_caught()
-		else:
-			_on_foot_pressed(Foot.RIGHT)
-	elif event.is_action_released("step_left"):
-		_on_foot_released(Foot.LEFT)
-	elif event.is_action_released("step_right"):
-		_on_foot_released(Foot.RIGHT)
-
-# --- Mouse look -----------------------------------------------------------
-
-func _capture_mouse() -> void:
-	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-	_skip_mouse_motion = true
-
-func _release_mouse() -> void:
-	# Releasing the cursor always abandons a held stride/foot charge.
-	_cancel_hold()
-	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+	input.handle_event(event)
 
 # --- Debug teleport -------------------------------------------------------
 
@@ -283,13 +203,25 @@ func get_lane() -> int:
 	return lanes.get_current_lane()
 
 func is_holding() -> bool:
-	return _hold_active
+	return input.is_holding()
 
 func is_left_held() -> bool:
-	return _left_held
+	return input.is_left_held()
 
 func is_right_held() -> bool:
-	return _right_held
+	return input.is_right_held()
+
+func is_bracing() -> bool:
+	return input.is_bracing()
+
+func is_shrine_active() -> bool:
+	return shrine.is_active()
+
+func can_step() -> bool:
+	return stamina.can_step()
+
+func get_hold_needed() -> float:
+	return big_step_hold_time + upgrades.get_big_step_charge_bonus()
 
 func is_step_wet(step_number: int) -> bool:
 	return section.is_step_wet(step_number)
@@ -300,12 +232,12 @@ func lane_offset(lane: int) -> float:
 func request_debug_refresh() -> void:
 	_update_debug_label()
 
-## Public input hooks shared by the test harness and future input node.
+## Public input hooks shared by the test harness.
 func press_foot(foot: int) -> void:
-	_on_foot_pressed(foot)
+	input.press_foot(foot)
 
 func release_foot(foot: int) -> void:
-	_on_foot_released(foot)
+	input.release_foot(foot)
 
 func restart_after_caught() -> void:
 	_restart_after_caught()
@@ -315,86 +247,18 @@ func debug_teleport(target_step: int, shrine_slot: int) -> void:
 
 # --- Hold / big-step input ------------------------------------------------
 
-func _on_foot_pressed(foot: int) -> void:
-	if foot == Foot.LEFT:
-		if _left_held:
-			return
-		_left_held = true
-	else:
-		if _right_held:
-			return
-		_right_held = true
-
-	# Both buttons: bracing is reserved for wind, never a stride.
-	if _left_held and _right_held:
-		_begin_brace()
-		return
-
-	if _caught or shrine.is_active():
-		return
-	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
-		return
-	if not bool(stamina.can_step()):
-		return
-	if _hold_active:
-		return
-
-	_hold_active = true
-	_hold_foot = foot
-	_hold_time = 0.0
-	_begin_hold_cue(foot)
-	_update_debug_label()
-
-func _on_foot_released(foot: int) -> void:
-	if foot == Foot.LEFT:
-		_left_held = false
-	else:
-		_right_held = false
-
-	# After a brace, releasing one or both buttons must not turn into a step.
-	if _brace_active or _brace_windup_left > 0.0:
-		if not _left_held and not _right_held:
-			_brace_active = false
-			_brace_windup_left = 0.0
-		_update_debug_label()
-		return
-
-	if not _hold_active or _hold_foot != foot:
-		return
-
-	var held_for := _hold_time
-	var hold_needed := big_step_hold_time \
-		+ float(upgrades.get_big_step_charge_bonus())
-	_hold_active = false
-	_hold_foot = -1
-	_hold_time = 0.0
-	_end_hold_cue(false)
-	_update_debug_label()
-
-	if _caught or shrine.is_active():
-		feet.cancel_charge()
-		return
-	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
-		feet.cancel_charge()
-		return
-	_request_step(foot, held_for >= hold_needed)
-
-func _begin_brace() -> void:
-	_hold_active = false
-	_hold_foot = -1
-	_hold_time = 0.0
-	_end_hold_cue()
-	_brace_windup_left = 0.0
-	if bool(upgrades.has_instant_brace()):
-		_brace_active = true
-	else:
-		_brace_active = false
-		_brace_windup_left = brace_windup
-	_update_debug_label()
-
-## Used by wind gusts (and any future content) to test the reserved brace.
-func is_bracing() -> bool:
-	return _brace_active
+## Called by PlayerInput once per frame while a foot button is held.
+func update_hold_charge(foot: int, hold_time: float) -> void:
+	lanes.set_aim_lane(lanes.target_lane_for_look())
+	feet.set_charge_target_x(
+		lanes.lane_offset(lanes.get_aim_lane()) - player.position.x)
+	var hold_needed := get_hold_needed()
+	var max_progress := 1.0 if _can_start_big_charge(foot) else 0.22
+	var progress := minf(hold_time / maxf(0.01, hold_needed), max_progress)
+	feet.update_charge(progress, big_step_charge_ease)
+	if not _big_charge_active and hold_time >= hold_needed \
+			and _can_start_big_charge(foot):
+		_begin_big_charge(foot)
 
 ## Debug hook used by the wind gust state machine.
 func set_wind_debug_state(state: String) -> void:
@@ -403,7 +267,7 @@ func set_wind_debug_state(state: String) -> void:
 	_wind_debug_state = state
 	_update_debug_label()
 
-func _begin_hold_cue(foot: int) -> void:
+func begin_hold_cue(foot: int) -> void:
 	camera_fx.cancel_charge_pose()
 	_big_charge_active = false
 	# The target starts at one stair, then extends to the two-stair hover point.
@@ -412,15 +276,15 @@ func _begin_hold_cue(foot: int) -> void:
 	feet.set_charge_target_x(
 		lanes.lane_offset(lanes.get_aim_lane()) - player.position.x)
 
-func _begin_big_charge() -> void:
-	if _big_charge_active or _hold_foot < 0:
+func _begin_big_charge(foot: int) -> void:
+	if _big_charge_active or foot < 0:
 		return
 	_big_charge_active = true
 	camera_fx.begin_charge_lean()
 	_tick_target_preview()
 
-func _can_start_big_charge() -> bool:
-	if _hold_foot < 0 or _hold_foot == _last_foot:
+func _can_start_big_charge(foot: int) -> bool:
+	if foot < 0 or foot == _last_foot:
 		return false
 	if not _can_use_big_step():
 		return false
@@ -429,27 +293,16 @@ func _can_start_big_charge() -> bool:
 		return false
 	return true
 
-func _end_hold_cue(reset_foot: bool = true) -> void:
+func end_hold_cue(reset_foot: bool = true) -> void:
 	camera_fx.end_hold_cue_pose()
 	_big_charge_active = false
 	if reset_foot:
 		feet.cancel_charge()
 	_tick_target_preview()
 
-func _cancel_hold() -> void:
-	lanes.cancel_recenter()
-	_hold_active = false
-	_hold_foot = -1
-	_hold_time = 0.0
-	_left_held = false
-	_right_held = false
-	_brace_active = false
-	_brace_windup_left = 0.0
-	_end_hold_cue()
-
 # --- Stepping -------------------------------------------------------------
 
-func _request_step(foot: int, wants_big_step: bool = false) -> void:
+func request_step(foot: int, wants_big_step: bool = false) -> void:
 	# Ignore everything while stepping, stumbling, caught, exhausted, at the
 	# shrine, or at the top.
 	if _caught or shrine.is_active():
@@ -626,16 +479,16 @@ func _on_step_finished() -> void:
 
 ## Main owns the frame order; TargetPreview owns the outline and fades.
 func _tick_target_preview() -> void:
-	target_preview.tick(_state, _step_count, _caught, _hold_active,
+	target_preview.tick(_state, _step_count, _caught, input.is_holding(),
 		_big_charge_active, shrine.is_active())
 
 # --- Stumble --------------------------------------------------------------
 
 func _stumble(foot: int) -> void:
-	_cancel_hold()
+	input.cancel_hold()
 	target_preview.hide()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
-	# Footing is consumed in _request_step before this function is reached.
+	# Footing is consumed in request_step before this function is reached.
 	stamina.drain(stumble_stamina_cost)
 	darkness.add_stumble_penalty(stumble_darkness_gain)
 
@@ -656,7 +509,7 @@ func _stumble(foot: int) -> void:
 # --- Wet slip -------------------------------------------------------------
 
 func _slip(foot: int) -> void:
-	_cancel_hold()
+	input.cancel_hold()
 	target_preview.hide()
 	stamina.drain(stumble_stamina_cost)
 	darkness.add_stumble_penalty(stumble_darkness_gain)
@@ -676,7 +529,7 @@ func _slip(foot: int) -> void:
 # --- Darkness hook -------------------------------------------------------
 
 func _on_darkness_caught() -> void:
-	_cancel_hold()
+	input.cancel_hold()
 	camera_fx.reset_fov()
 	target_preview.hide()
 	camera_fx.set_hazard_shake(0.0)
@@ -693,7 +546,7 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 	if _caught or shrine.is_active():
 		return
 
-	_cancel_hold()
+	input.cancel_hold()
 	target_preview.hide()
 	var blocked := false if ignore_iron_shell else bool(upgrades.consume_iron_shell())
 	camera_fx.reset_fov()
@@ -719,7 +572,7 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 
 ## Shrine calls this before turning the camera left.
 func prepare_for_shrine() -> void:
-	_cancel_hold()
+	input.cancel_hold()
 	target_preview.hide()
 	camera_fx.prepare_for_shrine()
 
@@ -750,7 +603,7 @@ func _restart_from_bottom() -> void:
 	stamina.reset_stamina()
 	darkness.reset_darkness()
 	obstacle_spawner.on_step_reached(0)
-	_capture_mouse()
+	input.capture_mouse()
 	_update_debug_label()
 
 func _restart_at_checkpoint() -> void:
@@ -764,11 +617,11 @@ func _restart_at_checkpoint() -> void:
 	stamina.reset_stamina()
 	darkness.reset_darkness()
 	obstacle_spawner.on_step_reached(checkpoint)
-	_capture_mouse()
+	input.capture_mouse()
 	_update_debug_label()
 
 func _prepare_restart_position(step: int) -> void:
-	_cancel_hold()
+	input.cancel_hold()
 	target_preview.hide()
 	camera_fx.prepare_for_restart()
 	hud.hide_all()

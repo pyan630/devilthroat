@@ -51,6 +51,27 @@ func is_striding_over(_step: int) -> bool:
 func is_step_wet(_step: int) -> bool:
 	return false
 
+func is_shrine_active() -> bool:
+	return false
+
+func can_step() -> bool:
+	return false
+
+func get_hold_needed() -> float:
+	return 0.0
+
+func begin_hold_cue(_foot: int) -> void:
+	pass
+
+func end_hold_cue(_reset_foot: bool = true) -> void:
+	pass
+
+func update_hold_charge(_foot: int, _hold_time: float) -> void:
+	pass
+
+func request_step(_foot: int, _wants_big_step: bool = false) -> void:
+	pass
+
 func apply_hit(_steps_back: int, _stamina_loss: float,
 		_ignore_iron_shell: bool = false) -> void:
 	pass
