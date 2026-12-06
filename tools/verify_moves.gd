@@ -89,6 +89,23 @@ func _process(_delta: float) -> void:
 			_record(_phase_label)
 			_settle += 1
 			if _settle >= 5:
+				# Same foot twice in a row: stumble, lockout, camera wobble.
+				_press(1)
+				_phase = 6
+				_phase_label = "hold_stumble"
+				_hold_frames = 0
+		6:
+			_record(_phase_label)
+			_hold_frames += 1
+			if _hold_frames >= 6:
+				_release(1)
+				_phase = 7
+				_phase_label = "stumble"
+				_settle = 0
+		7:
+			_record(_phase_label)
+			_settle += 1
+			if _settle >= 100:
 				_finished = true
 
 func _press(foot: int) -> void:
