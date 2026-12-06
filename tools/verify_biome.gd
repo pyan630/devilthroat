@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless 1000-step biome checks: stairs, shrines, save shrines, teleports,
 ## difficulty cap and latest-checkpoint restart.
 
@@ -50,17 +50,25 @@ func _check_shrines() -> void:
 		540, 610, 680, 750, 820, 890, 960]
 	_expect(str(steps) == str(expected), "shrine steps %s" % str(steps))
 	var targets: Array = _shrine.get("save_shrine_target_steps")
-	_expect(str(targets) == str([250, 500, 750]),
+	_expect(str(targets) == str([500]),
 		"save targets %s" % str(targets))
 	var save_steps: Array[int] = []
 	for site in _shrine.get("_sites"):
 		if bool(site["save"]):
 			save_steps.append(int(site["step"]))
-	_expect(str(save_steps) == str([260, 470, 750]),
+	_expect(str(save_steps) == str([470]),
 		"save shrine steps %s" % str(save_steps))
 
 func _check_save_shrines() -> void:
-	for step in [260, 470, 750]:
+	# Before the single save shrine, a death always returns to the bottom.
+	_main.debug_teleport(300, 0)
+	_main.restart_after_caught()
+	await _wait(10)
+	_expect(_main.get_step_count() == 0,
+		"pre-save restart landed at %d" % _main.get_step_count())
+
+	# The former save shrines near 250/750 are now normal shrines.
+	for step in [260, 750]:
 		_main.debug_teleport(step, 0)
 		_shrine.call("on_step_reached", step)
 		await _wait(10)
@@ -71,18 +79,33 @@ func _check_save_shrines() -> void:
 			"shrine stayed locked at %d" % step)
 		_shrine.call("choose", 0)
 		await _wait(260)
-		_expect(int(_shrine.call("checkpoint_step")) == step,
-			"checkpoint after %d is %d" %
+		_expect(not bool(_shrine.call("has_checkpoint")),
+			"normal shrine %d created a checkpoint" % step)
+		_expect(int(_shrine.call("checkpoint_step")) == 0,
+			"normal shrine %d checkpoint step is %d" %
 			[step, int(_shrine.call("checkpoint_step"))])
-		if step == 470:
-			_main.restart_after_caught()
-			await _wait(10)
-			_expect(_main.get_step_count() == 470,
-				"restart after save 470 landed at %d" %
-				_main.get_step_count())
+
+	# The one save shrine is the shrine nearest 500: step 470.
+	_main.debug_teleport(470, 0)
+	_shrine.call("on_step_reached", 470)
+	await _wait(10)
+	_expect(bool(_shrine.call("is_active")),
+		"save shrine did not open at 470")
+	await _wait(100)
+	_expect(not bool(_shrine.call("is_locked")),
+		"save shrine stayed locked at 470")
+	_shrine.call("choose", 0)
+	await _wait(260)
+	_expect(int(_shrine.call("checkpoint_step")) == 470,
+		"checkpoint after 470 is %d" %
+		int(_shrine.call("checkpoint_step")))
 	_main.restart_after_caught()
 	await _wait(10)
-	_expect(_main.get_step_count() == 750,
+	_expect(_main.get_step_count() == 470,
+		"restart after save 470 landed at %d" % _main.get_step_count())
+	_main.restart_after_caught()
+	await _wait(10)
+	_expect(_main.get_step_count() == 470,
 		"latest restart landed at %d" % _main.get_step_count())
 
 func _check_difficulty_cap() -> void:

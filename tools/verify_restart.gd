@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless shrine/checkpoint/restart regression harness (not part of the game).
 ##
 ## Teleports to the save shrine, takes an item, forces a catch, restarts from the
@@ -46,8 +46,8 @@ func _process(_delta: float) -> void:
 	match _phase:
 		0:
 			if _frame >= 4:
-				_teleport(260)
-				_shrine.call("on_step_reached", 260)
+				_teleport(470)
+				_shrine.call("on_step_reached", 470)
 				_record("teleported_save")
 				_phase = 1
 				_wait = 0

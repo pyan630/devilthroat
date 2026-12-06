@@ -6,7 +6,7 @@ extends Node3D
 ## Each has a hidden rock alcove, a locked countdown before choices, and its own
 ## one-time item choice. The shrine nearest each entry in
 ## `save_shrine_target_steps` saves an in-memory checkpoint (step + active item
-## state); the latest one reached is the respawn point.
+## state); with the default [500] there is a single save shrine at 470.
 
 const Stairs := preload("res://stairs.gd")
 
@@ -14,7 +14,7 @@ const Stairs := preload("res://stairs.gd")
 @export var first_shrine_step := 50
 @export var shrine_interval := 70
 ## Target heights for save shrines; each becomes the nearest shrine step.
-@export var save_shrine_target_steps: Array[int] = [250, 500, 750]
+@export var save_shrine_target_steps: Array[int] = [500]
 @export var choice_lock_time := 1.5
 @export var save_message_time := 2.0
 @export var landing_width := 6.0
