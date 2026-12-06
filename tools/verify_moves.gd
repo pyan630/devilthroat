@@ -134,8 +134,11 @@ func _record(label: String) -> void:
 		if target.material_override is StandardMaterial3D:
 			target_alpha = (target.material_override as StandardMaterial3D).albedo_color.a
 	var player := _main.get_node("Player") as Node3D
-	var big := bool(_main.get("_big_charge_active")) \
-		if _main.get("_big_charge_active") != null else false
+	var big := false
+	if _main.has_method("is_big_charge_active"):
+		big = bool(_main.is_big_charge_active())
+	elif _main.get("_big_charge_active") != null:
+		big = bool(_main.get("_big_charge_active"))
 	var text := (
 		"f%04d %s step=%d state=%d hold=%d big=%d caught=%d "
 		+ "player=(%.4f,%.4f,%.4f) "

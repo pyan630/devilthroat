@@ -1,4 +1,4 @@
-[gd_scene load_steps=32 format=3]
+[gd_scene load_steps=33 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -19,6 +19,7 @@
 [ext_resource type="Script" path="res://target_preview.gd" id="17_target_preview"]
 [ext_resource type="Script" path="res://hud_feedback.gd" id="18_hud_feedback"]
 [ext_resource type="Script" path="res://player_input.gd" id="19_player_input"]
+[ext_resource type="Script" path="res://stepping.gd" id="20_stepping"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -140,6 +141,16 @@ script = ExtResource("19_player_input")
 refs_path = NodePath("../GameRefs")
 main_path = NodePath("..")
 lanes_path = NodePath("../Lanes")
+
+[node name="Stepping" type="Node" parent="."]
+script = ExtResource("20_stepping")
+refs_path = NodePath("../GameRefs")
+main_path = NodePath("..")
+lanes_path = NodePath("../Lanes")
+camera_fx_path = NodePath("../CameraFx")
+target_preview_path = NodePath("../TargetPreview")
+hud_path = NodePath("../HudFeedback")
+shrine_path = NodePath("../Shrine")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_main")
