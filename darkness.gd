@@ -16,7 +16,7 @@ signal caught
 @export_group("Darkness")
 ## Darkness level (0-1) at which the player is caught. 0.9 = 90%.
 @export_range(0.1, 1.0, 0.01) var catch_threshold := 0.9
-@export_range(0.0, 10.0, 0.1) var grace_time := 0.5
+@export_range(0.0, 10.0, 0.1) var grace_time := 0.8
 @export_range(0.0, 2.0, 0.005) var rise_speed := 0.12
 @export_range(0.0, 1.0, 0.005) var step_recovery := 0.06
 
