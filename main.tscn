@@ -188,6 +188,7 @@ stamina_path = NodePath("../Stamina")
 darkness_path = NodePath("../DarknessLayer")
 feet_path = NodePath("../Player/Feet")
 hud_path = NodePath("../HudFeedback")
+remains_path = NodePath("../RemainsManager")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_main")

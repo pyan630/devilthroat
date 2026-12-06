@@ -1,6 +1,7 @@
 class_name DebugTools
 extends Node
-## Debug-only tools: F3 panel toggle, the debug label and number-key teleports.
+## Debug-only tools: F3 panel toggle, the debug label, number-key teleports and
+## Arrow Up/Down navigation between climber remains.
 ##
 ## Everything here is inert in release builds. Gameplay systems never depend on
 ## this node; it only reads public state and calls the same reset APIs a normal
@@ -17,6 +18,7 @@ extends Node
 @export_node_path("Node") var darkness_path: NodePath
 @export_node_path("Node") var feet_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
+@export_node_path("Node") var remains_path: NodePath
 
 var _refs: GameRefs
 var _stepping: Stepping
@@ -28,6 +30,7 @@ var _stamina: Stamina
 var _darkness: Darkness
 var _feet: Feet
 var _hud: HudFeedback
+var _remains: RemainsManager
 var _refresh_left := 0.0
 var _wind_state := "idle"
 
@@ -42,6 +45,7 @@ func _ready() -> void:
 	_darkness = get_node_or_null(darkness_path) as Darkness
 	_feet = get_node_or_null(feet_path) as Feet
 	_hud = get_node_or_null(hud_path) as HudFeedback
+	_remains = get_node_or_null(remains_path) as RemainsManager
 	_refs.debug_panel.visible = OS.is_debug_build()
 	_refs.debug_panel.visibility_changed.connect(refresh)
 	refresh()
@@ -76,6 +80,10 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return false
 	var code := event.keycode
 	var physical := event.physical_keycode
+	if code == KEY_UP or physical == KEY_UP:
+		return _teleport_remain(1)
+	if code == KEY_DOWN or physical == KEY_DOWN:
+		return _teleport_remain(-1)
 	if code == KEY_PAGEUP or physical == KEY_PAGEUP:
 		var last_steps := maxi(0, Stairs.STEP_COUNT - 3)
 		teleport(last_steps, 0,
@@ -107,6 +115,53 @@ func _handle_teleport(event: InputEventKey) -> bool:
 	if slot > steps.size():
 		return false
 	teleport(maxi(0, int(steps[slot - 1]) - 3), slot)
+	return true
+
+## Arrow Up/Down: next/previous remain, teleporting five steps before it.
+## The target step (not the remain's own step) is the comparison point, so
+## pressing up again from a remain goes to the next remain.
+func _teleport_remain(direction: int) -> bool:
+	if _remains == null:
+		return false
+	var sites: Array[Dictionary] = []
+	sites.assign(_remains.get_sites())
+	if sites.is_empty():
+		return false
+	sites.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["step"]) < int(b["step"]))
+	var current := _stepping.get_step_count()
+	var exact := -1
+	for i in sites.size():
+		if maxi(0, int(sites[i]["step"]) - 5) == current:
+			exact = i
+			break
+	var chosen: Dictionary = {}
+	if direction > 0:
+		if exact >= 0:
+			if exact + 1 >= sites.size():
+				return true
+			chosen = sites[exact + 1]
+		else:
+			for site in sites:
+				if int(site["step"]) > current:
+					chosen = site
+					break
+	else:
+		if exact >= 0:
+			if exact - 1 < 0:
+				return true
+			chosen = sites[exact - 1]
+		else:
+			for i in range(sites.size() - 1, -1, -1):
+				var site: Dictionary = sites[i]
+				if int(site["step"]) < current:
+					chosen = site
+					break
+	if chosen.is_empty():
+		return true
+	var target := maxi(0, int(chosen["step"]) - 5)
+	teleport(target, 0, "Teleported to remains %d (step %d)" % [
+		int(chosen["index"]) + 1, target])
 	return true
 
 func teleport(target_step: int, shrine_slot: int, message := "") -> void:
@@ -145,9 +200,11 @@ func refresh(_a = null, _b = null) -> void:
 	text += "Seed: %d\n" % run_seed
 	text += "Active items: %s" % items
 	if OS.is_debug_build():
-		text += ("\nTeleport: 0 start | 1-9 shrine -3 | "
-			+ "Shift+1-5 shrine 10-14 -3 | PgUp step %d") \
-			% maxi(0, Stairs.STEP_COUNT - 3)
+		text += "\n0: start"
+		text += "\n1-9: shrine 1-9 (-3)"
+		text += "\nShift+1-5: shrine 10-14 (-3)"
+		text += "\nPgUp: step %d" % maxi(0, Stairs.STEP_COUNT - 3)
+		text += "\nArrow Up/Down: next/previous remains"
 	var font := _refs.debug_label.get_theme_font("font")
 	var font_size := _refs.debug_label.get_theme_font_size("font_size")
 	var max_line_width := 0.0

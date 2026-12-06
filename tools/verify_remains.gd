@@ -17,6 +17,9 @@ var _shrine: Shrine
 var _fork: ForkManager
 var _note: Label
 var _trinket_ui: TrinketUI
+var _debug: DebugTools
+var _stamina: Stamina
+var _darkness: Darkness
 
 var _lines: PackedStringArray = []
 var _failed := false
@@ -33,6 +36,9 @@ func _ready() -> void:
 	_fork = _main.get_node("ForkManager") as ForkManager
 	_note = _main.get_node("UI/ClimberNote") as Label
 	_trinket_ui = _main.get_node("UI/TrinketUI") as TrinketUI
+	_debug = _main.get_node("DebugTools") as DebugTools
+	_stamina = _main.get_node("Stamina") as Stamina
+	_darkness = _main.get_node("DarknessLayer") as Darkness
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	await _wait(4)
 	_check_plan()
@@ -41,6 +47,7 @@ func _ready() -> void:
 	_check_effects()
 	await _check_cleansing()
 	await _check_catch_rules()
+	await _check_debug_remains()
 	_finish()
 
 func _check_plan() -> void:
@@ -288,6 +295,81 @@ func _check_catch_rules() -> void:
 			new_trinket_sites += 1
 	_expect(new_trinket_sites == 1,
 		"bottom restart did not leave exactly one trinket remain")
+
+func _check_debug_remains() -> void:
+	_trinkets.reset_run()
+	_trinkets.debug_equip("old_compass")
+	_main.call("debug_teleport", 0, 0)
+	_stamina.set("_stamina", 10.0)
+	_darkness.set("_darkness", 0.5)
+	var sites := _remains.get_sites()
+	sites.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a["step"]) < int(b["step"]))
+	if sites.size() != 3:
+		_expect(false, "debug remains needs three sites")
+		return
+	var targets: Array[int] = []
+	for site in sites:
+		targets.append(int(site["step"]) - 5)
+
+	var up := _key_event(KEY_UP)
+	_expect(bool(_debug.call("handle_event", up)), "Arrow Up was not handled")
+	_expect(int(_main.call("get_step_count")) == targets[0],
+		"Arrow Up did not reach the first remain")
+	_expect(_trinkets.has_trinket(), "Arrow Up lost the trinket")
+	_expect(absf(float(_stamina.call("get_stamina_value"))
+		- float(_stamina.call("get_effective_max_stamina"))) < 0.01,
+		"Arrow Up did not reset stamina")
+	_expect(absf(float(_darkness.call("get_darkness_level"))) < 0.001,
+		"Arrow Up did not reset darkness")
+	var message := _main.get_node("UI/TeleportText") as Label
+	_expect(message.visible and message.text.contains("remains 1")
+		and message.text.contains(str(targets[0])),
+		"Arrow Up message missing: %s" % message.text)
+
+	_expect(bool(_debug.call("handle_event", _key_event(KEY_UP))),
+		"second Arrow Up was not handled")
+	_expect(int(_main.call("get_step_count")) == targets[1],
+		"Arrow Up did not reach the second remain")
+	_expect(bool(_debug.call("handle_event", _key_event(KEY_UP))),
+		"third Arrow Up was not handled")
+	_expect(int(_main.call("get_step_count")) == targets[2],
+		"Arrow Up did not reach the third remain")
+	_expect(bool(_debug.call("handle_event", _key_event(KEY_UP))),
+		"Arrow Up past the third remain was not consumed")
+	_expect(int(_main.call("get_step_count")) == targets[2],
+		"Arrow Up moved past the third remain")
+
+	_expect(bool(_debug.call("handle_event", _key_event(KEY_DOWN))),
+		"Arrow Down was not handled")
+	_expect(int(_main.call("get_step_count")) == targets[1],
+		"Arrow Down did not reach the second remain")
+	_expect(bool(_debug.call("handle_event", _key_event(KEY_DOWN))),
+		"second Arrow Down was not handled")
+	_expect(int(_main.call("get_step_count")) == targets[0],
+		"Arrow Down did not reach the first remain")
+	_expect(bool(_debug.call("handle_event", _key_event(KEY_DOWN))),
+		"Arrow Down below the first remain was not consumed")
+	_expect(int(_main.call("get_step_count")) == targets[0],
+		"Arrow Down moved below the first remain")
+
+	var panel := _main.get_node("UI/DebugPanel") as Control
+	var label := _main.get_node("UI/DebugPanel/DebugLabel") as Label
+	panel.visible = true
+	_debug.call("refresh")
+	var rows := label.text.split("\n")
+	for expected in ["0: start", "1-9: shrine 1-9 (-3)",
+			"Shift+1-5: shrine 10-14 (-3)", "PgUp: step 997",
+			"Arrow Up/Down: next/previous remains"]:
+		_expect(rows.has(expected), "debug panel missing row: %s" % expected)
+	panel.visible = false
+
+func _key_event(key: int) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = key
+	event.physical_keycode = key
+	event.pressed = true
+	return event
 
 func _pick_test_site(want_trinket: bool) -> Dictionary:
 	for site in _remains.get_sites():
