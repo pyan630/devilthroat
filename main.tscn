@@ -221,7 +221,7 @@ shadow_blur = 1.0
 position = Vector3(0, 0, 0.2)
 
 [node name="Head" type="Node3D" parent="Player"]
-position = Vector3(0, 1.6, 0)
+position = Vector3(0, 1.6, 0.4)
 
 [node name="CameraBob" type="Node3D" parent="Player/Head"]
 
@@ -234,6 +234,7 @@ far = 500.0
 [node name="Feet" type="Node3D" parent="Player"]
 script = ExtResource("3_feet")
 feet_scale = 1.2
+forward_offset = 0.0
 
 [node name="LeftFoot" type="MeshInstance3D" parent="Player/Feet"]
 position = Vector3(-0.15, 0.05, -0.02)
