@@ -26,9 +26,14 @@ signal caught
 @export_range(0.0, 1.0, 0.01) var pulse_strength := 0.35
 @export_range(0.0, 1.0, 0.01) var pulse_threshold := 0.55
 
-@export_group("Stumble pulse")
+@export_group("Stumble / hit pulse")
 @export_range(0.05, 2.0, 0.01) var stumble_pulse_time := 0.35
 @export_range(0.0, 1.0, 0.01) var stumble_pulse_strength := 0.8
+
+@export_group("Over-hold")
+## Once a big step is fully charged, holding it raises darkness this much
+## faster than normal standing still.
+@export_range(1.0, 3.0, 0.05) var overhold_rise_multiplier := 1.5
 
 @export_group("Dread audio")
 ## Assign a looping low drone here, or directly on the DreadPlayer node.
@@ -53,6 +58,7 @@ var _paused := false
 var _rise_speed_multiplier := 1.0
 var _height_speed_multiplier := 1.0
 var _stumble_pulse := 0.0
+var _overhold_active := false
 var _fade_tween: Tween
 var _material: ShaderMaterial
 var _debug_label: Label
@@ -82,8 +88,11 @@ func _process(delta: float) -> void:
 
 	_time_since_step += delta
 	if _time_since_step >= grace_time:
-		_darkness = minf(catch_threshold,
-			_darkness + rise_speed * _rise_speed_multiplier * _height_speed_multiplier * delta)
+		var rise := rise_speed * _rise_speed_multiplier \
+			* _height_speed_multiplier
+		if _overhold_active:
+			rise *= overhold_rise_multiplier
+		_darkness = minf(catch_threshold, _darkness + rise * delta)
 
 	_apply_visuals()
 	_update_debug_label()
@@ -106,8 +115,16 @@ func on_step_taken() -> void:
 func is_caught() -> bool:
 	return _caught
 
-## Instant darkness gain + short vignette pulse, used by main.gd on a stumble.
+## Instant darkness gain + short vignette pulse, used on a stumble.
 func add_stumble_penalty(amount: float) -> void:
+	_add_instant_penalty(amount)
+
+## Instant darkness gain + the same short vignette pulse, used on every
+## unblocked obstacle hit.
+func add_hit_penalty(amount: float) -> void:
+	_add_instant_penalty(amount)
+
+func _add_instant_penalty(amount: float) -> void:
 	if _caught:
 		return
 	_darkness = minf(catch_threshold, _darkness + maxf(0.0, amount))
@@ -117,6 +134,20 @@ func add_stumble_penalty(amount: float) -> void:
 	_update_dread_audio()
 	if _darkness >= catch_threshold:
 		_set_caught()
+
+## Holding a fully charged big step raises darkness faster. Bracing clears it.
+func set_overhold(value: bool) -> void:
+	if _overhold_active == value:
+		return
+	_overhold_active = value
+	_update_debug_label()
+
+func is_overholding() -> bool:
+	return _overhold_active
+
+## Time since the last successful step, including time spent holding.
+func get_time_since_step() -> float:
+	return _time_since_step
 
 ## main.gd pauses darkness once the summit is reached.
 func set_paused(value: bool) -> void:
@@ -155,6 +186,7 @@ func reset_darkness() -> void:
 	_darkness = 0.0
 	_time_since_step = 0.0
 	_stumble_pulse = 0.0
+	_overhold_active = false
 	if _fade_tween and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = null
@@ -208,6 +240,8 @@ func _update_debug_label() -> void:
 	if _debug_panel and not _debug_panel.visible:
 		return
 	var text := "Darkness: %.2f" % _darkness
+	if _overhold_active:
+		text += "   OVERHOLD"
 	if _caught:
 		text += "   CAUGHT"
 	_debug_label.text = text

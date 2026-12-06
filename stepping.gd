@@ -20,6 +20,9 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_group("Stumble penalty")
 @export_range(0.0, 100.0, 1.0) var stumble_stamina_cost := 15.0
 @export_range(0.0, 1.0, 0.01) var stumble_darkness_gain := 0.15
+## Every unblocked obstacle hit adds this much darkness, with the same vignette
+## pulse as a stumble. Iron Shell blocks this when it blocks the hit.
+@export_range(0.0, 1.0, 0.01) var hit_darkness_gain := 0.15
 
 @export_group("Big step")
 @export_range(0.1, 1.5, 0.01) var big_step_hold_time := 0.35
@@ -134,10 +137,14 @@ func update_hold_charge(foot: int, hold_time: float) -> void:
 	if not _big_charge_active and hold_time >= hold_needed \
 			and _can_start_big_charge(foot):
 		_begin_big_charge(foot)
+	_refs.darkness.set_overhold(_big_charge_active)
 
 func begin_hold_cue(foot: int) -> void:
 	_camera_fx.cancel_charge_pose()
 	_big_charge_active = false
+	# Holding a step is standing still: do not touch the darkness grace timer
+	# or stamina's time since the last step here.
+	_refs.darkness.set_overhold(false)
 	_refresh_target_preview(true, false)
 	_refs.feet.begin_charge(foot, big_step_charge_hover_height)
 	_refs.feet.set_charge_target_x(
@@ -164,6 +171,7 @@ func _can_start_big_charge(foot: int) -> bool:
 func end_hold_cue(reset_foot: bool = true) -> void:
 	_camera_fx.end_hold_cue_pose()
 	_big_charge_active = false
+	_refs.darkness.set_overhold(false)
 	if reset_foot:
 		_refs.feet.cancel_charge()
 	_refresh_target_preview(false, false)
@@ -249,6 +257,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	_lanes.set_current_lane(target_lane)
 	if _lanes.get_current_lane() != old_lane:
 		_lanes.start_recenter()
+	_refs.darkness.set_overhold(false)
 	_target_preview.hide()
 	_state = State.STEPPING
 	_step_count += step_size
@@ -418,6 +427,10 @@ func apply_hit(steps_back: int, stamina_loss: float,
 
 	_camera_fx.play_camera_jolt()
 	_refs.stamina.drain(stamina_loss)
+	# Iron Shell cancels the darkness gain together with the knockback. A gap
+	# fall passes ignore_iron_shell and therefore always adds darkness.
+	if not blocked:
+		_refs.darkness.add_hit_penalty(hit_darkness_gain)
 	_refs.events.player_hit.emit(steps_back, stamina_loss)
 	_refs.events.debug_refresh_requested.emit()
 
