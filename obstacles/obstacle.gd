@@ -302,10 +302,12 @@ func _update_silhouettes() -> void:
 	var player_step := _main_step()
 	var steps_ahead := step_number - player_step
 	var in_silhouette_range := steps_ahead >= 1 and steps_ahead <= silhouette_distance_steps
+	# A path obstacle must not leak a silhouette through the fork wall.
+	var on_path := path_side < 0 or player_on_path()
 	for material in _silhouette_materials:
 		material.albedo_color.a = silhouette_strength
 	for silhouette in _silhouettes:
-		silhouette.visible = in_silhouette_range and not _detail_visible
+		silhouette.visible = on_path and in_silhouette_range and not _detail_visible
 
 # --- Warnings / beep ------------------------------------------------------
 

@@ -57,7 +57,7 @@ func _process_obstacle(delta: float) -> void:
 		return
 	var player_step := _main_step()
 	if _state == SlideState.IDLE:
-		if not _is_caught() \
+		if not _is_caught() and player_on_path() \
 				and player_step >= step_number - rock_trigger_range \
 				and player_step <= step_number:
 			_start_slide(player_step)
