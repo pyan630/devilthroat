@@ -42,17 +42,12 @@ enum State { IDLE, STEPPING, STUMBLING }
 ## Normal brace wind-up before the brace counts as active. Anchor Boots skip it.
 @export_range(0.0, 0.5, 0.01) var brace_windup := 0.12
 
-@export_group("Target preview")
-## If enabled, a faint next-lane preview also appears when looking past the deadzone.
-@export var show_lane_preview_on_turn := false
-@export_range(0.0, 0.6, 0.01) var target_fade_in_time := 0.12
-@export_range(0.0, 0.3, 0.01) var target_fade_out_time := 0.08
-@export_range(0.0, 1.0, 0.01) var target_max_opacity := 0.32
-
 # Node references (filled in by @onready from the shared holder).
 @onready var refs: GameRefs = $GameRefs
 @onready var lanes: Lanes = $Lanes
 @onready var camera_fx: CameraFx = $CameraFx
+@onready var target_preview: TargetPreview = $TargetPreview
+@onready var hud: HudFeedback = $HudFeedback
 @onready var player: Node3D = refs.player
 @onready var head: Node3D = refs.head
 @onready var camera_bob: Node3D = refs.camera_bob
@@ -67,8 +62,6 @@ enum State { IDLE, STEPPING, STUMBLING }
 @onready var upgrades: Upgrades = refs.upgrades
 @onready var debug_label: Label = refs.debug_label
 @onready var _debug_panel: PanelContainer = refs.debug_panel
-@onready var slip_text: Label = refs.slip_text
-@onready var teleport_text: Label = refs.teleport_text
 
 # Runtime state.
 var _step_count := 0
@@ -91,14 +84,7 @@ var _stride_start := -1
 var _stride_end := -1
 var _big_charge_active := false
 
-var _target_outline: MeshInstance3D
-var _target_fade_tween: Tween
-var _target_outline_alpha := 0.0
-var _target_preview_active := false
-var _target_fading_out := false
 var _wind_debug_state := "idle"
-var _slip_tween: Tween
-var _teleport_tween: Tween
 var _debug_refresh_left := 0.0
 ## Run clock. Obstacles sleep when far away; they read this to catch their own
 ## timers up on wake so their behaviour stays identical at any distance.
@@ -140,7 +126,7 @@ func _process(delta: float) -> void:
 		if not _big_charge_active and _hold_time >= hold_needed \
 				and _can_start_big_charge():
 			_begin_big_charge()
-	_refresh_target_preview()
+	_tick_target_preview()
 	camera_fx.update_shake()
 
 ## Used by breaking stairs while the player stands on the step.
@@ -262,27 +248,10 @@ func _teleport_debug(target_step: int, shrine_slot: int) -> void:
 	obstacle_spawner.on_step_reached(target_step)
 	_update_debug_label()
 	if shrine_slot > 0:
-		_show_teleport_message("Teleported to shrine %d (step %d)" \
+		hud.show_teleport("Teleported to shrine %d (step %d)" \
 			% [shrine_slot, target_step])
 	else:
-		_show_teleport_message("Teleported to start (step 0)")
-
-func _show_teleport_message(text: String) -> void:
-	if teleport_text == null:
-		return
-	if _teleport_tween and _teleport_tween.is_valid():
-		_teleport_tween.kill()
-	teleport_text.text = text
-	teleport_text.visible = true
-	teleport_text.modulate = Color(1, 1, 1, 1)
-	_teleport_tween = create_tween()
-	_teleport_tween.tween_interval(1.5)
-	_teleport_tween.tween_property(teleport_text, "modulate:a", 0.0, 0.4)
-	_teleport_tween.tween_callback(_hide_teleport_text)
-
-func _hide_teleport_text() -> void:
-	if teleport_text:
-		teleport_text.visible = false
+		hud.show_teleport("Teleported to start (step 0)")
 
 # --- Lane facade for GameHost consumers ----------------------------------
 
@@ -438,7 +407,7 @@ func _begin_hold_cue(foot: int) -> void:
 	camera_fx.cancel_charge_pose()
 	_big_charge_active = false
 	# The target starts at one stair, then extends to the two-stair hover point.
-	_refresh_target_preview()
+	_tick_target_preview()
 	feet.begin_charge(foot, big_step_charge_hover_height)
 	feet.set_charge_target_x(
 		lanes.lane_offset(lanes.get_aim_lane()) - player.position.x)
@@ -448,7 +417,7 @@ func _begin_big_charge() -> void:
 		return
 	_big_charge_active = true
 	camera_fx.begin_charge_lean()
-	_refresh_target_preview()
+	_tick_target_preview()
 
 func _can_start_big_charge() -> bool:
 	if _hold_foot < 0 or _hold_foot == _last_foot:
@@ -465,7 +434,7 @@ func _end_hold_cue(reset_foot: bool = true) -> void:
 	_big_charge_active = false
 	if reset_foot:
 		feet.cancel_charge()
-	_refresh_target_preview()
+	_tick_target_preview()
 
 func _cancel_hold() -> void:
 	lanes.cancel_recenter()
@@ -570,7 +539,7 @@ func interrupt_stride_at(step_number: int) -> void:
 	_stride_start = -1
 	_stride_end = -1
 	camera_fx.reset_fov()
-	_refresh_target_preview()
+	_tick_target_preview()
 	feet.reset_feet()
 	_update_debug_label()
 
@@ -589,7 +558,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	lanes.set_current_lane(target_lane)
 	if lanes.get_current_lane() != old_lane:
 		lanes.start_recenter()
-	_hide_step_target()
+	target_preview.hide()
 	_state = State.STEPPING
 	_step_count += step_size
 	_stride_start = _step_count - step_size
@@ -655,146 +624,16 @@ func _on_step_finished() -> void:
 
 # --- Big-step target highlight -------------------------------------------
 
-## Hold-driven preview. Hidden by default; the optional turn preview is separate.
-func _refresh_target_preview() -> void:
-	if _state != State.IDLE or _caught or shrine.is_active() \
-			or _step_count >= Stairs.STEP_COUNT:
-		_hide_step_target()
-		return
-	var target_step := _step_count + 1
-	var should_show := false
-	if _hold_active:
-		should_show = true
-		if _big_charge_active:
-			target_step += 1
-	elif show_lane_preview_on_turn and lanes.is_looking_past_deadzone():
-		should_show = true
-	if not should_show or target_step > Stairs.STEP_COUNT:
-		_hide_step_target()
-		return
-	lanes.set_aim_lane(lanes.target_lane_for_look())
-	if _hold_active:
-		feet.set_charge_target_x(
-			lanes.lane_offset(lanes.get_aim_lane()) - player.position.x)
-	var was_active := _target_preview_active
-	_show_step_target(target_step, lanes.get_aim_lane())
-	if _target_outline == null:
-		return
-	if not was_active:
-		_target_preview_active = true
-		_fade_target_in()
-
-func _show_step_target(target_step: int, target_lane: int) -> void:
-	if target_step <= _step_count or target_step > Stairs.STEP_COUNT or stairs == null:
-		_fade_target_out()
-		return
-	var step_node := stairs.get_child(target_step - 1) as MeshInstance3D
-	if step_node == null or not (step_node.mesh is BoxMesh):
-		_fade_target_out()
-		return
-	if _target_outline == null:
-		_target_outline = MeshInstance3D.new()
-		_target_outline.name = "StepTarget"
-		var material := StandardMaterial3D.new()
-		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color = Color(0.55, 0.8, 1.0, 0.0)
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_target_outline.material_override = material
-		_target_outline.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_target_outline.visible = false
-		_target_outline_alpha = 0.0
-		add_child(_target_outline)
-
-	var size := Vector3(lanes.lane_width + 0.04, 0.04,
-		Stairs.STEP_DEPTH + 0.05)
-	var hx := size.x * 0.5
-	var hy := size.y * 0.5
-	var hz := size.z * 0.5
-	var corners := [
-		Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz),
-		Vector3(hx, -hy, hz), Vector3(-hx, -hy, hz),
-		Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz),
-		Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
-	]
-	var edges := [
-		[0, 1], [1, 2], [2, 3], [3, 0],
-		[4, 5], [5, 6], [6, 7], [7, 4],
-		[0, 4], [1, 5], [2, 6], [3, 7],
-	]
-	var mesh := ImmediateMesh.new()
-	mesh.surface_begin(Mesh.PRIMITIVE_LINES, _target_outline.material_override)
-	for edge in edges:
-		mesh.surface_add_vertex(corners[edge[0]])
-		mesh.surface_add_vertex(corners[edge[1]])
-	mesh.surface_end()
-	_target_outline.mesh = mesh
-	_target_outline.position = Vector3(
-		lanes.lane_offset(target_lane),
-		step_node.global_position.y + (step_node.mesh as BoxMesh).size.y * 0.5 + 0.03,
-		step_node.global_position.z)
-
-func _set_target_alpha(value: float) -> void:
-	_target_outline_alpha = clampf(value, 0.0, target_max_opacity)
-	if _target_outline and _target_outline.material_override is StandardMaterial3D:
-		(_target_outline.material_override as StandardMaterial3D).albedo_color.a = \
-			_target_outline_alpha
-
-func _finish_target_fade_out() -> void:
-	_target_fading_out = false
-	_target_outline_alpha = 0.0
-	if _target_outline:
-		_target_outline.visible = false
-
-func _fade_target_out() -> void:
-	if _target_outline == null or not _target_outline.visible:
-		return
-	if _target_fading_out:
-		return
-	if _target_fade_tween and _target_fade_tween.is_valid():
-		_target_fade_tween.kill()
-	_target_fading_out = true
-	if target_fade_out_time <= 0.0:
-		_set_target_alpha(0.0)
-		_finish_target_fade_out()
-		return
-	_target_fade_tween = create_tween()
-	_target_fade_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_target_fade_tween.tween_method(_set_target_alpha, _target_outline_alpha,
-		0.0, target_fade_out_time)
-	_target_fade_tween.tween_callback(_finish_target_fade_out)
-
-func _fade_target_in() -> void:
-	if _target_outline == null:
-		return
-	if _target_outline.visible \
-			and _target_outline_alpha >= target_max_opacity - 0.001 \
-			and not _target_fading_out:
-		return
-	if _target_fade_tween and _target_fade_tween.is_valid():
-		_target_fade_tween.kill()
-	_target_fading_out = false
-	_target_outline.visible = true
-	if target_fade_in_time <= 0.0:
-		_set_target_alpha(target_max_opacity)
-		return
-	_target_fade_tween = create_tween()
-	_target_fade_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_target_fade_tween.tween_method(_set_target_alpha, _target_outline_alpha,
-		target_max_opacity, target_fade_in_time)
-
-func _hide_step_target() -> void:
-	if not _target_preview_active and (_target_outline == null \
-			or not _target_outline.visible):
-		return
-	_target_preview_active = false
-	_fade_target_out()
+## Main owns the frame order; TargetPreview owns the outline and fades.
+func _tick_target_preview() -> void:
+	target_preview.tick(_state, _step_count, _caught, _hold_active,
+		_big_charge_active, shrine.is_active())
 
 # --- Stumble --------------------------------------------------------------
 
 func _stumble(foot: int) -> void:
 	_cancel_hold()
-	_hide_step_target()
+	target_preview.hide()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
 	# Footing is consumed in _request_step before this function is reached.
 	stamina.drain(stumble_stamina_cost)
@@ -818,7 +657,7 @@ func _stumble(foot: int) -> void:
 
 func _slip(foot: int) -> void:
 	_cancel_hold()
-	_hide_step_target()
+	target_preview.hide()
 	stamina.drain(stumble_stamina_cost)
 	darkness.add_stumble_penalty(stumble_darkness_gain)
 	if _caught:
@@ -826,7 +665,7 @@ func _slip(foot: int) -> void:
 
 	_state = State.STUMBLING
 	_update_debug_label()
-	_show_slip_text()
+	hud.show_slip()
 	camera_fx.play_slip_camera(foot)
 	feet.play_slip(foot)
 
@@ -834,28 +673,12 @@ func _slip(foot: int) -> void:
 	_state = State.IDLE
 	_update_debug_label()
 
-func _show_slip_text() -> void:
-	if slip_text == null:
-		return
-	if _slip_tween and _slip_tween.is_valid():
-		_slip_tween.kill()
-	slip_text.visible = true
-	slip_text.modulate = Color(1, 1, 1, 1)
-	_slip_tween = create_tween()
-	_slip_tween.tween_interval(0.28)
-	_slip_tween.tween_property(slip_text, "modulate:a", 0.0, 0.4)
-	_slip_tween.tween_callback(_hide_slip_text)
-
-func _hide_slip_text() -> void:
-	if slip_text:
-		slip_text.visible = false
-
 # --- Darkness hook -------------------------------------------------------
 
 func _on_darkness_caught() -> void:
 	_cancel_hold()
 	camera_fx.reset_fov()
-	_hide_step_target()
+	target_preview.hide()
 	camera_fx.set_hazard_shake(0.0)
 	_caught = true
 	_state = State.IDLE
@@ -871,7 +694,7 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 		return
 
 	_cancel_hold()
-	_hide_step_target()
+	target_preview.hide()
 	var blocked := false if ignore_iron_shell else bool(upgrades.consume_iron_shell())
 	camera_fx.reset_fov()
 	if steps_back > 0 and not blocked:
@@ -897,7 +720,7 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 ## Shrine calls this before turning the camera left.
 func prepare_for_shrine() -> void:
 	_cancel_hold()
-	_hide_step_target()
+	target_preview.hide()
 	camera_fx.prepare_for_shrine()
 
 ## Cancel the hazard shake and return the Camera3D to its neutral transform.
@@ -946,12 +769,9 @@ func _restart_at_checkpoint() -> void:
 
 func _prepare_restart_position(step: int) -> void:
 	_cancel_hold()
-	_hide_step_target()
+	target_preview.hide()
 	camera_fx.prepare_for_restart()
-	if slip_text:
-		slip_text.visible = false
-	if teleport_text:
-		teleport_text.visible = false
+	hud.hide_all()
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
 

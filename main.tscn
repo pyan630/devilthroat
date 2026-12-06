@@ -1,4 +1,4 @@
-[gd_scene load_steps=29 format=3]
+[gd_scene load_steps=31 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -16,6 +16,8 @@
 [ext_resource type="Script" path="res://game_refs.gd" id="14_refs"]
 [ext_resource type="Script" path="res://lanes.gd" id="15_lanes"]
 [ext_resource type="Script" path="res://camera_fx.gd" id="16_camera_fx"]
+[ext_resource type="Script" path="res://target_preview.gd" id="17_target_preview"]
+[ext_resource type="Script" path="res://hud_feedback.gd" id="18_hud_feedback"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -121,6 +123,15 @@ refs_path = NodePath("../GameRefs")
 
 [node name="CameraFx" type="Node" parent="."]
 script = ExtResource("16_camera_fx")
+refs_path = NodePath("../GameRefs")
+
+[node name="TargetPreview" type="Node" parent="."]
+script = ExtResource("17_target_preview")
+refs_path = NodePath("../GameRefs")
+lanes_path = NodePath("../Lanes")
+
+[node name="HudFeedback" type="Node" parent="."]
+script = ExtResource("18_hud_feedback")
 refs_path = NodePath("../GameRefs")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
