@@ -1,0 +1,147 @@
+class_name DebugTools
+extends Node
+## Debug-only tools: F3 panel toggle, the debug label and number-key teleports.
+##
+## Everything here is inert in release builds. Gameplay systems never depend on
+## this node; it only reads public state and calls the same reset APIs a normal
+## restart uses.
+
+@export_group("References")
+@export_node_path("Node") var refs_path: NodePath
+@export_node_path("Node") var stepping_path: NodePath
+@export_node_path("Node") var lanes_path: NodePath
+@export_node_path("Node") var spawner_path: NodePath
+@export_node_path("Node") var shrine_path: NodePath
+@export_node_path("Node") var section_path: NodePath
+@export_node_path("Node") var stamina_path: NodePath
+@export_node_path("Node") var darkness_path: NodePath
+@export_node_path("Node") var feet_path: NodePath
+@export_node_path("Node") var hud_path: NodePath
+
+var _refs: GameRefs
+var _stepping: Stepping
+var _lanes: Lanes
+var _spawner: ObstacleSpawner
+var _shrine: Shrine
+var _section: SectionOne
+var _stamina: Stamina
+var _darkness: Darkness
+var _feet: Feet
+var _hud: HudFeedback
+var _refresh_left := 0.0
+var _wind_state := "idle"
+
+func _ready() -> void:
+	_refs = get_node_or_null(refs_path) as GameRefs
+	_stepping = get_node_or_null(stepping_path) as Stepping
+	_lanes = get_node_or_null(lanes_path) as Lanes
+	_spawner = get_node_or_null(spawner_path) as ObstacleSpawner
+	_shrine = get_node_or_null(shrine_path) as Shrine
+	_section = get_node_or_null(section_path) as SectionOne
+	_stamina = get_node_or_null(stamina_path) as Stamina
+	_darkness = get_node_or_null(darkness_path) as Darkness
+	_feet = get_node_or_null(feet_path) as Feet
+	_hud = get_node_or_null(hud_path) as HudFeedback
+	_refs.debug_panel.visible = OS.is_debug_build()
+	_refs.debug_panel.visibility_changed.connect(refresh)
+	refresh()
+
+func update(delta: float) -> void:
+	_refresh_left -= delta
+	if _refresh_left <= 0.0:
+		_refresh_left = 0.1
+		refresh()
+
+# --- Event entry ----------------------------------------------------------
+
+func handle_event(event: InputEvent) -> bool:
+	if not OS.is_debug_build() or not (event is InputEventKey) \
+			or not event.pressed or event.echo:
+		return false
+	if event.keycode == KEY_F3 or event.physical_keycode == KEY_F3:
+		_refs.debug_panel.visible = not _refs.debug_panel.visible
+		return true
+	return _handle_teleport(event)
+
+func set_wind_state(state: String) -> void:
+	if _wind_state == state:
+		return
+	_wind_state = state
+	refresh()
+
+# --- Teleports ------------------------------------------------------------
+
+func _handle_teleport(event: InputEventKey) -> bool:
+	if not OS.is_debug_build() or _shrine.is_active():
+		return false
+	var code := event.keycode
+	var physical := event.physical_keycode
+	var top_keys := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7]
+	var pad_keys := [KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3,
+		KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7]
+	var slot := -1
+	for i in 8:
+		if code == top_keys[i] or physical == top_keys[i] \
+				or code == pad_keys[i] or physical == pad_keys[i]:
+			slot = i
+			break
+	if slot < 0:
+		return false
+	if slot == 0:
+		teleport(0, 0)
+		return true
+	var steps: Array = _shrine.get_shrine_steps()
+	if slot > steps.size():
+		return false
+	teleport(maxi(0, int(steps[slot - 1]) - 3), slot)
+	return true
+
+func teleport(target_step: int, shrine_slot: int) -> void:
+	_stepping.prepare_restart_position(target_step)
+	_stamina.reset_stamina()
+	_darkness.reset_darkness()
+	_section.reset_section()
+	_spawner.reset_obstacles()
+	_feet.reset_feet()
+	_section.on_step_reached(target_step)
+	_spawner.on_step_reached(target_step)
+	refresh()
+	if shrine_slot > 0:
+		_hud.show_teleport("Teleported to shrine %d (step %d)" \
+			% [shrine_slot, target_step])
+	else:
+		_hud.show_teleport("Teleported to start (step 0)")
+
+# --- Label ----------------------------------------------------------------
+
+func refresh() -> void:
+	if _refs.debug_panel == null or not _refs.debug_panel.visible:
+		return
+	var run_seed := 0
+	if _spawner:
+		run_seed = _spawner.run_seed
+	var item_names: Array[String] = []
+	for item in _refs.upgrades.active_items:
+		item_names.append(item.display_name)
+	var items := "none" if item_names.is_empty() else ", ".join(item_names)
+	var text := "Step: %d / %d\n" % [_stepping.get_step_count(),
+		Stairs.STEP_COUNT]
+	text += "Lane: %s\n" % _lanes.lane_name(_lanes.get_current_lane())
+	text += "Seed: %d\n" % run_seed
+	text += "Active items: %s" % items
+	if OS.is_debug_build():
+		text += "\nTeleport: 0 start | 1-7 shrine -3"
+	var font := _refs.debug_label.get_theme_font("font")
+	var font_size := _refs.debug_label.get_theme_font_size("font_size")
+	var max_line_width := 0.0
+	var lines := text.split("\n")
+	for line in lines:
+		max_line_width = maxf(max_line_width,
+			font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0,
+				font_size).x)
+	var line_height := font.get_height(font_size) + 2.0
+	_refs.debug_panel.offset_right = _refs.debug_panel.offset_left \
+		+ max_line_width + 24.0
+	_refs.debug_panel.offset_bottom = _refs.debug_panel.offset_top \
+		+ line_height * lines.size() + 18.0
+	_refs.debug_label.text = text
