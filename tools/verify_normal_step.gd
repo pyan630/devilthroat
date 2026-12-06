@@ -36,6 +36,8 @@ var _lead_max_reach := 0.0
 var _trail_rest_z := 0.0
 var _lead_rest_pos := Vector3.ZERO
 var _trail_rest_pos := Vector3.ZERO
+var _lead_rest_rot := Vector3.ZERO
+var _trail_rest_rot := Vector3.ZERO
 var _ref_lead: Array[Vector3] = []
 var _ref_trail: Array[Vector3] = []
 var _ref_index := 0
@@ -92,6 +94,8 @@ func _process(_delta: float) -> void:
 			if _frame >= 4:
 				_lead_rest_pos = _left_foot.position
 				_trail_rest_pos = _right_foot.position
+				_lead_rest_rot = _left_foot.rotation
+				_trail_rest_rot = _right_foot.rotation
 				_lead_rest_z = _left_foot.position.z
 				_lead_rest_y = _left_foot.position.y
 				_trail_rest_z = _right_foot.position.z
@@ -223,9 +227,19 @@ func _check_normal_end() -> void:
 	print("normal step end metrics: lead_error=%.3f trail_error=%.3f "
 		% [lead_error, trail_error] + "max_lift=%.3f max_reach=%.3f"
 		% [_lead_max_lift, _lead_max_reach])
+	var lead_rot_error := absf(
+		_left_foot.rotation.x - _lead_rest_rot.x)
+	var trail_rot_error := absf(
+		_right_foot.rotation.x - _trail_rest_rot.x)
+	print("normal step rotation: lead=%.3f° trail=%.3f°"
+		% [rad_to_deg(lead_rot_error), rad_to_deg(trail_rot_error)])
 	if lead_error > 0.03 or trail_error > 0.03:
 		_visual_fail = true
 		push_error("normal step: boots did not land on the next stair")
+	if lead_rot_error > deg_to_rad(1.5) \
+			or trail_rot_error > deg_to_rad(1.5):
+		_visual_fail = true
+		push_error("normal step: boot did not return to rest rotation")
 	if _lead_max_lift < STEP_LIFT - 0.03 or _lead_max_lift > STEP_LIFT + 0.03:
 		_visual_fail = true
 		push_error("normal step: lift %.3f differs from 5bc7dea"

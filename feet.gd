@@ -27,6 +27,8 @@ const NORMAL_STEP_TIME := 0.25 # authored normal step duration
 ## The charge starts with this much of the normal-step arc before reaching
 ## toward the two-up big-step hover.
 @export_range(0.05, 0.3, 0.01) var charge_arc_time := 0.12
+## Hard safety limit for boot pitch relative to its rest rotation.
+@export_range(5.0, 45.0, 1.0) var max_foot_pitch_deg := 25.0
 
 @export_group("Big-step feel")
 @export_range(0.05, 0.4, 0.01) var big_step_trailing_drag_time := 0.14
@@ -123,7 +125,8 @@ func update_charge(progress: float, _ease_strength: float, charge_time: float,
 	var span := maxf(0.001, hold_needed - charge_arc_time)
 	var u := clampf((_charge_elapsed - charge_arc_time) / span, 0.0, 1.0)
 	boot.position = _hermite(p0, _charge_hover, v0, span, u)
-	boot.rotation.x = rest_rotation.x + deg_to_rad(TOE_UP_DEG)
+	boot.rotation.x = _clamp_pitch(rest_rotation,
+		rest_rotation.x + deg_to_rad(TOE_UP_DEG))
 
 func _normal_arc_position(t: float, rest: Vector3) -> Vector3:
 	var lift_pos := rest + Vector3(0.0, STEP_LIFT, -STEP_REACH * 0.35)
@@ -139,8 +142,28 @@ func _normal_arc_position(t: float, rest: Vector3) -> Vector3:
 	return pos
 
 func _normal_arc_rotation(t: float, rest_rotation: Vector3) -> float:
-	var lift := _sine_in_out(clampf(t / 0.35, 0.0, 1.0))
-	return rest_rotation.x + deg_to_rad(TOE_UP_DEG) * lift
+	# Toe up during the lift, hold through the swing, then return to rest during
+	# the landing phase. The tap must never leave the boot toe-up.
+	var toe_deg := 0.0
+	if t <= 0.35:
+		toe_deg = TOE_UP_DEG * _sine_in_out(t / 0.35)
+	elif t <= 0.6:
+		toe_deg = TOE_UP_DEG
+	else:
+		toe_deg = TOE_UP_DEG * (1.0 - _sine_in_out((t - 0.6) / 0.4))
+	return _clamp_pitch(rest_rotation,
+		rest_rotation.x + deg_to_rad(toe_deg))
+
+func _clamp_pitch(rest_rotation: Vector3, value: float) -> float:
+	var limit := deg_to_rad(max_foot_pitch_deg)
+	return rest_rotation.x + clampf(value - rest_rotation.x, -limit, limit)
+
+func _process(_delta: float) -> void:
+	# Safety net: no tween or external system can spin a boot past the limit.
+	left_foot.rotation.x = _clamp_pitch(
+		_left_rest_rotation, left_foot.rotation.x)
+	right_foot.rotation.x = _clamp_pitch(
+		_right_rest_rotation, right_foot.rotation.x)
 
 func _normal_arc_velocity(t: float, rest: Vector3) -> Vector3:
 	const EPS := 0.001
@@ -263,7 +286,8 @@ func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
 	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_tween.tween_property(boot, "position", over_target, duration * 0.7)
 	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5), duration * 0.7)
+		_clamp_pitch(rest_rotation,
+		rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5)), duration * 0.7)
 	_tween.tween_property(boot, "position", rest, duration * 0.3)
 	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x,
 		duration * 0.3)
@@ -280,7 +304,8 @@ func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
 	_trailing_tween.tween_property(trail, "position", caught_up,
 		big_step_trailing_drag_time)
 	_trailing_tween.parallel().tween_property(trail, "rotation:x",
-		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5),
+		_clamp_pitch(trail_rest_rotation,
+		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5)),
 		big_step_trailing_drag_time * 0.45)
 	_trailing_tween.tween_property(trail, "rotation:x",
 		trail_rest_rotation.x, big_step_trailing_drag_time * 0.55)
@@ -319,7 +344,8 @@ func play_big_step(foot: int, duration: float, arc_height: float,
 	_tween.tween_property(boot, "position",
 		rest + Vector3(0.0, lift * 0.7, -lead * 0.8), lift_time)
 	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG), lift_time)
+		_clamp_pitch(rest_rotation,
+		rest_rotation.x + deg_to_rad(TOE_UP_DEG)), lift_time)
 	_tween.tween_property(boot, "position",
 		rest + Vector3(0.0, lift, -lead), swing_time)
 	_tween.tween_property(boot, "position", rest, land_time)
@@ -338,7 +364,8 @@ func play_big_step(foot: int, duration: float, arc_height: float,
 	_trailing_tween.tween_property(trail, "position", caught_up,
 		big_step_trailing_drag_time)
 	_trailing_tween.parallel().tween_property(trail, "rotation:x",
-		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5),
+		_clamp_pitch(trail_rest_rotation,
+		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5)),
 		big_step_trailing_drag_time * 0.45)
 	_trailing_tween.tween_property(trail, "rotation:x",
 		trail_rest_rotation.x, big_step_trailing_drag_time * 0.55)
@@ -364,7 +391,8 @@ func _play_step_with_lift(foot: int, duration: float, lift_bonus: float) -> void
 	_tween.tween_property(boot, "position",
 		rest + Vector3(0.0, lift, -STEP_REACH * 0.35), lift_time)
 	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG), lift_time)
+		_clamp_pitch(rest_rotation,
+		rest_rotation.x + deg_to_rad(TOE_UP_DEG)), lift_time)
 	_tween.tween_property(boot, "position",
 		rest + Vector3(0.0, lift * 0.8, -STEP_REACH), swing_time)
 	_tween.tween_property(boot, "position", rest, land_time)
@@ -412,13 +440,15 @@ func play_slip(foot: int) -> void:
 	_tween.tween_property(boot, "position",
 		rest + Vector3(-0.08 * side, -0.17, 0.42), 0.10)
 	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x - deg_to_rad(18.0), 0.10)
+		_clamp_pitch(rest_rotation, rest_rotation.x - deg_to_rad(18.0)),
+		0.10)
 	_tween.parallel().tween_property(boot, "rotation:z",
 		rest_rotation.z + deg_to_rad(12.0) * side, 0.10)
 	_tween.tween_property(boot, "position",
 		rest + Vector3(-0.03 * side, -0.05, 0.26), 0.18)
 	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(5.0), 0.18)
+		_clamp_pitch(rest_rotation, rest_rotation.x + deg_to_rad(5.0)),
+		0.18)
 	_tween.parallel().tween_property(boot, "rotation:z",
 		rest_rotation.z - deg_to_rad(4.0) * side, 0.18)
 	_tween.tween_property(boot, "position", rest, 0.24)
