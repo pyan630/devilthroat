@@ -372,7 +372,7 @@ text = "Step: 0 / 1000
 Lane: CENTER
 Seed: 0
 Active items: none
-Teleport: 0 start | 1-9 shrine -3 | Shift+1-5 shrine 10-14 -3"
+Teleport: 0 start | 1-9 shrine -3 | Shift+1-5 shrine 10-14 -3 | PgUp step 997"
 
 [node name="ControlsLabel" type="Label" parent="UI"]
 anchor_top = 1.0

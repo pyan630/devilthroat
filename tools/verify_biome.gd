@@ -6,6 +6,9 @@ var _main: Node
 var _shrine: Node
 var _spawner: Node
 var _darkness: Node
+var _stamina: Node
+var _upgrades: Node
+var _refs: Node
 var _debug: Node
 
 var _failed := false
@@ -19,6 +22,9 @@ func _ready() -> void:
 	_shrine = _main.get_node("Shrine")
 	_spawner = _main.get_node("ObstacleSpawner")
 	_darkness = _main.get_node("DarknessLayer")
+	_stamina = _main.get_node("Stamina")
+	_upgrades = _main.get_node("Upgrades")
+	_refs = _main.get_node("GameRefs")
 	_debug = _main.get_node("DebugTools")
 	await _wait(10)
 
@@ -113,6 +119,33 @@ func _check_teleports() -> void:
 		_expect(handled and _main.get_step_count() == expected,
 			"teleport shrine %d (shift=%s) -> %d, expected %d" %
 			[slot, str(shift), _main.get_step_count(), expected])
+
+	var items_before: int = _upgrades.get("active_items").size()
+	_stamina.set("_stamina", 10.0)
+	_darkness.set("_darkness", 0.5)
+	var page_up := InputEventKey.new()
+	page_up.keycode = KEY_PAGEUP
+	page_up.physical_keycode = KEY_PAGEUP
+	page_up.pressed = true
+	var handled := bool(_debug.call("_handle_teleport", page_up))
+	_expect(handled and _main.get_step_count() == 997,
+		"PgUp -> %d (handled=%s)" % [_main.get_step_count(), str(handled)])
+	_expect(_upgrades.get("active_items").size() == items_before,
+		"PgUp lost items")
+	_expect(absf(float(_stamina.call("get_stamina_value"))
+		- float(_stamina.call("get_effective_max_stamina"))) < 0.01,
+		"PgUp did not reset stamina")
+	_expect(absf(float(_darkness.call("get_darkness_level"))) < 0.001,
+		"PgUp did not reset darkness")
+	var teleport_text := _refs.get("teleport_text") as Label
+	_expect(teleport_text != null and teleport_text.visible
+		and teleport_text.text.contains("997"), "PgUp message missing")
+	var panel := _main.get_node("UI/DebugPanel") as Control
+	panel.visible = true
+	_debug.call("refresh")
+	var debug_label := _main.get_node("UI/DebugPanel/DebugLabel") as Label
+	_expect(debug_label.text.contains("PgUp"), "PgUp missing from debug panel")
+	panel.visible = false
 
 func _expect(condition: bool, message: String) -> void:
 	if condition:

@@ -76,6 +76,11 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return false
 	var code := event.keycode
 	var physical := event.physical_keycode
+	if code == KEY_PAGEUP or physical == KEY_PAGEUP:
+		var last_steps := maxi(0, Stairs.STEP_COUNT - 3)
+		teleport(last_steps, 0,
+			"Teleported to step %d" % last_steps)
+		return true
 	var top_keys := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4,
 		KEY_5, KEY_6, KEY_7, KEY_8, KEY_9]
 	var pad_keys := [KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4,
@@ -104,7 +109,7 @@ func _handle_teleport(event: InputEventKey) -> bool:
 	teleport(maxi(0, int(steps[slot - 1]) - 3), slot)
 	return true
 
-func teleport(target_step: int, shrine_slot: int) -> void:
+func teleport(target_step: int, shrine_slot: int, message := "") -> void:
 	_stepping.prepare_restart_position(target_step)
 	_stamina.reset_stamina()
 	_darkness.reset_darkness()
@@ -114,7 +119,9 @@ func teleport(target_step: int, shrine_slot: int) -> void:
 	_section.on_step_reached(target_step)
 	_spawner.on_step_reached(target_step)
 	refresh()
-	if shrine_slot > 0:
+	if not message.is_empty():
+		_hud.show_teleport(message)
+	elif shrine_slot > 0:
 		_hud.show_teleport("Teleported to shrine %d (step %d)" \
 			% [shrine_slot, target_step])
 	else:
@@ -138,7 +145,9 @@ func refresh(_a = null, _b = null) -> void:
 	text += "Seed: %d\n" % run_seed
 	text += "Active items: %s" % items
 	if OS.is_debug_build():
-		text += "\nTeleport: 0 start | 1-9 shrine -3 | Shift+1-5 shrine 10-14 -3"
+		text += ("\nTeleport: 0 start | 1-9 shrine -3 | "
+			+ "Shift+1-5 shrine 10-14 -3 | PgUp step %d") \
+			% maxi(0, Stairs.STEP_COUNT - 3)
 	var font := _refs.debug_label.get_theme_font("font")
 	var font_size := _refs.debug_label.get_theme_font_size("font_size")
 	var max_line_width := 0.0
