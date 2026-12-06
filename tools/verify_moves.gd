@@ -1,0 +1,175 @@
+extends Node
+## Headless movement/feel regression harness (not part of the game).
+##
+## Unlike verify_run.gd (which plays quick steps to the summit), this probe holds
+## each foot long enough to trigger a big step. It records player, feet, camera
+## bob/FOV, head and target-preview transforms every frame, so camera/timing
+## refactors can be diffed against an older commit.
+
+const HOLD_FRAMES := 30
+const SETTLE_FRAMES := 55
+
+var _main: Node
+var _camera_bob: Node3D
+var _camera: Camera3D
+var _head: Node3D
+var _feet: Node3D
+var _left_foot: Node3D
+var _right_foot: Node3D
+var _spawner: Node
+
+var _lines: PackedStringArray = []
+var _frame := 0
+var _phase := 0
+var _hold_frames := 0
+var _settle := 0
+var _phase_label := ""
+var _finished := false
+
+func _ready() -> void:
+	seed(424242)
+	_main = load("res://main.tscn").instantiate()
+	_spawner = _main.get_node("ObstacleSpawner")
+	_spawner.set("enabled", false)
+	add_child(_main)
+	_camera_bob = _main.get_node("Player/Head/CameraBob") as Node3D
+	_camera = _main.get_node("Player/Head/CameraBob/Camera") as Camera3D
+	_head = _main.get_node("Player/Head") as Node3D
+	_feet = _main.get_node("Player/Feet") as Node3D
+	_left_foot = _feet.get_node("LeftFoot") as Node3D
+	_right_foot = _feet.get_node("RightFoot") as Node3D
+	process_priority = 100
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+func _process(_delta: float) -> void:
+	_frame += 1
+	if _finished:
+		_finish()
+		return
+	match _phase:
+		0:
+			if _frame >= 4:
+				_record("start")
+				_press(0)
+				_phase = 1
+				_phase_label = "hold_left"
+				_hold_frames = 0
+		1:
+			_record(_phase_label)
+			_hold_frames += 1
+			if _hold_frames >= HOLD_FRAMES:
+				_release(0)
+				_phase = 2
+				_phase_label = "after_left"
+				_settle = 0
+		2:
+			_record(_phase_label)
+			_settle += 1
+			if _settle >= SETTLE_FRAMES:
+				_press(1)
+				_phase = 3
+				_phase_label = "hold_right"
+				_hold_frames = 0
+		3:
+			_record(_phase_label)
+			_hold_frames += 1
+			if _hold_frames >= HOLD_FRAMES:
+				_release(1)
+				_phase = 4
+				_phase_label = "after_right"
+				_settle = 0
+		4:
+			_record(_phase_label)
+			_settle += 1
+			if _settle >= SETTLE_FRAMES:
+				_phase = 5
+				_phase_label = "final"
+				_settle = 0
+		5:
+			_record(_phase_label)
+			_settle += 1
+			if _settle >= 5:
+				_finished = true
+
+func _press(foot: int) -> void:
+	if _main.has_method("press_foot"):
+		_main.press_foot(foot)
+	else:
+		_main.call("_on_foot_pressed", foot)
+
+func _release(foot: int) -> void:
+	if _main.has_method("release_foot"):
+		_main.release_foot(foot)
+	else:
+		_main.call("_on_foot_released", foot)
+
+func _step_count() -> int:
+	if _main.has_method("get_step_count"):
+		return int(_main.get_step_count())
+	return int(_main.get("_step_count"))
+
+func _state() -> int:
+	if _main.has_method("get_state"):
+		return int(_main.get_state())
+	return int(_main.get("_state"))
+
+func _caught() -> bool:
+	if _main.has_method("is_caught"):
+		return bool(_main.is_caught())
+	return bool(_main.get("_caught"))
+
+func _holding() -> bool:
+	if _main.has_method("is_holding"):
+		return bool(_main.is_holding())
+	return bool(_main.get("_hold_active"))
+
+func _record(label: String) -> void:
+	var target := _main.get_node_or_null("StepTarget") as MeshInstance3D
+	var target_alpha := 0.0
+	var target_visible := false
+	var target_pos := Vector3.ZERO
+	if target:
+		target_visible = target.visible
+		target_pos = target.position
+		if target.material_override is StandardMaterial3D:
+			target_alpha = (target.material_override as StandardMaterial3D).albedo_color.a
+	var player := _main.get_node("Player") as Node3D
+	var big := bool(_main.get("_big_charge_active")) \
+		if _main.get("_big_charge_active") != null else false
+	var text := (
+		"f%04d %s step=%d state=%d hold=%d big=%d caught=%d "
+		+ "player=(%.4f,%.4f,%.4f) "
+		+ "bob_p=(%.5f,%.5f,%.5f) bob_r=(%.5f,%.5f,%.5f) fov=%.4f "
+		+ "head_r=(%.5f,%.5f,%.5f) "
+		+ "target=%d a=%.4f tp=(%.4f,%.4f,%.4f) "
+		+ "lfoot_p=(%.4f,%.4f,%.4f) lfoot_r=(%.4f,%.4f,%.4f) "
+		+ "rfoot_p=(%.4f,%.4f,%.4f) rfoot_r=(%.4f,%.4f,%.4f)"
+	) % [
+			_frame, label, _step_count(), _state(), int(_holding()), int(big),
+			int(_caught()),
+			player.position.x, player.position.y, player.position.z,
+			_camera_bob.position.x, _camera_bob.position.y, _camera_bob.position.z,
+			_camera_bob.rotation.x, _camera_bob.rotation.y, _camera_bob.rotation.z,
+			_camera.fov,
+			_head.rotation.x, _head.rotation.y, _head.rotation.z,
+			int(target_visible), target_alpha,
+			target_pos.x, target_pos.y, target_pos.z,
+			_left_foot.position.x, _left_foot.position.y, _left_foot.position.z,
+			_left_foot.rotation.x, _left_foot.rotation.y, _left_foot.rotation.z,
+			_right_foot.position.x, _right_foot.position.y, _right_foot.position.z,
+			_right_foot.rotation.x, _right_foot.rotation.y, _right_foot.rotation.z,
+		]
+	_lines.append(text)
+
+func _finish() -> void:
+	var path := OS.get_environment("VERIFY_OUT")
+	if path.is_empty():
+		path = "user://verify_moves_out.txt"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_error("verify_moves: cannot write " + path)
+	else:
+		file.store_string("\n".join(_lines) + "\n")
+		file.close()
+		print("verify_moves: wrote %d lines to %s" % [_lines.size(), path])
+	get_tree().quit()
