@@ -29,7 +29,7 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 @export_group("Feet scale")
 ## Scales the boot and ankle together. The rest positions are lifted so the
 ## soles still sit on the same stair surface.
-@export_range(0.8, 3.0, 0.01) var feet_scale := 1.68
+@export_range(0.8, 3.0, 0.01) var feet_scale := 1.176
 ## Moves both feet forward (camera-facing -Z) so they stay in view.
 @export_range(0.0, 0.6, 0.01) var forward_offset := 0.18
 
