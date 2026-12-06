@@ -76,20 +76,28 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return false
 	var code := event.keycode
 	var physical := event.physical_keycode
-	var top_keys := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7]
-	var pad_keys := [KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3,
-		KEY_KP_4, KEY_KP_5, KEY_KP_6, KEY_KP_7]
-	var slot := -1
-	for i in 8:
+	var top_keys := [KEY_0, KEY_1, KEY_2, KEY_3, KEY_4,
+		KEY_5, KEY_6, KEY_7, KEY_8, KEY_9]
+	var pad_keys := [KEY_KP_0, KEY_KP_1, KEY_KP_2, KEY_KP_3, KEY_KP_4,
+		KEY_KP_5, KEY_KP_6, KEY_KP_7, KEY_KP_8, KEY_KP_9]
+	var digit := -1
+	for i in 10:
 		if code == top_keys[i] or physical == top_keys[i] \
 				or code == pad_keys[i] or physical == pad_keys[i]:
-			slot = i
+			digit = i
 			break
-	if slot < 0:
+	if digit < 0:
 		return false
-	if slot == 0:
+	if digit == 0:
+		if event.shift_pressed:
+			return false
 		teleport(0, 0)
 		return true
+	var slot := digit
+	if event.shift_pressed:
+		if digit > 5:
+			return false
+		slot = 9 + digit
 	var steps: Array = _shrine.get_shrine_steps()
 	if slot > steps.size():
 		return false
@@ -130,7 +138,7 @@ func refresh(_a = null, _b = null) -> void:
 	text += "Seed: %d\n" % run_seed
 	text += "Active items: %s" % items
 	if OS.is_debug_build():
-		text += "\nTeleport: 0 start | 1-7 shrine -3"
+		text += "\nTeleport: 0 start | 1-9 shrine -3 | Shift+1-5 shrine 10-14 -3"
 	var font := _refs.debug_label.get_theme_font("font")
 	var font_size := _refs.debug_label.get_theme_font_size("font_size")
 	var max_line_width := 0.0

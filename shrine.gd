@@ -1,18 +1,20 @@
 class_name Shrine
 extends Node3D
-## Shrine manager for the 500-step biome.
+## Shrine manager for the 1000-step biome.
 ##
 ## Shrines appear every `shrine_interval` steps starting at `first_shrine_step`.
 ## Each has a hidden rock alcove, a locked countdown before choices, and its own
-## one-time item choice. The shrine nearest `save_shrine_target_step` saves an
-## in-memory checkpoint (step + active item state).
+## one-time item choice. The shrine nearest each entry in
+## `save_shrine_target_steps` saves an in-memory checkpoint (step + active item
+## state); the latest one reached is the respawn point.
 
 const Stairs := preload("res://stairs.gd")
 
 @export_group("Shrines")
 @export var first_shrine_step := 50
 @export var shrine_interval := 70
-@export var save_shrine_target_step := 250
+## Target heights for save shrines; each becomes the nearest shrine step.
+@export var save_shrine_target_steps: Array[int] = [250, 500, 750]
 @export var choice_lock_time := 1.5
 @export var save_message_time := 2.0
 @export var landing_width := 6.0
@@ -123,31 +125,25 @@ func next_shrine_step(after_step: int) -> int:
 			return int(site["step"])
 	return -1
 
-func _save_site_index() -> int:
-	var best := -1
-	var best_distance := 1 << 30
-	for i in _sites.size():
-		var distance := absi(int(_sites[i]["step"]) - save_shrine_target_step)
-		if distance < best_distance:
-			best_distance = distance
-			best = i
-	return best
-
 func _build_sites() -> void:
 	var steps := _shrine_steps()
-	var save_index := -1
+	var save_indices := _save_site_indices(steps)
 	for i in steps.size():
-		if absi(steps[i] - save_shrine_target_step) == _closest_distance(steps):
-			save_index = i
-			break
-	for i in steps.size():
-		_build_site(i, steps[i], i == save_index)
+		_build_site(i, steps[i], save_indices.has(i))
 
-func _closest_distance(steps: Array[int]) -> int:
-	var best := 1 << 30
-	for step in steps:
-		best = mini(best, absi(step - save_shrine_target_step))
-	return best
+func _save_site_indices(steps: Array[int]) -> Array[int]:
+	var indices: Array[int] = []
+	for target in save_shrine_target_steps:
+		var best := -1
+		var best_distance := 1 << 30
+		for i in steps.size():
+			var distance := absi(steps[i] - target)
+			if distance < best_distance:
+				best_distance = distance
+				best = i
+		if best >= 0 and not indices.has(best):
+			indices.append(best)
+	return indices
 
 func _build_site(index: int, step: int, is_save: bool) -> void:
 	if _stairs == null or step < 1 or step > _stairs.get_child_count():

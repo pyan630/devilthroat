@@ -82,7 +82,7 @@ func _process(_delta: float) -> void:
 	_drive()
 	_record()
 
-	if _summit_frame < 0 and _main.get_step_count() >= 500:
+	if _summit_frame < 0 and _main.get_step_count() >= Stairs.STEP_COUNT:
 		_summit_frame = _frame
 		_lines.append("f%06d EVENT summit" % _frame)
 	if _summit_frame > 0:
@@ -168,7 +168,7 @@ func _drive() -> void:
 func _break_stall() -> void:
 	_release_in = -1
 	_teleports += 1
-	var target := mini(500, _best_step + STALL_JUMP)
+	var target := mini(Stairs.STEP_COUNT, _best_step + STALL_JUMP)
 	_lines.append("f%06d EVENT teleport %d -> %d" % [_frame, _best_step, target])
 	_main.debug_teleport(target, 0)
 	_best_step = maxi(_best_step, target)

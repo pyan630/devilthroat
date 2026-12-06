@@ -1,6 +1,6 @@
 class_name ObstacleSpawner
 extends Node
-## Random obstacle spawner for the 500-step biome.
+## Random obstacle spawner for the 1000-step biome.
 ##
 ## The run seed is randomized every run. Obstacle type never repeats back to
 ## back. Obstacle spacing mixes quiet stretches with clusters and tightens with
@@ -22,7 +22,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export_group("Spawner")
 @export var enabled := true
 @export var first_step := 55
-@export var last_step := 500
+@export var last_step := 1000
 @export var obstacle_scenes: Array[PackedScene] = []
 @export var spawn_parent_path: NodePath
 
@@ -61,6 +61,8 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 
 @export_group("Difficulty")
 @export var section_length := 70
+## Darkness speed and obstacle density stop ramping at this height.
+@export var difficulty_cap_step := 500
 @export_range(0.0, 1.0, 0.01) var darkness_speed_per_section := 0.08
 
 @export_group("References")
@@ -165,43 +167,20 @@ func _spawn_from(from_step: int) -> void:
 		if obstacle.scene_file_path == GAP_PATH:
 			_gap_ranges.append(obstacle.get_reserved_range())
 
-	for step in _build_plan(from_step):
-		if step <= _covered_until or _in_reserved(step):
-			continue
-		var scene := _pick_scene(step)
-		if scene == null:
-			continue
-		if scene.resource_path == SMALL_SLIDING_ROCK_PATH:
-			var small_count := _place_small_sliding_rocks(scene, step, parent)
-			if small_count > 0:
-				_last_scene_path = scene.resource_path
-				_covered_until = step
-				_reserved_ranges.append(Vector2i(step, step))
-			continue
-		var is_wet := scene.resource_path == WET_PATH
-		if is_wet and _wet_fit_length(step) < wet_run_min:
-			scene = _pick_scene(step, WET_PATH)
-			if scene == null:
-				continue
-			is_wet = false
-		if is_wet:
-			var run_length := mini(_rng.randi_range(wet_run_min, wet_run_max), _wet_fit_length(step))
-			var placed := _place_wet_run(scene, step, run_length, parent)
-			if placed > 0:
-				_last_scene_path = scene.resource_path
-				_covered_until = step + placed - 1
-				_reserved_ranges.append(Vector2i(step, step + placed - 1))
-			continue
-		var obstacle := scene.instantiate() as Obstacle
-		obstacle.configure(
-			step, _context, silhouette_strength, silhouette_distance_steps)
-		parent.add_child(obstacle)
-		_spawned.append(obstacle)
-		var obstacle_range := _scene_range_at(obstacle, step)
-		_reserved_ranges.append(obstacle_range)
-		if scene.resource_path == GAP_PATH:
-			_gap_ranges.append(obstacle_range)
-		_last_scene_path = scene.resource_path
+	# Keep the original 1-500 gap/placement RNG pairing: build and place the
+	# capped section first, then extend. Otherwise generating the whole 1000-step
+	# plan up front would shift the placement stream for the first biome.
+	var chunks: Array[Vector2i] = []
+	if from_step <= difficulty_cap_step:
+		chunks.append(Vector2i(from_step,
+			mini(difficulty_cap_step, last_step)))
+		if last_step > difficulty_cap_step:
+			chunks.append(Vector2i(difficulty_cap_step + 1, last_step))
+	else:
+		chunks.append(Vector2i(from_step, last_step))
+	for chunk in chunks:
+		for step in _build_plan(chunk.x, chunk.y):
+			_place_plan_step(step, parent)
 
 	# Wake the obstacles that are already close to the player (a checkpoint reroll
 	# spawns next to them) and keep the distant ones asleep.
@@ -209,15 +188,54 @@ func _spawn_from(from_step: int) -> void:
 	for obstacle in _spawned:
 		obstacle.update_activity(player_step)
 
-func _build_plan(from_step: int) -> Array[int]:
+func _place_plan_step(step: int, parent: Node) -> void:
+	if step <= _covered_until or _in_reserved(step):
+		return
+	var scene := _pick_scene(step)
+	if scene == null:
+		return
+	if scene.resource_path == SMALL_SLIDING_ROCK_PATH:
+		var small_count := _place_small_sliding_rocks(scene, step, parent)
+		if small_count > 0:
+			_last_scene_path = scene.resource_path
+			_covered_until = step
+			_reserved_ranges.append(Vector2i(step, step))
+		return
+	var is_wet := scene.resource_path == WET_PATH
+	if is_wet and _wet_fit_length(step) < wet_run_min:
+		scene = _pick_scene(step, WET_PATH)
+		if scene == null:
+			return
+		is_wet = false
+	if is_wet:
+		var run_length := mini(_rng.randi_range(wet_run_min, wet_run_max),
+			_wet_fit_length(step))
+		var placed := _place_wet_run(scene, step, run_length, parent)
+		if placed > 0:
+			_last_scene_path = scene.resource_path
+			_covered_until = step + placed - 1
+			_reserved_ranges.append(Vector2i(step, step + placed - 1))
+		return
+	var obstacle := scene.instantiate() as Obstacle
+	obstacle.configure(
+		step, _context, silhouette_strength, silhouette_distance_steps)
+	parent.add_child(obstacle)
+	_spawned.append(obstacle)
+	var obstacle_range := _scene_range_at(obstacle, step)
+	_reserved_ranges.append(obstacle_range)
+	if scene.resource_path == GAP_PATH:
+		_gap_ranges.append(obstacle_range)
+	_last_scene_path = scene.resource_path
+
+func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 	var steps: Array[int] = []
 	var step := maxi(from_step, first_step)
-	while step <= last_step:
+	while step <= to_step:
 		if _near_shrine(step):
 			step += 1
 			continue
 		steps.append(step)
-		var t := clampf(float(step - first_step) / maxf(1.0, float(last_step - first_step)), 0.0, 1.0)
+		var t := clampf(float(step - first_step) / maxf(1.0, float(difficulty_cap_step - first_step)), 0.0, 1.0)
 		if _rng.randf() < quiet_chance:
 			step += _rng.randi_range(quiet_gap_min, quiet_gap_max)
 		else:
@@ -318,9 +336,11 @@ func _in_reserved(step: int) -> bool:
 
 func _wet_fit_length(start_step: int) -> int:
 	var length := 0
+	var limit_step := difficulty_cap_step if start_step <= difficulty_cap_step \
+		else last_step
 	for offset in wet_run_max:
 		var step := start_step + offset
-		if step > last_step or _near_shrine(step) or _in_reserved(step) \
+		if step > limit_step or _near_shrine(step) or _in_reserved(step) \
 				or _step_in_gap_clearance(step):
 			break
 		length += 1
@@ -421,7 +441,8 @@ func _last_scene_path_at_or_before(step: int) -> String:
 # --- Step events / difficulty --------------------------------------------
 
 func on_step_reached(step_count: int) -> void:
-	var section := get_section_number(step_count)
+	var section := mini(get_section_number(step_count),
+		get_section_number(difficulty_cap_step))
 	if _darkness:
 		_darkness.set_height_speed_multiplier(
 			1.0 + section * darkness_speed_per_section)

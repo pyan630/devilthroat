@@ -2,7 +2,7 @@ class_name Stairs
 extends Node3D
 ## Builds a straight staircase of grey boxes at runtime.
 ##
-## Keeping the 500 steps in code keeps main.tscn small and makes the stair
+## Keeping the 1000 steps in code keeps main.tscn small and makes the stair
 ## dimensions easy to change. The player controller reads the same constants.
 ##
 ## Only the steps around the player are drawn: steps further than VIEW_AHEAD in
@@ -11,7 +11,7 @@ extends Node3D
 ## a fraction of the triangles it used to while looking the same from the
 ## player's side of the ramp (the part removed is always underneath a tread).
 
-const STEP_COUNT := 500
+const STEP_COUNT := 1000
 const STEP_HEIGHT := 0.3   # rise per stair (steep)
 const STEP_DEPTH := 0.4    # tread depth
 ## Fits three exported 0.8 m lanes plus a small edge margin.
