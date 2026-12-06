@@ -65,6 +65,8 @@ var _release_rest_rotation := Vector3.ZERO
 var _release_start_x := 0.0
 var _release_target_x := 0.0
 var _release_start_t := 0.0
+var _left_guard_q := Quaternion.IDENTITY
+var _right_guard_q := Quaternion.IDENTITY
 
 func _ready() -> void:
 	left_foot.scale = Vector3.ONE * feet_scale
@@ -82,6 +84,8 @@ func _ready() -> void:
 	_right_rest = right_foot.position
 	_left_rest_rotation = left_foot.rotation
 	_right_rest_rotation = right_foot.rotation
+	_left_guard_q = left_foot.quaternion
+	_right_guard_q = right_foot.quaternion
 
 	position += Vector3(0.0, 0.0, -forward_offset)
 
@@ -164,6 +168,26 @@ func _process(_delta: float) -> void:
 		_left_rest_rotation, left_foot.rotation.x)
 	right_foot.rotation.x = _clamp_pitch(
 		_right_rest_rotation, right_foot.rotation.x)
+	_guard_foot(left_foot, _left_rest_rotation, true)
+	_guard_foot(right_foot, _right_rest_rotation, false)
+
+func _guard_foot(boot: MeshInstance3D, rest_rotation: Vector3,
+		is_left: bool) -> void:
+	var q := boot.quaternion
+	var rest_q := Quaternion.from_euler(rest_rotation)
+	var last_q := _left_guard_q if is_left else _right_guard_q
+	var limit := deg_to_rad(max_foot_pitch_deg)
+	if q.angle_to(rest_q) > limit \
+			or q.angle_to(last_q) > deg_to_rad(45.0):
+		# A wrapped tween / second rotation system tried to flip the boot.
+		# Snap to the authored stance instead of rendering a spin.
+		boot.rotation = rest_rotation
+		q = boot.quaternion
+		push_warning("foot pitch guard reset a large rotation")
+	if is_left:
+		_left_guard_q = q
+	else:
+		_right_guard_q = q
 
 func _normal_arc_velocity(t: float, rest: Vector3) -> Vector3:
 	const EPS := 0.001
