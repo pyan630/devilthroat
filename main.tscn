@@ -231,6 +231,7 @@ far = 500.0
 
 [node name="Feet" type="Node3D" parent="Player"]
 script = ExtResource("3_feet")
+feet_scale = 1.2
 
 [node name="LeftFoot" type="MeshInstance3D" parent="Player/Feet"]
 position = Vector3(-0.15, 0.05, -0.02)
