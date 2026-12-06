@@ -1,3 +1,4 @@
+class_name Lighting
 extends Node3D
 ## Moody, focused lighting for the stair climb.
 ##

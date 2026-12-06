@@ -1,3 +1,4 @@
+class_name Upgrades
 extends Node
 ## Shrine item pool and active-item effects.
 ##
@@ -17,9 +18,9 @@ extends Node
 
 var active_items: Array[ItemData] = []
 
-var _stamina: Node
-var _darkness: Node
-var _lighting: Node
+var _stamina: Stamina
+var _darkness: Darkness
+var _lighting: Lighting
 var _debug_label: Label
 var _sure_footing_stacks := 0
 var _sure_footing_charges := 0
@@ -30,9 +31,9 @@ var _adrenaline_remaining := 0
 var _last_adrenaline_section := -1
 
 func _ready() -> void:
-	_stamina = get_node_or_null(stamina_path)
-	_darkness = get_node_or_null(darkness_path)
-	_lighting = get_node_or_null(lighting_path)
+	_stamina = get_node_or_null(stamina_path) as Stamina
+	_darkness = get_node_or_null(darkness_path) as Darkness
+	_lighting = get_node_or_null(lighting_path) as Lighting
 	_debug_label = get_node_or_null(debug_label_path) as Label
 
 	if item_pool.is_empty():
@@ -43,8 +44,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	# Adrenaline reacts to the darkness crossing its threshold.
 	if _adrenaline_available and _has_adrenaline() and _darkness:
-		var level := float(_darkness.call("get_darkness_level")) \
-			if _darkness.has_method("get_darkness_level") else 0.0
+		var level := _darkness.get_darkness_level()
 		if level > 0.6:
 			_activate_adrenaline()
 
@@ -293,12 +293,12 @@ func _apply_effects() -> void:
 		ember_range += item.spotlight_range_bonus
 
 	if _stamina:
-		_stamina.call("set_max_stamina_multiplier", maxf(0.1, max_multiplier))
-		_stamina.call("set_regen_multiplier", regen_multiplier)
+		_stamina.set_max_stamina_multiplier(maxf(0.1, max_multiplier))
+		_stamina.set_regen_multiplier(regen_multiplier)
 	if _darkness:
-		_darkness.call("set_rise_speed_multiplier", maxf(0.0, darkness_multiplier))
+		_darkness.set_rise_speed_multiplier(maxf(0.0, darkness_multiplier))
 	if _lighting:
-		_lighting.call("set_ember_bonus", ember_angle, ember_range)
+		_lighting.set_ember_bonus(ember_angle, ember_range)
 
 # --- Debug label ----------------------------------------------------------
 

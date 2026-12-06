@@ -1,3 +1,4 @@
+class_name WarningCurves
 extends Control
 ## Edge warning overlays. Obstacles only report a warning state and urgency;
 ## this node handles fade-in/out, intensity and pulse.

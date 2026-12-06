@@ -1,3 +1,4 @@
+class_name Darkness
 extends CanvasLayer
 ## "Darkness chasing the player" system.
 ##

@@ -1,3 +1,4 @@
+class_name Obstacle
 extends Node3D
 ## Shared base for reusable stair obstacles.
 ##
@@ -43,11 +44,11 @@ static var _beep_samples: Dictionary = {}
 @export var beep_hz := 880.0
 @export var beep_duration := 0.12
 
-var _main: Node
-var _stairs: Node3D
-var _upgrades: Node
-var _right_arrow: Node
-var _top_arrow: Node
+var _main: GameHost
+var _stairs: Stairs
+var _upgrades: Upgrades
+var _right_arrow: WarningCurves
+var _top_arrow: WarningCurves
 var _configured := false
 var _spotlight: SpotLight3D
 
@@ -63,8 +64,9 @@ var _last_clock := 0.0
 var _sleep_clock := 0.0
 var _pending_wake := false
 
-func configure(p_step: int, p_main: Node, p_stairs: Node3D, p_upgrades: Node,
-		p_right: Node, p_top: Node, p_strength: float, p_distance: int) -> void:
+func configure(p_step: int, p_main: GameHost, p_stairs: Stairs,
+		p_upgrades: Upgrades, p_right: WarningCurves, p_top: WarningCurves,
+		p_strength: float, p_distance: int) -> void:
 	step_number = p_step
 	_main = p_main
 	_stairs = p_stairs
@@ -77,11 +79,11 @@ func configure(p_step: int, p_main: Node, p_stairs: Node3D, p_upgrades: Node,
 
 func _ready() -> void:
 	if not _configured:
-		_main = get_node_or_null(main_path)
-		_stairs = get_node_or_null(stairs_path) as Node3D
-		_upgrades = get_node_or_null(upgrades_path)
-		_right_arrow = get_node_or_null(right_arrow_path)
-		_top_arrow = get_node_or_null(top_arrow_path)
+		_main = get_node_or_null(main_path) as GameHost
+		_stairs = get_node_or_null(stairs_path) as Stairs
+		_upgrades = get_node_or_null(upgrades_path) as Upgrades
+		_right_arrow = get_node_or_null(right_arrow_path) as WarningCurves
+		_top_arrow = get_node_or_null(top_arrow_path) as WarningCurves
 	if _main:
 		_spotlight = _main.get_node_or_null("Lighting/Spotlight") as SpotLight3D
 	_last_clock = _clock()
@@ -140,6 +142,10 @@ func reset_obstacle() -> void:
 		silhouette.visible = false
 	_reset_obstacle()
 
+## Overridden by obstacles that own a stair (gaps, collapsing runs).
+func release_gap_step() -> void:
+	pass
+
 # --- Distance gating ------------------------------------------------------
 
 ## Called by the spawner/section whenever the player's step changes.
@@ -180,8 +186,7 @@ func _is_in_active_range(player_step: int) -> bool:
 func _clock() -> float:
 	if _main == null:
 		return 0.0
-	var value: Variant = _main.get("_elapsed_time")
-	return 0.0 if value == null else float(value)
+	return _main.get_elapsed_time()
 
 # --- Shared stair / spotlight helpers ------------------------------------
 
@@ -199,10 +204,10 @@ func _step_z(step: int) -> float:
 	return node.global_position.z if node else 0.0
 
 func _main_step() -> int:
-	return int(_main.get("_step_count")) if _main else 0
+	return _main.get_step_count() if _main else 0
 
 func _is_caught() -> bool:
-	return bool(_main.get("_caught")) if _main else false
+	return _main.is_caught() if _main else false
 
 func _is_in_spotlight(world_position: Vector3) -> bool:
 	if _spotlight == null:
@@ -219,7 +224,7 @@ func _is_in_spotlight(world_position: Vector3) -> bool:
 # --- Big-stride hazard helpers -------------------------------------------
 
 func is_striding_over(step: int) -> bool:
-	return bool(_main.call("is_striding_over", step)) if _main else false
+	return _main.is_striding_over(step) if _main else false
 
 ## Steps this obstacle occupies/reserves for spawner overlap checks.
 func get_reserved_range() -> Vector2i:
@@ -227,17 +232,17 @@ func get_reserved_range() -> Vector2i:
 
 func apply_hit(steps_back: int, stamina_loss: float) -> void:
 	if _main:
-		_main.call("apply_hit", steps_back, stamina_loss)
+		_main.apply_hit(steps_back, stamina_loss)
 
 ## Used by a missing stair: the fall must not be cancelled by Iron Shell.
 func apply_hit_ignore_iron(steps_back: int, stamina_loss: float) -> void:
 	if _main:
-		_main.call("apply_hit", steps_back, stamina_loss, true)
+		_main.apply_hit(steps_back, stamina_loss, true)
 
 ## Interrupt a big stride at an intermediate step, then apply the hit there.
 func apply_hit_at_step(step: int, steps_back: int, stamina_loss: float) -> void:
 	if _main:
-		_main.call("apply_hit_at_step", step, steps_back, stamina_loss)
+		_main.apply_hit_at_step(step, steps_back, stamina_loss)
 
 # --- Silhouettes ----------------------------------------------------------
 
@@ -272,21 +277,21 @@ func _update_silhouettes() -> void:
 # --- Warnings / beep ------------------------------------------------------
 
 func show_right_warning(value: bool, urgency: float = 0.0) -> void:
-	if _right_arrow and _right_arrow.has_method("set_side_warning"):
-		_right_arrow.call("set_side_warning", "right", value, urgency,
+	if _right_arrow:
+		_right_arrow.set_side_warning("right", value, urgency,
 			get_instance_id())
 
 func show_left_warning(value: bool, urgency: float = 0.0) -> void:
-	if _right_arrow and _right_arrow.has_method("set_side_warning"):
-		_right_arrow.call("set_side_warning", "left", value, urgency,
+	if _right_arrow:
+		_right_arrow.set_side_warning("left", value, urgency,
 			get_instance_id())
 
 func show_top_warning(value: bool, urgency: float = 0.0) -> void:
-	if _top_arrow and _top_arrow.has_method("set_top_warning"):
-		_top_arrow.call("set_top_warning", value, urgency, get_instance_id())
+	if _top_arrow:
+		_top_arrow.set_top_warning(value, urgency, get_instance_id())
 
 func warning_bonus() -> float:
-	return float(_upgrades.call("get_warning_bonus")) if _upgrades else 0.0
+	return _upgrades.get_warning_bonus() if _upgrades else 0.0
 
 func _build_beep() -> void:
 	_beep_player = AudioStreamPlayer.new()

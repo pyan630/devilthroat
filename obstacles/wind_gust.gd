@@ -1,3 +1,4 @@
+class_name WindGust
 extends "res://obstacles/obstacle.gd"
 ## Wind gust. A visible zone warns, then blows for a short active window. A
 ## brace latched at any point during the warning/active window cancels the push
@@ -209,7 +210,7 @@ func _process_obstacle(delta: float) -> void:
 	var caught := _is_caught()
 	var distance := absi(_main_step() - step_number)
 	var in_zone := distance <= gust_zone_radius_steps and not caught
-	var bracing := bool(_main.call("is_bracing"))
+	var bracing := _main.is_bracing()
 	var until_gust := _next_gust - _time
 
 	if (_state == WindState.IDLE or _state == WindState.PASSED) \
@@ -271,7 +272,7 @@ func _enter_active(in_zone: bool, bracing: bool) -> void:
 	_set_debug_state("active")
 
 func _end_active(in_zone: bool) -> void:
-	var braced := _braced_during or bool(_main.call("is_bracing"))
+	var braced := _braced_during or _main.is_bracing()
 	if in_zone and not braced and not _is_caught():
 		_gust()
 	_state = WindState.PASSED
@@ -291,11 +292,11 @@ func _gust() -> void:
 	var distance := absi(_main_step() - step_number)
 	if distance > gust_zone_radius_steps:
 		return
-	if bool(_main.call("is_bracing")):
+	if _main.is_bracing():
 		return
 	var push := gust_knockback
 	if _upgrades:
-		push = int(_upgrades.call("get_wind_knockback", gust_knockback))
+		push = _upgrades.get_wind_knockback(gust_knockback)
 	apply_hit(push, gust_stamina_loss)
 
 func _update_notice(in_zone: bool, bracing: bool) -> void:
@@ -370,7 +371,7 @@ func _update_zone(in_zone: bool) -> void:
 
 func _set_debug_state(state: String) -> void:
 	if _main:
-		_main.call("set_wind_debug_state", state)
+		_main.set_wind_debug_state(state)
 
 func _reset_obstacle() -> void:
 	_time = 0.0

@@ -1,4 +1,5 @@
-extends Node3D
+class_name MainGame
+extends GameHost
 ## Stepping prototype controller.
 ##
 ## The player never walks freely: tapping a foot button climbs one stair with
@@ -25,8 +26,6 @@ const PITCH_LIMIT := deg_to_rad(70.0) # cannot flip over
 enum Foot { LEFT, RIGHT }
 enum Lane { LEFT, CENTER, RIGHT }
 enum State { IDLE, STEPPING, STUMBLING }
-
-signal big_step_unaffordable
 
 @export_group("Stumble penalty")
 @export_range(0.0, 100.0, 1.0) var stumble_stamina_cost := 15.0
@@ -87,14 +86,14 @@ signal big_step_unaffordable
 @onready var head: Node3D = $Player/Head
 @onready var camera_bob: Node3D = $Player/Head/CameraBob
 @onready var camera: Camera3D = $Player/Head/CameraBob/Camera
-@onready var feet: Node = $Player/Feet
-@onready var stairs: Node3D = $Stairs
-@onready var stamina: Node = $Stamina
-@onready var darkness: Node = $DarknessLayer
-@onready var section: Node = $SectionOne
-@onready var shrine: Node = $Shrine
-@onready var obstacle_spawner: Node = $ObstacleSpawner
-@onready var upgrades: Node = $Upgrades
+@onready var feet: Feet = $Player/Feet
+@onready var stairs: Stairs = $Stairs
+@onready var stamina: Stamina = $Stamina
+@onready var darkness: Darkness = $DarknessLayer
+@onready var section: SectionOne = $SectionOne
+@onready var shrine: Shrine = $Shrine
+@onready var obstacle_spawner: ObstacleSpawner = $ObstacleSpawner
+@onready var upgrades: Upgrades = $Upgrades
 @onready var debug_label: Label = $UI/DebugPanel/DebugLabel
 @onready var _debug_panel: PanelContainer = $UI/DebugPanel
 @onready var slip_text: Label = $UI/SlipText
@@ -163,8 +162,8 @@ func _ready() -> void:
 	feet.position = _feet_base_position + Vector3(0.0, 0.0,
 		-feet_forward_offset)
 	_apply_look()
-	stamina.connect("exhausted", _on_stamina_exhausted)
-	darkness.connect("caught", _on_darkness_caught)
+	stamina.exhausted.connect(_on_stamina_exhausted)
+	darkness.caught.connect(_on_darkness_caught)
 	_capture_mouse()
 	_debug_panel.visible = OS.is_debug_build()
 	_debug_panel.visibility_changed.connect(_update_debug_label)
@@ -185,13 +184,13 @@ func _process(delta: float) -> void:
 	if _hold_active:
 		_hold_time += delta
 		_aim_lane = _target_lane_for_look()
-		feet.call("set_charge_target_x",
+		feet.set_charge_target_x(
 			_lane_offset(_aim_lane) - player.position.x)
 		var hold_needed := big_step_hold_time \
-			+ float(upgrades.call("get_big_step_charge_bonus"))
+			+ float(upgrades.get_big_step_charge_bonus())
 		var max_progress := 1.0 if _can_start_big_charge() else 0.22
 		var progress := minf(_hold_time / maxf(0.01, hold_needed), max_progress)
-		feet.call("update_charge", progress, big_step_charge_ease)
+		feet.update_charge(progress, big_step_charge_ease)
 		if not _big_charge_active and _hold_time >= hold_needed \
 				and _can_start_big_charge():
 			_begin_big_charge()
@@ -228,15 +227,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 	# The shrine is a modal choice: block look and route the step buttons to it.
-	if shrine.call("is_active"):
+	if shrine.is_active():
 		if event.is_action_pressed("ui_cancel"):
 			_release_mouse()
 		elif event.is_action_pressed("step_left"):
 			_capture_mouse()
-			shrine.call("choose", 0)
+			shrine.choose(0)
 		elif event.is_action_pressed("step_right"):
 			_capture_mouse()
-			shrine.call("choose", 1)
+			shrine.choose(1)
 		return
 
 	# Mouse look only while the cursor is captured.
@@ -296,7 +295,7 @@ func _release_mouse() -> void:
 # --- Debug teleport -------------------------------------------------------
 
 func _handle_debug_teleport(event: InputEventKey) -> bool:
-	if not OS.is_debug_build() or shrine.call("is_active"):
+	if not OS.is_debug_build() or shrine.is_active():
 		return false
 	var code := event.keycode
 	var physical := event.physical_keycode
@@ -314,7 +313,7 @@ func _handle_debug_teleport(event: InputEventKey) -> bool:
 	if slot == 0:
 		_teleport_debug(0, 0)
 		return true
-	var steps: Array = shrine.call("get_shrine_steps")
+	var steps: Array = shrine.get_shrine_steps()
 	if slot > steps.size():
 		return false
 	var target := maxi(0, int(steps[slot - 1]) - 3)
@@ -323,13 +322,13 @@ func _handle_debug_teleport(event: InputEventKey) -> bool:
 
 func _teleport_debug(target_step: int, shrine_slot: int) -> void:
 	_prepare_restart_position(target_step)
-	stamina.call("reset_stamina")
-	darkness.call("reset_darkness")
-	section.call("reset_section")
-	obstacle_spawner.call("reset_obstacles")
-	feet.call("reset_feet")
-	section.call("on_step_reached", target_step)
-	obstacle_spawner.call("on_step_reached", target_step)
+	stamina.reset_stamina()
+	darkness.reset_darkness()
+	section.reset_section()
+	obstacle_spawner.reset_obstacles()
+	feet.reset_feet()
+	section.on_step_reached(target_step)
+	obstacle_spawner.on_step_reached(target_step)
 	_update_debug_label()
 	if shrine_slot > 0:
 		_show_teleport_message("Teleported to shrine %d (step %d)" \
@@ -395,6 +394,57 @@ func _target_lane_for_look() -> int:
 func get_current_lane() -> int:
 	return _lane
 
+# --- Public run-state API -------------------------------------------------
+
+func get_step_count() -> int:
+	return _step_count
+
+func is_caught() -> bool:
+	return _caught
+
+func get_elapsed_time() -> float:
+	return _elapsed_time
+
+func get_state() -> int:
+	return _state
+
+func get_last_foot() -> int:
+	return _last_foot
+
+func get_lane() -> int:
+	return _lane
+
+func is_holding() -> bool:
+	return _hold_active
+
+func is_left_held() -> bool:
+	return _left_held
+
+func is_right_held() -> bool:
+	return _right_held
+
+func is_step_wet(step_number: int) -> bool:
+	return section.is_step_wet(step_number)
+
+func lane_offset(lane: int) -> float:
+	return _lane_offset(lane)
+
+func request_debug_refresh() -> void:
+	_update_debug_label()
+
+## Public input hooks shared by the test harness and future input node.
+func press_foot(foot: int) -> void:
+	_on_foot_pressed(foot)
+
+func release_foot(foot: int) -> void:
+	_on_foot_released(foot)
+
+func restart_after_caught() -> void:
+	_restart_after_caught()
+
+func debug_teleport(target_step: int, shrine_slot: int) -> void:
+	_teleport_debug(target_step, shrine_slot)
+
 ## Shrines use this to snap the player to the lane nearest their cube.
 func move_to_lane_nearest(world_x: float) -> void:
 	var best := int(Lane.CENTER)
@@ -454,11 +504,11 @@ func _on_foot_pressed(foot: int) -> void:
 		_begin_brace()
 		return
 
-	if _caught or shrine.call("is_active"):
+	if _caught or shrine.is_active():
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
 		return
-	if not bool(stamina.call("can_step")):
+	if not bool(stamina.can_step()):
 		return
 	if _hold_active:
 		return
@@ -488,18 +538,18 @@ func _on_foot_released(foot: int) -> void:
 
 	var held_for := _hold_time
 	var hold_needed := big_step_hold_time \
-		+ float(upgrades.call("get_big_step_charge_bonus"))
+		+ float(upgrades.get_big_step_charge_bonus())
 	_hold_active = false
 	_hold_foot = -1
 	_hold_time = 0.0
 	_end_hold_cue(false)
 	_update_debug_label()
 
-	if _caught or shrine.call("is_active"):
-		feet.call("cancel_charge")
+	if _caught or shrine.is_active():
+		feet.cancel_charge()
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
-		feet.call("cancel_charge")
+		feet.cancel_charge()
 		return
 	_request_step(foot, held_for >= hold_needed)
 
@@ -509,7 +559,7 @@ func _begin_brace() -> void:
 	_hold_time = 0.0
 	_end_hold_cue()
 	_brace_windup_left = 0.0
-	if bool(upgrades.call("has_instant_brace")):
+	if bool(upgrades.has_instant_brace()):
 		_brace_active = true
 	else:
 		_brace_active = false
@@ -534,8 +584,8 @@ func _begin_hold_cue(foot: int) -> void:
 	_big_charge_active = false
 	# The target starts at one stair, then extends to the two-stair hover point.
 	_refresh_target_preview()
-	feet.call("begin_charge", foot, big_step_charge_hover_height)
-	feet.call("set_charge_target_x",
+	feet.begin_charge(foot, big_step_charge_hover_height)
+	feet.set_charge_target_x(
 		_lane_offset(_aim_lane) - player.position.x)
 
 func _begin_big_charge() -> void:
@@ -562,7 +612,7 @@ func _can_start_big_charge() -> bool:
 		return false
 	if not _can_use_big_step():
 		return false
-	var next_shrine := int(shrine.call("next_shrine_step", _step_count))
+	var next_shrine := int(shrine.next_shrine_step(_step_count))
 	if next_shrine > _step_count and _step_count + 2 > next_shrine:
 		return false
 	return true
@@ -575,7 +625,7 @@ func _end_hold_cue(reset_foot: bool = true) -> void:
 	camera_bob.position = Vector3.ZERO
 	camera_bob.rotation = Vector3.ZERO
 	if reset_foot:
-		feet.call("cancel_charge")
+		feet.cancel_charge()
 	_refresh_target_preview()
 
 func _cancel_hold() -> void:
@@ -594,21 +644,21 @@ func _cancel_hold() -> void:
 func _request_step(foot: int, wants_big_step: bool = false) -> void:
 	# Ignore everything while stepping, stumbling, caught, exhausted, at the
 	# shrine, or at the top.
-	if _caught or shrine.call("is_active"):
-		feet.call("cancel_charge")
+	if _caught or shrine.is_active():
+		feet.cancel_charge()
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
-		feet.call("cancel_charge")
+		feet.cancel_charge()
 		return
-	if not bool(stamina.call("can_step")):
-		feet.call("cancel_charge")
+	if not bool(stamina.can_step()):
+		feet.cancel_charge()
 		return
 
 	# Same foot twice in a row: stumble instead of climbing.
 	if foot == _last_foot:
 		# Sure Footing consumes a free stumble instead of locking input.
-		if bool(upgrades.call("consume_sure_footing")):
-			feet.call("cancel_charge")
+		if bool(upgrades.consume_sure_footing()):
+			feet.cancel_charge()
 			_update_debug_label()
 			return
 		_stumble(foot)
@@ -621,7 +671,7 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 			big_step_unaffordable.emit()
 	# A shrine is a landing, never something a stride can skip.
 	if use_big_step:
-		var next_shrine := int(shrine.call("next_shrine_step", _step_count))
+		var next_shrine := int(shrine.next_shrine_step(_step_count))
 		if next_shrine > _step_count and _step_count + 2 > next_shrine:
 			use_big_step = false
 	var target_lane := clampi(_aim_lane, Lane.LEFT, Lane.RIGHT)
@@ -629,17 +679,17 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 	if use_big_step and wet:
 		# A wet big step slips. Grip Wraps lowers the chance; Sure Footing can
 		# absorb the slip entirely.
-		var slip_chance := float(upgrades.call("get_wet_big_slip_chance", wet_slip_chance))
+		var slip_chance := float(upgrades.get_wet_big_slip_chance(wet_slip_chance))
 		if randf() < slip_chance:
-			if not bool(upgrades.call("consume_sure_footing")):
+			if not bool(upgrades.consume_sure_footing()):
 				_slip(foot)
 			_update_debug_label()
 			return
 	if not use_big_step and wet \
-			and float(stamina.get("_time_since_step")) < wet_normal_slip_interval \
-			and not bool(upgrades.call("has_wet_normal_slip_immunity")):
+			and stamina.get_time_since_step() < wet_normal_slip_interval \
+			and not bool(upgrades.has_wet_normal_slip_immunity()):
 		# Wet normal steps also slip when rushed faster than the cadence.
-		if not bool(upgrades.call("consume_sure_footing")):
+		if not bool(upgrades.consume_sure_footing()):
 			_slip(foot)
 		_update_debug_label()
 		return
@@ -649,10 +699,10 @@ func _request_step(foot: int, wants_big_step: bool = false) -> void:
 func _can_use_big_step() -> bool:
 	if _step_count + 2 > Stairs.STEP_COUNT:
 		return false
-	var cost := float(upgrades.call("get_big_step_stamina_multiplier",
+	var cost := float(upgrades.get_big_step_stamina_multiplier(
 		big_step_stamina_multiplier))
-	return bool(stamina.call("can_afford_step", cost)) \
-		or bool(upgrades.call("has_adrenaline_free_step"))
+	return bool(stamina.can_afford_step(cost)) \
+		or bool(upgrades.has_adrenaline_free_step())
 
 ## True while a big stride is currently crossing an intermediate step.
 func is_striding_over(step_number: int) -> bool:
@@ -682,7 +732,7 @@ func interrupt_stride_at(step_number: int) -> void:
 	_stride_end = -1
 	_reset_fov()
 	_refresh_target_preview()
-	feet.call("reset_feet")
+	feet.reset_feet()
 	_update_debug_label()
 
 ## Called by boulder/rock scenes when a stride crosses their step during a hit.
@@ -692,7 +742,7 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 	apply_hit(steps_back, stamina_loss, ignore_iron_shell)
 
 func _is_current_step_wet() -> bool:
-	return bool(section.call("is_step_wet", _step_count))
+	return bool(section.is_step_wet(_step_count))
 
 func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 		target_lane: int = int(Lane.CENTER)) -> void:
@@ -714,19 +764,19 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	# Adrenaline makes the next few steps free.
 	var stamina_multiplier := 1.0
 	if is_big_step:
-		stamina_multiplier = float(upgrades.call("get_big_step_stamina_multiplier",
+		stamina_multiplier = float(upgrades.get_big_step_stamina_multiplier(
 			big_step_stamina_multiplier))
 	else:
-		stamina_multiplier = float(upgrades.call("get_normal_step_cost_multiplier"))
-	var free_step := bool(upgrades.call("consume_adrenaline_steps", step_size))
+		stamina_multiplier = float(upgrades.get_normal_step_cost_multiplier())
+	var free_step := bool(upgrades.consume_adrenaline_steps(step_size))
 	if not free_step:
-		stamina.call("consume_step", stamina_multiplier)
+		stamina.consume_step(stamina_multiplier)
 	for i in step_size:
-		darkness.call("on_step_taken")
-	var step_time: float = STEP_TIME * float(stamina.call("get_step_time_scale"))
+		darkness.on_step_taken()
+	var step_time: float = STEP_TIME * float(stamina.get_step_time_scale())
 	if is_big_step:
 		step_time *= big_step_time_multiplier
-	var heaviness: float = float(stamina.call("get_heaviness"))
+	var heaviness: float = float(stamina.get_heaviness())
 
 	# Move exactly one or two stairs up and forward, sliding into the target lane.
 	var target := _start_position + Vector3(
@@ -741,10 +791,10 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 
 	_play_step_bob(foot, step_time, heaviness)
 	if is_big_step:
-		feet.call("play_big_step", foot, step_time,
+		feet.play_big_step(foot, step_time,
 			big_step_foot_arc_height, big_step_foot_reach, step_size)
 	else:
-		feet.call("play_step", foot, step_time)
+		feet.play_step(foot, step_time)
 
 func _on_step_finished() -> void:
 	if _state == State.STEPPING:
@@ -755,13 +805,13 @@ func _on_step_finished() -> void:
 	_reset_fov()
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
-		darkness.call("set_paused", true)
+		darkness.set_paused(true)
 
 	# Section 1 fixed hazards, random spawner hazards, and the shrine.
-	section.call("on_step_reached", _step_count)
-	obstacle_spawner.call("on_step_reached", _step_count)
-	shrine.call("on_step_reached", _step_count)
-	upgrades.call("on_step_reached", _step_count)
+	section.on_step_reached(_step_count)
+	obstacle_spawner.on_step_reached(_step_count)
+	shrine.on_step_reached(_step_count)
+	upgrades.on_step_reached(_step_count)
 	_update_debug_label()
 
 func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
@@ -789,7 +839,7 @@ func _play_step_bob(foot: int, duration: float, heaviness: float) -> void:
 		var lift_time := duration * 0.35
 		var dip_time := duration * 0.35
 		var settle_time := duration - lift_time - dip_time
-		var dip := -float(stamina.get("low_camera_dip")) * heaviness
+		var dip := -stamina.low_camera_dip * heaviness
 		_bob_tween.tween_property(camera_bob, "position:y", STEP_LIFT, lift_time)
 		_bob_tween.parallel().tween_property(camera_bob, "rotation:z", tilt, lift_time)
 		_bob_tween.tween_property(camera_bob, "position:y", dip, dip_time)
@@ -843,7 +893,7 @@ func _reset_fov() -> void:
 
 ## Hold-driven preview. Hidden by default; the optional turn preview is separate.
 func _refresh_target_preview() -> void:
-	if _state != State.IDLE or _caught or shrine.call("is_active") \
+	if _state != State.IDLE or _caught or shrine.is_active() \
 			or _step_count >= Stairs.STEP_COUNT:
 		_hide_step_target()
 		return
@@ -861,7 +911,7 @@ func _refresh_target_preview() -> void:
 		return
 	_aim_lane = _target_lane_for_look()
 	if _hold_active:
-		feet.call("set_charge_target_x",
+		feet.set_charge_target_x(
 			_lane_offset(_aim_lane) - player.position.x)
 	var was_active := _target_preview_active
 	_show_step_target(target_step, _aim_lane)
@@ -983,8 +1033,8 @@ func _stumble(foot: int) -> void:
 	_hide_step_target()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
 	# Footing is consumed in _request_step before this function is reached.
-	stamina.call("drain", stumble_stamina_cost)
-	darkness.call("add_stumble_penalty", stumble_darkness_gain)
+	stamina.drain(stumble_stamina_cost)
+	darkness.add_stumble_penalty(stumble_darkness_gain)
 
 	# The added darkness can itself reach the catch threshold.
 	if _caught:
@@ -993,7 +1043,7 @@ func _stumble(foot: int) -> void:
 	_state = State.STUMBLING
 	_update_debug_label()
 	_play_stumble_wobble(foot)
-	feet.call("play_stumble", foot)
+	feet.play_stumble(foot)
 
 	# Ignore all step input for the lockout period.
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
@@ -1021,8 +1071,8 @@ func _play_stumble_wobble(foot: int) -> void:
 func _slip(foot: int) -> void:
 	_cancel_hold()
 	_hide_step_target()
-	stamina.call("drain", stumble_stamina_cost)
-	darkness.call("add_stumble_penalty", stumble_darkness_gain)
+	stamina.drain(stumble_stamina_cost)
+	darkness.add_stumble_penalty(stumble_darkness_gain)
 	if _caught:
 		return
 
@@ -1030,7 +1080,7 @@ func _slip(foot: int) -> void:
 	_update_debug_label()
 	_show_slip_text()
 	_play_slip_camera(foot)
-	feet.call("play_slip", foot)
+	feet.play_slip(foot)
 
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
 	_state = State.IDLE
@@ -1077,8 +1127,8 @@ func _on_stamina_exhausted() -> void:
 	if _sag_tween and _sag_tween.is_valid():
 		_sag_tween.kill()
 
-	var sag := float(stamina.get("exhausted_camera_sag"))
-	var duration := float(stamina.get("catch_breath_time"))
+	var sag := stamina.exhausted_camera_sag
+	var duration := stamina.catch_breath_time
 	var sag_time := maxf(0.05, minf(0.25, duration * 0.3))
 	_sag_tween = create_tween()
 	_sag_tween.tween_property(head, "position:y",
@@ -1102,12 +1152,12 @@ func _on_darkness_caught() -> void:
 ## the stamina cost; the camera jolt still happens. The gap fall passes
 ## ignore_iron_shell=true because standing on a missing stair is invalid.
 func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = false) -> void:
-	if _caught or shrine.call("is_active"):
+	if _caught or shrine.is_active():
 		return
 
 	_cancel_hold()
 	_hide_step_target()
-	var blocked := false if ignore_iron_shell else bool(upgrades.call("consume_iron_shell"))
+	var blocked := false if ignore_iron_shell else bool(upgrades.consume_iron_shell())
 	_reset_fov()
 	if steps_back > 0 and not blocked:
 		if _step_tween and _step_tween.is_valid():
@@ -1123,10 +1173,10 @@ func apply_hit(steps_back: int, stamina_loss: float, ignore_iron_shell: bool = f
 		_stride_start = -1
 		_stride_end = -1
 		_state = State.IDLE
-		feet.call("reset_feet")
+		feet.reset_feet()
 
 	_play_camera_jolt()
-	stamina.call("drain", stamina_loss)
+	stamina.drain(stamina_loss)
 	_update_debug_label()
 
 ## Shrine calls this before turning the camera left.
@@ -1178,35 +1228,35 @@ func _play_camera_jolt() -> void:
 # --- Restart --------------------------------------------------------------
 
 func _restart_after_caught() -> void:
-	if bool(shrine.call("has_checkpoint")):
+	if bool(shrine.has_checkpoint()):
 		_restart_at_checkpoint()
 	else:
 		_restart_from_bottom()
 
 func _restart_from_bottom() -> void:
 	_prepare_restart_position(0)
-	upgrades.call("reset_upgrades")
-	section.call("reset_section")
-	obstacle_spawner.call("reseed_run")
-	shrine.call("reset_shrine")
-	feet.call("reset_feet")
-	stamina.call("reset_stamina")
-	darkness.call("reset_darkness")
-	obstacle_spawner.call("on_step_reached", 0)
+	upgrades.reset_upgrades()
+	section.reset_section()
+	obstacle_spawner.reseed_run()
+	shrine.reset_shrine()
+	feet.reset_feet()
+	stamina.reset_stamina()
+	darkness.reset_darkness()
+	obstacle_spawner.on_step_reached(0)
 	_capture_mouse()
 	_update_debug_label()
 
 func _restart_at_checkpoint() -> void:
-	var checkpoint: int = int(shrine.call("checkpoint_step"))
+	var checkpoint: int = shrine.checkpoint_step()
 	_prepare_restart_position(checkpoint)
-	upgrades.call("restore_save_state", shrine.call("checkpoint_items"))
-	section.call("reset_section")
-	obstacle_spawner.call("reroll_after", checkpoint)
-	shrine.call("prepare_checkpoint_restart", checkpoint)
-	feet.call("reset_feet")
-	stamina.call("reset_stamina")
-	darkness.call("reset_darkness")
-	obstacle_spawner.call("on_step_reached", checkpoint)
+	upgrades.restore_save_state(shrine.checkpoint_items())
+	section.reset_section()
+	obstacle_spawner.reroll_after(checkpoint)
+	shrine.prepare_checkpoint_restart(checkpoint)
+	feet.reset_feet()
+	stamina.reset_stamina()
+	darkness.reset_darkness()
+	obstacle_spawner.on_step_reached(checkpoint)
 	_capture_mouse()
 	_update_debug_label()
 
@@ -1255,9 +1305,9 @@ func _update_debug_label() -> void:
 		return
 	var run_seed := 0
 	if obstacle_spawner:
-		run_seed = int(obstacle_spawner.get("run_seed"))
+		run_seed = obstacle_spawner.run_seed
 	var item_names: Array[String] = []
-	for item in upgrades.get("active_items"):
+	for item in upgrades.active_items:
 		item_names.append(item.display_name)
 	var items := "none" if item_names.is_empty() else ", ".join(item_names)
 	var text := "Step: %d / %d\n" % [_step_count, Stairs.STEP_COUNT]

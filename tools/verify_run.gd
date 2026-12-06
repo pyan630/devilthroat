@@ -20,12 +20,12 @@ const STEP_INTERVAL := 0.45
 const STALL_FRAMES := 240
 const STALL_JUMP := 6
 
-var _main: Node
-var _spawner: Node
-var _shrine: Node
-var _stamina: Node
-var _darkness: Node
-var _upgrades: Node
+var _main: MainGame
+var _spawner: ObstacleSpawner
+var _shrine: Shrine
+var _stamina: Stamina
+var _darkness: Darkness
+var _upgrades: Upgrades
 
 var _lines: PackedStringArray = []
 var _frame := 0
@@ -50,19 +50,19 @@ var _teleports := 0
 
 func _ready() -> void:
 	seed(SEED)
-	_main = load("res://main.tscn").instantiate()
+	_main = load("res://main.tscn").instantiate() as MainGame
 	add_child(_main)
-	_spawner = _main.get_node("ObstacleSpawner")
-	_shrine = _main.get_node("Shrine")
-	_stamina = _main.get_node("Stamina")
-	_darkness = _main.get_node("DarknessLayer")
-	_upgrades = _main.get_node("Upgrades")
+	_spawner = _main.get_node("ObstacleSpawner") as ObstacleSpawner
+	_shrine = _main.get_node("Shrine") as Shrine
+	_stamina = _main.get_node("Stamina") as Stamina
+	_darkness = _main.get_node("DarknessLayer") as Darkness
+	_upgrades = _main.get_node("Upgrades") as Upgrades
 	# Run after main.gd's own _process so the harness sees the same frame clock
 	# the game's deferred spawn does.
 	process_priority = 100
 	# Directory listing order is not guaranteed; canonicalise the item pool so
 	# shrine draws are reproducible. This only affects the harness.
-	_upgrades.get("item_pool").sort_custom(func(a: Object, b: Object) -> bool:
+	_upgrades.item_pool.sort_custom(func(a: ItemData, b: ItemData) -> bool:
 		return str(a.id) < str(b.id))
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
@@ -82,7 +82,7 @@ func _process(_delta: float) -> void:
 	_drive()
 	_record()
 
-	if _summit_frame < 0 and int(_main.get("_step_count")) >= 500:
+	if _summit_frame < 0 and _main.get_step_count() >= 500:
 		_summit_frame = _frame
 		_lines.append("f%06d EVENT summit" % _frame)
 	if _summit_frame > 0:
@@ -97,70 +97,70 @@ func _process(_delta: float) -> void:
 
 func _drive() -> void:
 	# Track the furthest step so a hazard feedback loop cannot stall the run.
-	var step := int(_main.get("_step_count"))
+	var step := _main.get_step_count()
 	if step > _best_step:
 		_best_step = step
 		_stall = 0
 	else:
 		_stall += 1
-	if _stall > STALL_FRAMES and not bool(_main.get("_caught")) \
-			and not bool(_shrine.call("is_active")):
+	if _stall > STALL_FRAMES and not _main.is_caught() \
+			and not _shrine.is_active():
 		_break_stall()
 		return
 
 	if _release_in > 0:
 		_release_in -= 1
 		if _release_in == 0:
-			_main.call("_on_foot_released", _press_foot)
+			_main.release_foot(_press_foot)
 		return
 
-	var caught := bool(_main.get("_caught"))
+	var caught := _main.is_caught()
 	if caught and not _was_caught:
 		_catches += 1
 		_lines.append("f%06d EVENT caught step=%d" % [_frame,
-			int(_main.get("_step_count"))])
+			_main.get_step_count()])
 	_was_caught = caught
 	if caught:
 		# "Press any step button to restart".
 		if _frame % 10 == 0:
 			_restarts += 1
-			_main.call("_restart_after_caught")
+			_main.restart_after_caught()
 		return
 
-	var shrine_active := bool(_shrine.call("is_active"))
+	var shrine_active := _shrine.is_active()
 	if shrine_active and not _shrine_was_active:
 		_shrine_opens += 1
 		_lines.append("f%06d EVENT shrine_open step=%d" % [_frame,
-			int(_main.get("_step_count"))])
+			_main.get_step_count()])
 	_shrine_was_active = shrine_active
 	if shrine_active:
 		# Wait for the countdown to unlock, then always take the left choice.
-		if not bool(_shrine.get("_locked")) and not bool(_shrine.get("_chosen")) \
+		if not _shrine.is_locked() and not _shrine.is_chosen() \
 				and _frame % 20 == 0:
-			var choices: Array = _shrine.get("_choices")
+			var choices := _shrine.get_choices()
 			var names: Array[String] = []
 			for choice in choices:
 				names.append(str(choice.display_name))
 			_shrine_choices.append("step=%d %s" % [
-				int(_main.get("_step_count")), ",".join(names)])
+				_main.get_step_count(), ",".join(names)])
 			_lines.append("f%06d EVENT shrine_choose %s" % [_frame,
 				",".join(names)])
-			_shrine.call("choose", 0)
+			_shrine.choose(0)
 		return
 
-	if int(_main.get("_state")) != 0:
+	if _main.get_state() != 0:
 		return
-	if bool(_main.get("_hold_active")) or bool(_main.get("_brace_active")):
+	if _main.is_holding() or _main.is_bracing():
 		return
-	if bool(_main.get("_left_held")) or bool(_main.get("_right_held")):
+	if _main.is_left_held() or _main.is_right_held():
 		return
-	if float(_stamina.get("_time_since_step")) < STEP_INTERVAL:
+	if _stamina.get_time_since_step() < STEP_INTERVAL:
 		return
 
 	# Alternate feet so the controller never trips its own stumble rule.
-	var last_foot := int(_main.get("_last_foot"))
+	var last_foot := _main.get_last_foot()
 	_press_foot = 0 if last_foot != 0 else 1
-	_main.call("_on_foot_pressed", _press_foot)
+	_main.press_foot(_press_foot)
 	# Four frames (0.066 s) is well under the big-step hold time.
 	_release_in = 4
 
@@ -170,20 +170,14 @@ func _break_stall() -> void:
 	_teleports += 1
 	var target := mini(500, _best_step + STALL_JUMP)
 	_lines.append("f%06d EVENT teleport %d -> %d" % [_frame, _best_step, target])
-	_main.call("_teleport_debug", target, 0)
+	_main.debug_teleport(target, 0)
 	_best_step = maxi(_best_step, target)
 	_stall = 0
 
 func _reseed() -> void:
 	# The spawner randomises its seed in _ready and plans on the next idle frame;
 	# replace both so the plan depends only on SEED.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = SEED
-	_spawner.set("_rng", rng)
-	_spawner.set("run_seed", SEED)
-	_spawner.call("_clear_all")
-	_spawner.set("_last_scene_path", "")
-	_spawner.call("_spawn_from", int(_spawner.get("first_step")))
+	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	# Seed the global RNG only once the world is built, so nothing that happened
 	# during setup (which is randomised) can shift the stream.
 	seed(SEED)
@@ -192,18 +186,20 @@ func _reseed() -> void:
 
 func _dump_plan() -> void:
 	_lines.append("SEED %d" % SEED)
-	var spawned: Array = _spawner.get("_spawned")
+	var spawned := _spawner.get_spawned()
 	_lines.append("SPAWN_COUNT %d" % spawned.size())
 	for obstacle in spawned:
 		var path := str(obstacle.scene_file_path).get_file()
+		var lane_text := "<null>"
+		if obstacle is SmallSlidingRock:
+			lane_text = str((obstacle as SmallSlidingRock).target_lane)
 		_lines.append("SPAWN %s step=%d lane=%s range=%s" % [
-			path, int(obstacle.get("step_number")),
-			str(obstacle.get("target_lane")),
-			str(obstacle.call("get_reserved_range"))])
-	_lines.append("SHRINES %s" % str(_shrine.call("get_shrine_steps")))
-	_lines.append("CHECKPOINT_STEP %d" % int(_shrine.call("checkpoint_step")))
+			path, obstacle.step_number, lane_text,
+			str(obstacle.get_reserved_range())])
+	_lines.append("SHRINES %s" % str(_shrine.get_shrine_steps()))
+	_lines.append("CHECKPOINT_STEP %d" % _shrine.checkpoint_step())
 	var pool_ids: Array[String] = []
-	for item in _upgrades.get("item_pool"):
+	for item in _upgrades.item_pool:
 		pool_ids.append(str(item.id))
 	_lines.append("POOL %s" % ",".join(pool_ids))
 	_dump_stairs()
@@ -213,7 +209,7 @@ func _dump_plan() -> void:
 
 ## The walkable/visible upper surface of every step must not move.
 func _dump_stairs() -> void:
-	var stairs: Node3D = _main.get_node("Stairs")
+	var stairs := _main.get_node("Stairs") as Stairs
 	_lines.append("STEP_COUNT %d" % stairs.get_child_count())
 	for index in stairs.get_child_count():
 		var node := stairs.get_child(index) as MeshInstance3D
@@ -229,7 +225,7 @@ func _dump_stairs() -> void:
 			box.size.x])
 
 func _count_visible_steps() -> int:
-	var stairs: Node3D = _main.get_node("Stairs")
+	var stairs := _main.get_node("Stairs") as Stairs
 	var count := 0
 	for index in stairs.get_child_count():
 		var node := stairs.get_child(index) as MeshInstance3D
@@ -258,28 +254,27 @@ func _beep_report() -> String:
 			contents[hash(player.stream.data)] = true
 	return "%d players / %d sample sets" % [players, contents.size()]
 
-func _all_obstacles() -> Array[Node]:
-	var result: Array[Node] = []
-	var spawner: Array = _spawner.get("_spawned")
-	for obstacle in spawner:
+func _all_obstacles() -> Array[Obstacle]:
+	var result: Array[Obstacle] = []
+	for obstacle in _spawner.get_spawned():
 		if is_instance_valid(obstacle):
 			result.append(obstacle)
-	var section: Array = _main.get_node("SectionOne").get("_fixed_obstacles")
-	for obstacle in section:
+	var section := _main.get_node("SectionOne") as SectionOne
+	for obstacle in section.get_fixed_obstacles():
 		if is_instance_valid(obstacle):
 			result.append(obstacle)
 	return result
 
 func _record() -> void:
 	var sig := "%d|%d|%d|%d|%d|%d|%d|%d" % [
-		int(_main.get("_step_count")),
-		int(_main.get("_lane")),
-		int(_main.get("_last_foot")),
-		roundi(float(_stamina.call("get_stamina_value"))),
-		roundi(float(_darkness.call("get_darkness_level")) * 100.0),
-		int(bool(_main.get("_caught"))),
-		int(_main.get("_state")),
-		int(bool(_shrine.call("is_active"))),
+		_main.get_step_count(),
+		_main.get_lane(),
+		_main.get_last_foot(),
+		roundi(_stamina.get_stamina_value()),
+		roundi(_darkness.get_darkness_level() * 100.0),
+		int(_main.is_caught()),
+		_main.get_state(),
+		int(_shrine.is_active()),
 	]
 	if sig == _last_sig:
 		return
@@ -291,19 +286,19 @@ func _finish() -> void:
 		return
 	_wrote = true
 	_lines.append("METRIC visible_at_end=%d" % _count_visible_steps())
-	var stairs: Node3D = _main.get_node("Stairs")
+	var stairs := _main.get_node("Stairs") as Stairs
 	_lines.append("METRIC stairs_window=%s hidden=%d" % [
-		str([stairs.get("_window_from"), stairs.get("_window_to")]),
-		(stairs.get("_hidden") as Dictionary).size()])
+		str([stairs.get_window_from(), stairs.get_window_to()]),
+		stairs.get_hidden_count()])
 	_lines.append("METRIC processing_at_end=%d" % _count_processing())
 	_lines.append("SUMMARY frames=%d steps=%d summit_frame=%d catches=%d "
-		% [_frame, int(_main.get("_step_count")), _summit_frame, _catches])
+		% [_frame, _main.get_step_count(), _summit_frame, _catches])
 	_lines.append("SUMMARY restarts=%d shrine_opens=%d teleports=%d"
 		% [_restarts, _shrine_opens, _teleports])
 	_lines.append("SUMMARY shrine_choices=%s" % str(_shrine_choices))
 	_lines.append("SUMMARY checkpoint=%d has_checkpoint=%s" % [
-		int(_shrine.call("checkpoint_step")),
-		str(_shrine.call("has_checkpoint"))])
+		_shrine.checkpoint_step(),
+		str(_shrine.has_checkpoint())])
 	var path := OS.get_environment("VERIFY_OUT")
 	if path.is_empty():
 		path = "user://verify_out.txt"

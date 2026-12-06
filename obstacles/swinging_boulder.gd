@@ -1,3 +1,4 @@
+class_name SwingingBoulder
 extends "res://obstacles/obstacle.gd"
 ## Swinging boulder. The player is hit while standing on the boulder step, or
 ## while a big stride is crossing it at the hit angle. A stride that crosses the

@@ -1,3 +1,4 @@
+class_name ObstacleSpawner
 extends Node
 ## Random obstacle spawner for the 500-step biome.
 ##
@@ -77,14 +78,14 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 
 var run_seed := 0
 var _rng := RandomNumberGenerator.new()
-var _main: Node
-var _stairs: Node3D
-var _upgrades: Node
-var _right_arrow: Node
-var _top_arrow: Node
-var _shrine: Node
-var _darkness: Node
-var _spawned: Array[Node] = []
+var _main: GameHost
+var _stairs: Stairs
+var _upgrades: Upgrades
+var _right_arrow: WarningCurves
+var _top_arrow: WarningCurves
+var _shrine: Shrine
+var _darkness: Darkness
+var _spawned: Array[Obstacle] = []
 var _scenes: Array[PackedScene] = []
 ## Per scene file: min_spawn_step and the reserved-range offsets. Obstacle scenes
 ## never change these at runtime, so a probe instance is only ever built once.
@@ -98,15 +99,15 @@ var _gap_ranges: Array[Vector2i] = []
 func _ready() -> void:
 	_rng.randomize()
 	run_seed = _rng.seed
-	_main = get_node_or_null(main_path)
-	_stairs = get_node_or_null(stairs_path) as Node3D
-	_upgrades = get_node_or_null(upgrades_path)
-	_right_arrow = get_node_or_null(right_arrow_path)
-	_top_arrow = get_node_or_null(top_arrow_path)
-	_shrine = get_node_or_null(shrine_path)
-	_darkness = get_node_or_null(darkness_path)
+	_main = get_node_or_null(main_path) as GameHost
+	_stairs = get_node_or_null(stairs_path) as Stairs
+	_upgrades = get_node_or_null(upgrades_path) as Upgrades
+	_right_arrow = get_node_or_null(right_arrow_path) as WarningCurves
+	_top_arrow = get_node_or_null(top_arrow_path) as WarningCurves
+	_shrine = get_node_or_null(shrine_path) as Shrine
+	_darkness = get_node_or_null(darkness_path) as Darkness
 	if _shrine:
-		_shrine_steps.assign(_shrine.call("get_shrine_steps"))
+		_shrine_steps.assign(_shrine.get_shrine_steps())
 	_scenes = obstacle_scenes if not obstacle_scenes.is_empty() else DEFAULT_SCENES
 	_cache_scene_info()
 	if enabled:
@@ -126,15 +127,14 @@ func _cache_scene_info() -> void:
 		var path := scene.resource_path
 		if _scene_info.has(path):
 			continue
-		var probe := scene.instantiate()
-		var min_step := int(probe.get("min_spawn_step"))
+		var probe := scene.instantiate() as Obstacle
+		var min_step := probe.min_spawn_step
 		var low := 0
 		var high := 0
-		if probe.has_method("get_reserved_range"):
-			probe.set("step_number", 0)
-			var reserved: Vector2i = probe.call("get_reserved_range")
-			low = reserved.x
-			high = reserved.y
+		probe.step_number = 0
+		var reserved := probe.get_reserved_range()
+		low = reserved.x
+		high = reserved.y
 		probe.free()
 		_scene_info[path] = {"min_step": min_step, "low": low, "high": high}
 
@@ -150,9 +150,9 @@ func _spawn_from(from_step: int) -> void:
 	_reserved_ranges.clear()
 	_gap_ranges.clear()
 	for obstacle in _spawned:
-		_reserved_ranges.append(obstacle.call("get_reserved_range"))
+		_reserved_ranges.append(obstacle.get_reserved_range())
 		if obstacle.scene_file_path == GAP_PATH:
-			_gap_ranges.append(obstacle.call("get_reserved_range"))
+			_gap_ranges.append(obstacle.get_reserved_range())
 
 	for step in _build_plan(from_step):
 		if step <= _covered_until or _in_reserved(step):
@@ -181,8 +181,8 @@ func _spawn_from(from_step: int) -> void:
 				_covered_until = step + placed - 1
 				_reserved_ranges.append(Vector2i(step, step + placed - 1))
 			continue
-		var obstacle := scene.instantiate()
-		obstacle.call("configure",
+		var obstacle := scene.instantiate() as Obstacle
+		obstacle.configure(
 			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
 			silhouette_strength, silhouette_distance_steps)
 		parent.add_child(obstacle)
@@ -195,9 +195,9 @@ func _spawn_from(from_step: int) -> void:
 
 	# Wake the obstacles that are already close to the player (a checkpoint reroll
 	# spawns next to them) and keep the distant ones asleep.
-	var player_step := int(_main.get("_step_count")) if _main else 0
+	var player_step := _main.get_step_count() if _main else 0
 	for obstacle in _spawned:
-		obstacle.call("update_activity", player_step)
+		obstacle.update_activity(player_step)
 
 func _build_plan(from_step: int) -> Array[int]:
 	var steps: Array[int] = []
@@ -254,10 +254,8 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 			return scene
 	return eligible[eligible.size() - 1]
 
-func _scene_range_at(instance: Node, step: int) -> Vector2i:
-	if instance.has_method("get_reserved_range"):
-		return instance.call("get_reserved_range")
-	return Vector2i(step, step)
+func _scene_range_at(instance: Obstacle, step: int) -> Vector2i:
+	return instance.get_reserved_range()
 
 func _range_blocked(reserved: Vector2i) -> bool:
 	for existing in _reserved_ranges:
@@ -319,7 +317,7 @@ func _wet_fit_length(start_step: int) -> int:
 	return length
 
 func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: Node) -> int:
-	var section := _main.get_node_or_null("SectionOne") if _main else null
+	var section := _main.get_node_or_null("SectionOne") as SectionOne if _main else null
 	var placed := 0
 	for offset in length:
 		var step := start_step + offset
@@ -328,9 +326,9 @@ func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: No
 		if step_node == null or step_node.mesh == null:
 			continue
 		if section:
-			section.call("register_wet_step", step)
-		var wet := scene.instantiate()
-		wet.call("configure",
+			section.register_wet_step(step)
+		var wet := scene.instantiate() as Obstacle
+		wet.configure(
 			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
 			silhouette_strength, silhouette_distance_steps)
 		parent.add_child(wet)
@@ -352,11 +350,11 @@ func _place_small_sliding_rocks(scene: PackedScene, step: int, parent: Node) -> 
 	else:
 		lanes = [_rng.randi_range(0, 2)]
 	for lane in lanes:
-		var rock := scene.instantiate()
-		rock.call("configure",
+		var rock := scene.instantiate() as SmallSlidingRock
+		rock.configure(
 			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
 			silhouette_strength, silhouette_distance_steps)
-		rock.set("target_lane", lane)
+		rock.target_lane = lane
 		parent.add_child(rock)
 		_spawned.append(rock)
 	return lanes.size()
@@ -383,34 +381,34 @@ func _clear_all() -> void:
 	for obstacle in _spawned:
 		_remove_wet_registration(obstacle)
 		if obstacle.scene_file_path == GAP_PATH:
-			obstacle.call("release_gap_step")
+			obstacle.release_gap_step()
 		obstacle.queue_free()
 	_spawned.clear()
 	_gap_ranges.clear()
 
 func _clear_after(step: int) -> void:
-	var kept: Array[Node] = []
+	var kept: Array[Obstacle] = []
 	for obstacle in _spawned:
-		if int(obstacle.get("step_number")) > step:
+		if obstacle.step_number > step:
 			_remove_wet_registration(obstacle)
 			if obstacle.scene_file_path == GAP_PATH:
-				obstacle.call("release_gap_step")
+				obstacle.release_gap_step()
 			obstacle.queue_free()
 		else:
 			kept.append(obstacle)
 	_spawned = kept
 
-func _remove_wet_registration(obstacle: Node) -> void:
+func _remove_wet_registration(obstacle: Obstacle) -> void:
 	if obstacle.scene_file_path != "res://obstacles/wet_step.tscn":
 		return
-	var section := _main.get_node_or_null("SectionOne") if _main else null
+	var section := _main.get_node_or_null("SectionOne") as SectionOne if _main else null
 	if section:
-		section.call("unregister_wet_step", int(obstacle.get("step_number")))
+		section.unregister_wet_step(obstacle.step_number)
 
 func _last_scene_path_at_or_before(step: int) -> String:
 	var result := ""
 	for obstacle in _spawned:
-		if int(obstacle.get("step_number")) <= step:
+		if obstacle.step_number <= step:
 			result = obstacle.scene_file_path
 	return result
 
@@ -419,15 +417,29 @@ func _last_scene_path_at_or_before(step: int) -> String:
 func on_step_reached(step_count: int) -> void:
 	var section := get_section_number(step_count)
 	if _darkness:
-		_darkness.call("set_height_speed_multiplier",
+		_darkness.set_height_speed_multiplier(
 			1.0 + section * darkness_speed_per_section)
 	for obstacle in _spawned:
-		obstacle.call("update_activity", step_count)
-		obstacle.call("on_step_reached", step_count)
+		obstacle.update_activity(step_count)
+		obstacle.on_step_reached(step_count)
 
 func get_section_number(step_count: int) -> int:
 	return int(step_count / maxi(1, section_length)) + 1
 
 func reset_obstacles() -> void:
 	for obstacle in _spawned:
-		obstacle.call("reset_obstacle")
+		obstacle.reset_obstacle()
+
+# --- Deterministic test hooks (tools/verify_run.gd) -----------------------
+
+## Rebuild the whole plan from a known seed without touching gameplay code.
+func debug_prepare_run(seed_value: int, from_step: int) -> void:
+	_rng = RandomNumberGenerator.new()
+	_rng.seed = seed_value
+	run_seed = seed_value
+	_clear_all()
+	_last_scene_path = ""
+	_spawn_from(from_step)
+
+func get_spawned() -> Array[Obstacle]:
+	return _spawned

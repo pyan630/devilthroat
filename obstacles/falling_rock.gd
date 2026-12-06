@@ -1,3 +1,4 @@
+class_name FallingRock
 extends "res://obstacles/obstacle.gd"
 ## Hanging rock. Entering the trigger range arms it; after the delay it falls
 ## onto the target step. It hits a player standing there, or a big stride

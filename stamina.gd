@@ -1,3 +1,4 @@
+class_name Stamina
 extends Node
 ## Stamina model for the stepping prototype.
 ##
@@ -86,6 +87,9 @@ func get_effective_max_stamina() -> float:
 
 func get_stamina_value() -> float:
 	return _stamina
+
+func get_time_since_step() -> float:
+	return _time_since_step
 
 ## Item hook: Deep Lungs and Iron Shell multiply the 0-100 base max.
 func set_max_stamina_multiplier(value: float) -> void:

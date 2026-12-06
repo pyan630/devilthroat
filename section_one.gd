@@ -1,3 +1,4 @@
+class_name SectionOne
 extends Node3D
 ## Section 1 fixed layout.
 ##
@@ -57,59 +58,59 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export var right_arrow_path: NodePath
 @export var top_arrow_path: NodePath
 
-var _main: Node
-var _stairs: Node3D
-var _upgrades: Node
-var _right_arrow: Node
-var _top_arrow: Node
-var _fixed_obstacles: Array[Node] = []
+var _main: GameHost
+var _stairs: Stairs
+var _upgrades: Upgrades
+var _right_arrow: WarningCurves
+var _top_arrow: WarningCurves
+var _fixed_obstacles: Array[Obstacle] = []
 
 func _ready() -> void:
-	_main = get_node_or_null(main_path)
-	_stairs = get_node_or_null(stairs_path) as Node3D
-	_upgrades = get_node_or_null(upgrades_path)
-	_right_arrow = get_node_or_null(right_arrow_path)
-	_top_arrow = get_node_or_null(top_arrow_path)
+	_main = get_node_or_null(main_path) as GameHost
+	_stairs = get_node_or_null(stairs_path) as Stairs
+	_upgrades = get_node_or_null(upgrades_path) as Upgrades
+	_right_arrow = get_node_or_null(right_arrow_path) as WarningCurves
+	_top_arrow = get_node_or_null(top_arrow_path) as WarningCurves
 
 	_spawn_breaking_step()
 	_spawn_boulder()
 	_spawn_rock()
 
 func _spawn_breaking_step() -> void:
-	var obstacle := BreakScene.instantiate()
-	obstacle.set("break_drop_delay", break_drop_delay)
-	obstacle.set("break_knockback", break_knockback)
-	obstacle.set("break_stamina_loss", break_stamina_loss)
-	obstacle.set("break_restore_delay", break_restore_delay)
+	var obstacle := BreakScene.instantiate() as BreakingStep
+	obstacle.break_drop_delay = break_drop_delay
+	obstacle.break_knockback = break_knockback
+	obstacle.break_stamina_loss = break_stamina_loss
+	obstacle.break_restore_delay = break_restore_delay
 	_configure_fixed(obstacle, break_step)
 
 func _spawn_boulder() -> void:
-	var obstacle := BoulderScene.instantiate()
-	obstacle.set("boulder_swing_period", boulder_swing_period)
-	obstacle.set("boulder_swing_angle_deg", boulder_swing_angle_deg)
-	obstacle.set("boulder_rope_length", boulder_rope_length)
-	obstacle.set("boulder_hit_angle_deg", boulder_hit_angle_deg)
-	obstacle.set("boulder_warning_lead", boulder_warning_lead)
-	obstacle.set("boulder_knockback", boulder_knockback)
-	obstacle.set("boulder_stamina_loss", boulder_stamina_loss)
+	var obstacle := BoulderScene.instantiate() as SwingingBoulder
+	obstacle.boulder_swing_period = boulder_swing_period
+	obstacle.boulder_swing_angle_deg = boulder_swing_angle_deg
+	obstacle.boulder_rope_length = boulder_rope_length
+	obstacle.boulder_hit_angle_deg = boulder_hit_angle_deg
+	obstacle.boulder_warning_lead = boulder_warning_lead
+	obstacle.boulder_knockback = boulder_knockback
+	obstacle.boulder_stamina_loss = boulder_stamina_loss
 	_configure_fixed(obstacle, boulder_step)
 
 func _spawn_rock() -> void:
-	var obstacle := RockScene.instantiate()
-	obstacle.set("rock_trigger_range", rock_trigger_range)
-	obstacle.set("rock_fall_delay", rock_fall_delay)
-	obstacle.set("rock_fall_time", rock_fall_time)
-	obstacle.set("rock_pebble_count", rock_pebble_count)
-	obstacle.set("rock_pebble_size", rock_pebble_size)
-	obstacle.set("rock_hang_height", rock_hang_height)
-	obstacle.set("rock_knockback", rock_knockback)
-	obstacle.set("rock_stamina_loss", rock_stamina_loss)
+	var obstacle := RockScene.instantiate() as FallingRock
+	obstacle.rock_trigger_range = rock_trigger_range
+	obstacle.rock_fall_delay = rock_fall_delay
+	obstacle.rock_fall_time = rock_fall_time
+	obstacle.rock_pebble_count = rock_pebble_count
+	obstacle.rock_pebble_size = rock_pebble_size
+	obstacle.rock_hang_height = rock_hang_height
+	obstacle.rock_knockback = rock_knockback
+	obstacle.rock_stamina_loss = rock_stamina_loss
 	_configure_fixed(obstacle, rock_step)
 
-func _configure_fixed(obstacle: Node, step: int) -> void:
-	obstacle.set("beep_hz", beep_hz)
-	obstacle.set("beep_duration", beep_duration)
-	obstacle.call("configure",
+func _configure_fixed(obstacle: Obstacle, step: int) -> void:
+	obstacle.beep_hz = beep_hz
+	obstacle.beep_duration = beep_duration
+	obstacle.configure(
 		step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
 		silhouette_strength, silhouette_distance_steps)
 	add_child(obstacle)
@@ -118,8 +119,8 @@ func _configure_fixed(obstacle: Node, step: int) -> void:
 ## Called by main.gd after a step animation lands.
 func on_step_reached(step_count: int) -> void:
 	for obstacle in _fixed_obstacles:
-		obstacle.call("update_activity", step_count)
-		obstacle.call("on_step_reached", step_count)
+		obstacle.update_activity(step_count)
+		obstacle.on_step_reached(step_count)
 
 ## Big-step wetness hook. The same list drives both behavior and visuals.
 func is_step_wet(step_number: int) -> bool:
@@ -135,4 +136,8 @@ func unregister_wet_step(step_number: int) -> void:
 ## Restore all fixed hazard state after a full restart.
 func reset_section() -> void:
 	for obstacle in _fixed_obstacles:
-		obstacle.call("reset_obstacle")
+		obstacle.reset_obstacle()
+
+## Read-only view for the headless regression harness.
+func get_fixed_obstacles() -> Array[Obstacle]:
+	return _fixed_obstacles

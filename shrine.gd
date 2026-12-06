@@ -1,3 +1,4 @@
+class_name Shrine
 extends Node3D
 ## Shrine manager for the 500-step biome.
 ##
@@ -35,14 +36,14 @@ const Stairs := preload("res://stairs.gd")
 @export var upgrades_path: NodePath
 @export var shrine_ui_path: NodePath
 
-var _main: Node
-var _stairs: Node3D
+var _main: GameHost
+var _stairs: Stairs
 var _player: Node3D
 var _camera_bob: Node3D
 var _head: Node3D
-var _stamina: Node
-var _darkness: Node
-var _upgrades: Node
+var _stamina: Stamina
+var _darkness: Darkness
+var _upgrades: Upgrades
 var _ui: Control
 var _choices_root: Control
 var _confirmation: Label
@@ -69,14 +70,14 @@ var _checkpoint_items: Dictionary = {}
 var _save_message_tween: Tween
 
 func _ready() -> void:
-	_main = get_node_or_null(main_path)
-	_stairs = get_node_or_null(stairs_path) as Node3D
+	_main = get_node_or_null(main_path) as GameHost
+	_stairs = get_node_or_null(stairs_path) as Stairs
 	_player = get_node_or_null(player_path) as Node3D
 	_camera_bob = get_node_or_null(camera_bob_path) as Node3D
 	_head = get_node_or_null(head_path) as Node3D
-	_stamina = get_node_or_null(stamina_path)
-	_darkness = get_node_or_null(darkness_path)
-	_upgrades = get_node_or_null(upgrades_path)
+	_stamina = get_node_or_null(stamina_path) as Stamina
+	_darkness = get_node_or_null(darkness_path) as Darkness
+	_upgrades = get_node_or_null(upgrades_path) as Upgrades
 	_ui = get_node_or_null(shrine_ui_path) as Control
 
 	if _ui:
@@ -259,6 +260,15 @@ func _site_index_at(step: int) -> int:
 func is_active() -> bool:
 	return _active
 
+func is_locked() -> bool:
+	return _locked
+
+func is_chosen() -> bool:
+	return _chosen
+
+func get_choices() -> Array[ItemData]:
+	return _choices
+
 func has_checkpoint() -> bool:
 	return _checkpoint_saved
 
@@ -280,7 +290,7 @@ func on_step_reached(step_count: int) -> void:
 func _begin(index: int) -> void:
 	if _player == null or _camera_bob == null or _upgrades == null:
 		return
-	var drawn: Array[ItemData] = _upgrades.call("draw_choices", 2)
+	var drawn: Array[ItemData] = _upgrades.draw_choices(2)
 	if drawn.is_empty():
 		push_error("[SHRINE] No item choices available; shrine will not lock")
 		return
@@ -291,13 +301,13 @@ func _begin(index: int) -> void:
 	_lock_left = choice_lock_time
 	_sites[index]["used"] = true
 
-	_main.call("prepare_for_shrine")
+	_main.prepare_for_shrine()
 	if _main:
 		var site_cube: MeshInstance3D = _sites[index]["cube"]
 		if site_cube:
-			_main.call("move_to_lane_nearest", site_cube.global_position.x)
-	_stamina.call("reset_stamina")
-	_darkness.call("fade_to_zero", darkness_fade_time)
+			_main.move_to_lane_nearest(site_cube.global_position.x)
+	_stamina.reset_stamina()
+	_darkness.fade_to_zero(darkness_fade_time)
 
 	_choices.assign(drawn)
 	_update_choice_text()
@@ -321,7 +331,7 @@ func choose(side: int) -> void:
 
 	_chosen = true
 	var item: ItemData = _choices[side]
-	_upgrades.call("add_item", item)
+	_upgrades.add_item(item)
 	var site: Dictionary = _sites[_active_index]
 
 	if _choices_root:
@@ -344,15 +354,15 @@ func choose(side: int) -> void:
 		_ui.visible = false
 	# Force a level forward view before the player regains control.
 	if _main:
-		_main.call("finish_shrine_camera")
+		_main.finish_shrine_camera()
 	_active = false
 	_locked = false
 	if _upgrades:
-		_upgrades.call("recharge_shrine")
+		_upgrades.recharge_shrine()
 	if _stamina:
-		_stamina.call("reset_stamina")
+		_stamina.reset_stamina()
 	if _darkness:
-		_darkness.call("reset_darkness")
+		_darkness.reset_darkness()
 
 func _update_choice_text() -> void:
 	if _left_name and _choices.size() > 0:
@@ -394,9 +404,9 @@ func _set_choice_brightness(active: bool) -> void:
 func _save_checkpoint(site: Dictionary) -> void:
 	_checkpoint_saved = true
 	_checkpoint_step = int(site["step"])
-	_checkpoint_items = _upgrades.call("make_save_state")
+	_checkpoint_items = _upgrades.make_save_state()
 	if _main:
-		_main.call("_update_debug_label")
+		_main.request_debug_refresh()
 
 ## Full new-run reset (bottom respawn).
 func reset_shrine() -> void:
@@ -465,7 +475,7 @@ func _turn_back() -> void:
 	if _camera_bob == null:
 		return
 	if _main:
-		_main.call("clear_camera_shake")
+		_main.clear_camera_shake()
 	if _turn_tween and _turn_tween.is_valid():
 		_turn_tween.kill()
 	_turn_tween = create_tween()

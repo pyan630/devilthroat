@@ -1,3 +1,4 @@
+class_name Feet
 extends Node3D
 ## Animates the two boot meshes attached to the player.
 ##

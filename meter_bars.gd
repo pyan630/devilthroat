@@ -1,3 +1,4 @@
+class_name MeterBars
 extends Control
 ## Player-facing stamina/darkness meters. Drawing only: this node never changes
 ## stamina, darkness or step rules.
@@ -32,9 +33,9 @@ extends Control
 @export var stamina_path: NodePath
 @export var darkness_path: NodePath
 
-var _main: Node
-var _stamina: Node
-var _darkness: Node
+var _main: GameHost
+var _stamina: Stamina
+var _darkness: Darkness
 var _stamina_target := 0.0
 var _stamina_display := 0.0
 var _darkness_target := 0.0
@@ -50,11 +51,11 @@ func _ready() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_main = get_node_or_null(main_path)
-	_stamina = get_node_or_null(stamina_path)
-	_darkness = get_node_or_null(darkness_path)
-	if _main and _main.has_signal("big_step_unaffordable"):
-		_main.connect("big_step_unaffordable", _on_big_step_unaffordable)
+	_main = get_node_or_null(main_path) as GameHost
+	_stamina = get_node_or_null(stamina_path) as Stamina
+	_darkness = get_node_or_null(darkness_path) as Darkness
+	if _main:
+		_main.big_step_unaffordable.connect(_on_big_step_unaffordable)
 	_stamina_target = _read_stamina()
 	_darkness_target = _read_darkness()
 	_stamina_display = _stamina_target
@@ -92,18 +93,18 @@ func _process(delta: float) -> void:
 func _read_stamina() -> float:
 	if _stamina == null:
 		return 0.0
-	var maximum := float(_stamina.call("get_effective_max_stamina"))
+	var maximum := _stamina.get_effective_max_stamina()
 	if maximum <= 0.0:
 		return 0.0
-	return clampf(float(_stamina.call("get_stamina_value")) / maximum, 0.0, 1.0)
+	return clampf(_stamina.get_stamina_value() / maximum, 0.0, 1.0)
 
 func _read_darkness() -> float:
 	if _darkness == null:
 		return 0.0
-	var threshold := float(_darkness.get("catch_threshold"))
+	var threshold := _darkness.catch_threshold
 	if threshold <= 0.0:
 		return 0.0
-	return clampf(float(_darkness.call("get_darkness_level")) / threshold, 0.0, 1.0)
+	return clampf(_darkness.get_darkness_level() / threshold, 0.0, 1.0)
 
 func _on_big_step_unaffordable() -> void:
 	_stamina_flash = flash_time

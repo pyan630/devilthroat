@@ -1,3 +1,4 @@
+class_name SmallSlidingRock
 extends "res://obstacles/falling_rock.gd"
 ## Lane-specific rock that slides down the stair slope toward the player.
 ## It reuses the rock mesh/material helpers, but has no falling, pebble or
@@ -69,7 +70,7 @@ func _process_obstacle(delta: float) -> void:
 	# Hit only while crossing the player's step in the rock's lane.
 	if not _has_hit and _last_step_coord >= float(player_step) \
 			and current_step < float(player_step):
-		if int(_main.call("get_current_lane")) == target_lane:
+		if _main.get_current_lane() == target_lane:
 			_has_hit = true
 			apply_hit(rock_knockback, rock_stamina_loss)
 			_despawn_on_hit()
@@ -92,7 +93,7 @@ func _start_slide(player_step: int) -> void:
 	if start_node == null:
 		_state = SlideState.IDLE
 		return
-	var lane_x := float(_main.call("_lane_offset", target_lane))
+	var lane_x := _main.lane_offset(target_lane)
 	_start_origin = Vector3(lane_x,
 		_step_top(start_node) + rock_size * 0.5 + slide_height_offset + 0.02,
 		start_node.global_position.z)

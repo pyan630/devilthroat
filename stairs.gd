@@ -1,3 +1,4 @@
+class_name Stairs
 extends Node3D
 ## Builds a straight staircase of grey boxes at runtime.
 ##
@@ -93,6 +94,17 @@ func show_step(step: int) -> void:
 
 func is_step_hidden(step: int) -> bool:
 	return _hidden.has(step)
+
+# --- Read-only stats (headless regression harness) ------------------------
+
+func get_window_from() -> int:
+	return _window_from
+
+func get_window_to() -> int:
+	return _window_to
+
+func get_hidden_count() -> int:
+	return _hidden.size()
 
 func _build_stairs() -> void:
 	# One shared material for every step.

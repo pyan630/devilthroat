@@ -1,3 +1,4 @@
+class_name CollapsingStairs
 extends "res://obstacles/obstacle.gd"
 ## Collapsing stairs. Once the player reaches the trigger step, a low rumble
 ## warns, then a collapse front climbs the stairs behind the player. The front
@@ -36,7 +37,7 @@ func _on_step_reached(step_count: int) -> void:
 func _start_collapse() -> void:
 	_state = CollapseState.RUMBLING
 	if _upgrades:
-		_upgrades.call("on_collapsing_stairs_triggered")
+		_upgrades.on_collapsing_stairs_triggered()
 	beep()
 	await get_tree().create_timer(rumble_time).timeout
 	if _state != CollapseState.RUMBLING:
@@ -67,9 +68,9 @@ func _hide_steps_through(last_step: int) -> void:
 	for step in range(first, last_step + 1):
 		if step < 1 or step > Stairs.STEP_COUNT:
 			continue
-		if _stairs == null or bool(_stairs.call("is_step_hidden", step)):
+		if _stairs == null or _stairs.is_step_hidden(step):
 			continue
-		_stairs.call("hide_step", step)
+		_stairs.hide_step(step)
 		_hidden_steps.append(step)
 
 func get_reserved_range() -> Vector2i:
@@ -93,5 +94,5 @@ func _requires_processing() -> bool:
 func _restore_steps() -> void:
 	for step in _hidden_steps:
 		if _stairs and is_instance_valid(_stairs):
-			_stairs.call("show_step", step)
+			_stairs.show_step(step)
 	_hidden_steps.clear()

@@ -1,3 +1,4 @@
+class_name WetStep
 extends "res://obstacles/obstacle.gd"
 ## Wet step patch. It registers its step with SectionOne's existing
 ## wet_step_indices hook and adds a glossy sheen. The big-step slip itself is
@@ -18,10 +19,7 @@ func _build() -> void:
 
 	# The spawner's wet list is authoritative; never add a visual for a step
 	# that is not registered as wet.
-	if _main == null:
-		return
-	var host := _main.get_node_or_null("SectionOne")
-	if host == null or not bool(host.call("is_step_wet", step_number)):
+	if _main == null or not _main.is_step_wet(step_number):
 		return
 
 	var step_top := _step_top(step)

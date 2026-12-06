@@ -1,3 +1,4 @@
+class_name StairGap
 extends "res://obstacles/obstacle.gd"
 ## Missing stair. The stair mesh is removed for the life of this obstacle, so
 ## the gap is visible at every distance. A normal landing falls; a big stride
@@ -11,7 +12,7 @@ var _step_released := false
 
 func _build() -> void:
 	if _stairs:
-		_stairs.call("remove_gap_step", step_number)
+		_stairs.remove_gap_step(step_number)
 
 func _on_step_reached(step_count: int) -> void:
 	if step_count == step_number:
@@ -25,7 +26,7 @@ func release_gap_step() -> void:
 		return
 	_step_released = true
 	if _stairs and is_instance_valid(_stairs):
-		_stairs.call("restore_gap_step", step_number)
+		_stairs.restore_gap_step(step_number)
 
 func _exit_tree() -> void:
 	release_gap_step()

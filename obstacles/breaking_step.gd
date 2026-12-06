@@ -1,3 +1,4 @@
+class_name BreakingStep
 extends "res://obstacles/obstacle.gd"
 ## Breaking stair. Cracks and a red pulse warn before the drop. Standing on it
 ## grows a camera shake, speeds the pulse up, sheds debris, and sags the tread
@@ -177,9 +178,9 @@ func _process_obstacle(delta: float) -> void:
 	_detail_visible = _break_flash.visible
 	_break_debris.emitting = _main_step() == step_number
 	if _main_step() == step_number:
-		_main.call("set_hazard_shake", lerpf(0.25, 1.0, progress))
+		_main.set_hazard_shake(lerpf(0.25, 1.0, progress))
 	else:
-		_main.call("set_hazard_shake", 0.0)
+		_main.set_hazard_shake(0.0)
 
 func _on_step_reached(step_count: int) -> void:
 	if step_count == step_number and _break_state == BreakState.IDLE:
@@ -237,7 +238,7 @@ func _stop_break_flash() -> void:
 	if _break_debris:
 		_break_debris.emitting = false
 	if _main:
-		_main.call("set_hazard_shake", 0.0)
+		_main.set_hazard_shake(0.0)
 	_detail_visible = false
 
 func _hide_break_node() -> void:
@@ -246,13 +247,13 @@ func _hide_break_node() -> void:
 	if _stairs == null or _step_hidden:
 		return
 	_step_hidden = true
-	_stairs.call("hide_step", step_number)
+	_stairs.hide_step(step_number)
 
 func _show_break_node() -> void:
 	if _stairs == null or not _step_hidden:
 		return
 	_step_hidden = false
-	_stairs.call("show_step", step_number)
+	_stairs.show_step(step_number)
 
 func _restore_breaking_step() -> void:
 	_break_state = BreakState.IDLE
@@ -287,11 +288,11 @@ func _reset_obstacle() -> void:
 		_break_node.rotation = _break_orig_rotation
 	_show_break_node()
 	if _main:
-		_main.call("set_hazard_shake", 0.0)
+		_main.set_hazard_shake(0.0)
 
 func _exit_tree() -> void:
 	# Never leave the main camera shaking after a checkpoint reroll/free.
 	if _main and is_instance_valid(_main):
-		_main.call("set_hazard_shake", 0.0)
+		_main.set_hazard_shake(0.0)
 	# A rerolled obstacle must not leave its step hidden behind it.
 	_show_break_node()
