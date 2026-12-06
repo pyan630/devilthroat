@@ -146,6 +146,9 @@ var _camera_base_rotation := Vector3.ZERO
 var _feet_base_position := Vector3.ZERO
 var _hazard_shake := 0.0
 var _debug_refresh_left := 0.0
+## Run clock. Obstacles sleep when far away; they read this to catch their own
+## timers up on wake so their behaviour stays identical at any distance.
+var _elapsed_time := 0.0
 
 # --- Lifecycle ------------------------------------------------------------
 
@@ -164,9 +167,11 @@ func _ready() -> void:
 	darkness.connect("caught", _on_darkness_caught)
 	_capture_mouse()
 	_debug_panel.visible = OS.is_debug_build()
+	_debug_panel.visibility_changed.connect(_update_debug_label)
 	_update_debug_label()
 
 func _process(delta: float) -> void:
+	_elapsed_time += delta
 	_debug_refresh_left -= delta
 	if _debug_refresh_left <= 0.0:
 		_debug_refresh_left = 0.1
@@ -1246,6 +1251,8 @@ func _prepare_restart_position(step: int) -> void:
 # --- Debug UI -------------------------------------------------------------
 
 func _update_debug_label() -> void:
+	if _debug_panel == null or not _debug_panel.visible:
+		return
 	var run_seed := 0
 	if obstacle_spawner:
 		run_seed = int(obstacle_spawner.get("run_seed"))

@@ -16,7 +16,7 @@ enum CollapseState { IDLE, RUMBLING, COLLAPSING, SPENT }
 var _state := CollapseState.IDLE
 var _front := 0.0
 var _collapse_end := 0.0
-var _hidden_steps: Array[MeshInstance3D] = []
+var _hidden_steps: Array[int] = []
 
 func _build() -> void:
 	if _step_node(step_number) == null:
@@ -67,10 +67,10 @@ func _hide_steps_through(last_step: int) -> void:
 	for step in range(first, last_step + 1):
 		if step < 1 or step > Stairs.STEP_COUNT:
 			continue
-		var node := _step_node(step)
-		if node and node.visible:
-			node.visible = false
-			_hidden_steps.append(node)
+		if _stairs == null or bool(_stairs.call("is_step_hidden", step)):
+			continue
+		_stairs.call("hide_step", step)
+		_hidden_steps.append(step)
 
 func get_reserved_range() -> Vector2i:
 	var start := step_number - head_start_offset
@@ -85,8 +85,13 @@ func _reset_obstacle() -> void:
 func _exit_tree() -> void:
 	_restore_steps()
 
+## The collapse front advances behind the player, so it has to keep running even
+## once the player is further than the obstacle processing range ahead.
+func _requires_processing() -> bool:
+	return _state != CollapseState.IDLE
+
 func _restore_steps() -> void:
-	for node in _hidden_steps:
-		if is_instance_valid(node):
-			node.visible = true
+	for step in _hidden_steps:
+		if _stairs and is_instance_valid(_stairs):
+			_stairs.call("show_step", step)
 	_hidden_steps.clear()

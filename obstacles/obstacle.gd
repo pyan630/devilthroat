@@ -6,8 +6,22 @@ extends Node3D
 ## meshes and warning beep; subclasses only build their detail visuals and
 ## implement step/hit logic. SectionOne and ObstacleSpawner instantiate the same
 ## scene files and call configure() before adding them to the tree.
+##
+## Processing is distance-gated: an obstacle only runs _process while the player
+## is within PROCESS_RANGE_AHEAD steps above it / PROCESS_RANGE_BEHIND below it.
+## The spawner and SectionOne call update_activity() whenever the player's step
+## changes (landed step, teleport, restart), so waking up is immediate.
 
 const Stairs := preload("res://stairs.gd")
+
+## Steps around the player inside which an obstacle keeps processing.
+const PROCESS_RANGE_AHEAD := 20
+const PROCESS_RANGE_BEHIND := 5
+
+## Beep sample data is identical for every obstacle, so it is generated once per
+## (frequency, duration) pair. Only the tiny AudioStreamWAV wrapper around it is
+## created per obstacle, which keeps the stream owned by its own player.
+static var _beep_samples: Dictionary = {}
 
 @export_group("Placement")
 @export var step_number := 1
@@ -35,11 +49,19 @@ var _upgrades: Node
 var _right_arrow: Node
 var _top_arrow: Node
 var _configured := false
+var _spotlight: SpotLight3D
 
 var _silhouettes: Array[MeshInstance3D] = []
 var _silhouette_materials: Array[StandardMaterial3D] = []
 var _detail_visible := false
 var _beep_player: AudioStreamPlayer
+var _active := true
+## Clock of the last frame this obstacle actually processed, and of the frame it
+## went to sleep. Together they tell a waking obstacle exactly how much run time
+## it slept through.
+var _last_clock := 0.0
+var _sleep_clock := 0.0
+var _pending_wake := false
 
 func configure(p_step: int, p_main: Node, p_stairs: Node3D, p_upgrades: Node,
 		p_right: Node, p_top: Node, p_strength: float, p_distance: int) -> void:
@@ -60,14 +82,25 @@ func _ready() -> void:
 		_upgrades = get_node_or_null(upgrades_path)
 		_right_arrow = get_node_or_null(right_arrow_path)
 		_top_arrow = get_node_or_null(top_arrow_path)
+	if _main:
+		_spotlight = _main.get_node_or_null("Lighting/Spotlight") as SpotLight3D
+	_last_clock = _clock()
 	_build_beep()
 	_build()
 
 func _process(delta: float) -> void:
 	if _main == null:
 		return
+	if _pending_wake:
+		_pending_wake = false
+		# `away` excludes the current frame: the normal path below adds it.
+		_on_reactivated(maxf(0.0, _clock() - _sleep_clock - delta))
+	if not _is_in_active_range(_main_step()) and not _requires_processing():
+		deactivate()
+		return
 	_process_obstacle(delta)
 	_update_silhouettes()
+	_last_clock = _clock()
 
 # --- Subclass hooks -------------------------------------------------------
 
@@ -81,6 +114,15 @@ func _on_step_reached(_step_count: int) -> void:
 	pass
 
 func _reset_obstacle() -> void:
+	pass
+
+## True while this obstacle must keep processing even far from the player.
+func _requires_processing() -> bool:
+	return false
+
+## Called when processing resumes. `away_seconds` is how long it was asleep, so
+## time-based obstacles can keep their phase aligned with the run.
+func _on_reactivated(_away_seconds: float) -> void:
 	pass
 
 # --- Step events / reset --------------------------------------------------
@@ -97,6 +139,49 @@ func reset_obstacle() -> void:
 	for silhouette in _silhouettes:
 		silhouette.visible = false
 	_reset_obstacle()
+
+# --- Distance gating ------------------------------------------------------
+
+## Called by the spawner/section whenever the player's step changes.
+func update_activity(player_step: int) -> void:
+	if _is_in_active_range(player_step) or _requires_processing():
+		activate()
+	else:
+		deactivate()
+
+func activate() -> void:
+	if _active:
+		return
+	_active = true
+	_pending_wake = true
+	set_process(true)
+
+func deactivate() -> void:
+	if not _active:
+		return
+	_active = false
+	_sleep_clock = _last_clock
+	set_process(false)
+	# Nothing this far away can be heard any more.
+	if _beep_player:
+		_beep_player.stop()
+	show_right_warning(false)
+	show_top_warning(false)
+	_detail_visible = false
+	for silhouette in _silhouettes:
+		silhouette.visible = false
+
+func _is_in_active_range(player_step: int) -> bool:
+	var ahead := step_number - player_step
+	return ahead <= PROCESS_RANGE_AHEAD and ahead >= -PROCESS_RANGE_BEHIND
+
+## Run clock owned by main.gd. It keeps ticking while an obstacle sleeps so
+## reactivation can restore its local timers exactly.
+func _clock() -> float:
+	if _main == null:
+		return 0.0
+	var value: Variant = _main.get("_elapsed_time")
+	return 0.0 if value == null else float(value)
 
 # --- Shared stair / spotlight helpers ------------------------------------
 
@@ -120,19 +205,16 @@ func _is_caught() -> bool:
 	return bool(_main.get("_caught")) if _main else false
 
 func _is_in_spotlight(world_position: Vector3) -> bool:
-	if _main == null:
+	if _spotlight == null:
 		return false
-	var spot := _main.get_node_or_null("Lighting/Spotlight") as SpotLight3D
-	if spot == null:
-		return false
-	var local := spot.to_local(world_position)
+	var local := _spotlight.to_local(world_position)
 	var distance := local.length()
-	if distance > spot.spot_range:
+	if distance > _spotlight.spot_range:
 		return false
 	if distance < 0.01:
 		return true
 	var angle := rad_to_deg(local.normalized().angle_to(Vector3(0.0, 0.0, -1.0)))
-	return angle <= spot.spot_angle
+	return angle <= _spotlight.spot_angle
 
 # --- Big-stride hazard helpers -------------------------------------------
 
@@ -214,6 +296,21 @@ func _build_beep() -> void:
 	_beep_player.stream = _make_beep_stream()
 
 func _make_beep_stream() -> AudioStreamWAV:
+	var key := "%.2f|%.3f" % [beep_hz, beep_duration]
+	var samples: Dictionary = _beep_samples.get(key, {})
+	if samples.is_empty():
+		samples = _generate_beep_samples()
+		_beep_samples[key] = samples
+
+	var stream := AudioStreamWAV.new()
+	stream.format = samples["format"]
+	stream.mix_rate = samples["mix_rate"]
+	stream.stereo = false
+	# PackedByteArray is copy-on-write, so every stream shares one buffer.
+	stream.data = samples["data"]
+	return stream
+
+func _generate_beep_samples() -> Dictionary:
 	var mix_rate := 22050
 	var sample_count := int(mix_rate * beep_duration)
 	var data := PackedByteArray()
@@ -225,13 +322,11 @@ func _make_beep_stream() -> AudioStreamWAV:
 		var value := int(clampf(sample, -1.0, 1.0) * 32767.0)
 		data.append(value & 0xFF)
 		data.append((value >> 8) & 0xFF)
-
-	var stream := AudioStreamWAV.new()
-	stream.format = AudioStreamWAV.FORMAT_16_BITS
-	stream.mix_rate = mix_rate
-	stream.stereo = false
-	stream.data = data
-	return stream
+	return {
+		"data": data,
+		"mix_rate": mix_rate,
+		"format": AudioStreamWAV.FORMAT_16_BITS,
+	}
 
 func beep() -> void:
 	if _beep_player:

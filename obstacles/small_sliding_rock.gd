@@ -169,6 +169,11 @@ func _reset_obstacle() -> void:
 	_warning_done = false
 	_has_hit = false
 
+## A rock already on its way must finish its slide and vanish behind the player
+## instead of freezing in mid-air when they run out of range.
+func _requires_processing() -> bool:
+	return _state == SlideState.SLIDING
+
 func _make_scrape_stream(duration: float) -> AudioStreamWAV:
 	var length := maxf(0.2, duration)
 	var frames := int(SAMPLE_RATE * length)

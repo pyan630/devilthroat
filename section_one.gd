@@ -118,6 +118,7 @@ func _configure_fixed(obstacle: Node, step: int) -> void:
 ## Called by main.gd after a step animation lands.
 func on_step_reached(step_count: int) -> void:
 	for obstacle in _fixed_obstacles:
+		obstacle.call("update_activity", step_count)
 		obstacle.call("on_step_reached", step_count)
 
 ## Big-step wetness hook. The same list drives both behavior and visuals.

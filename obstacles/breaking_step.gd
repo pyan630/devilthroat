@@ -27,6 +27,7 @@ var _break_drop_tween: Tween
 var _break_sag_tween: Tween
 var _break_elapsed := 0.0
 var _break_pulse_phase := 0.0
+var _step_hidden := false
 
 func _build() -> void:
 	_break_node = _step_node(step_number)
@@ -240,8 +241,18 @@ func _stop_break_flash() -> void:
 	_detail_visible = false
 
 func _hide_break_node() -> void:
-	if is_instance_valid(_break_node):
-		_break_node.visible = false
+	# Hide through the stairs so distance culling stays the only writer of step
+	# visibility.
+	if _stairs == null or _step_hidden:
+		return
+	_step_hidden = true
+	_stairs.call("hide_step", step_number)
+
+func _show_break_node() -> void:
+	if _stairs == null or not _step_hidden:
+		return
+	_step_hidden = false
+	_stairs.call("show_step", step_number)
 
 func _restore_breaking_step() -> void:
 	_break_state = BreakState.IDLE
@@ -252,7 +263,7 @@ func _restore_breaking_step() -> void:
 	if _break_node:
 		_break_node.position = _break_orig_position
 		_break_node.rotation = _break_orig_rotation
-		_break_node.visible = true
+	_show_break_node()
 	if _break_flash:
 		_break_flash.visible = false
 	if _break_debris:
@@ -274,7 +285,7 @@ func _reset_obstacle() -> void:
 	if _break_node:
 		_break_node.position = _break_orig_position
 		_break_node.rotation = _break_orig_rotation
-		_break_node.visible = true
+	_show_break_node()
 	if _main:
 		_main.call("set_hazard_shake", 0.0)
 
@@ -282,3 +293,5 @@ func _exit_tree() -> void:
 	# Never leave the main camera shaking after a checkpoint reroll/free.
 	if _main and is_instance_valid(_main):
 		_main.call("set_hazard_shake", 0.0)
+	# A rerolled obstacle must not leave its step hidden behind it.
+	_show_break_node()

@@ -391,3 +391,30 @@ func _reset_obstacle() -> void:
 	if _streak_box:
 		_streak_box.visible = false
 	_set_debug_state("idle")
+
+## Keep the gust schedule aligned with the run clock while the zone is asleep.
+func _on_reactivated(away_seconds: float) -> void:
+	if away_seconds <= 0.0:
+		return
+	var period := maxf(0.1, gust_period)
+	_time += away_seconds
+	_next_gust += away_seconds
+	# A long sleep can leave several gust cycles in the past. Skip them instead
+	# of replaying them, so the next gust lands exactly where it always would.
+	while _next_gust <= _time:
+		_next_gust += period
+	_state = WindState.IDLE
+	_active_left = 0.0
+	_pass_left = 0.0
+	_notice_fade_left = 0.0
+	_box_fade_left = 0.0
+	_braced_during = false
+	_show_passed_notice = false
+	if _notice:
+		_notice.visible = false
+	if _timer_bar:
+		_timer_bar.visible = false
+	if _zone_box:
+		_zone_box.visible = false
+	if _streak_box:
+		_streak_box.visible = false

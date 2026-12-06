@@ -99,6 +99,7 @@ mesh = SubResource("BoxMesh_floor")
 
 [node name="Stairs" type="Node3D" parent="."]
 script = ExtResource("2_stairs")
+player_path = NodePath("../Player")
 
 [node name="Lighting" type="Node3D" parent="."]
 script = ExtResource("4_lighting")
@@ -175,6 +176,7 @@ shadow_enabled = false
 [node name="Stamina" type="Node" parent="."]
 script = ExtResource("5_stamina")
 stamina_bar_path = NodePath("../UI/StaminaBar")
+debug_panel_path = NodePath("../UI/DebugPanel")
 breath_player_path = NodePath("BreathPlayer")
 
 [node name="BreathPlayer" type="AudioStreamPlayer" parent="Stamina"]
@@ -184,6 +186,7 @@ volume_db = -80.0
 layer = 1
 script = ExtResource("6_darkness")
 debug_label_path = NodePath("../UI/DarknessLabel")
+debug_panel_path = NodePath("../UI/DebugPanel")
 dread_player_path = NodePath("DreadPlayer")
 
 [node name="Vignette" type="ColorRect" parent="DarknessLayer"]

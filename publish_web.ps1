@@ -50,7 +50,7 @@ function Invoke-Git {
     }
 }
 
-# --- 1. Force Thread Support OFF and exclude local build junk -------------
+# --- 1. Force Thread Support OFF and exclude local folders ----------------
 $presetText = Get-Content -LiteralPath $presetPath -Raw
 if ($presetText -notmatch '(?m)^name="Web"$') {
     throw 'A preset named "Web" was not found in export_presets.cfg.'
@@ -62,31 +62,37 @@ $updatedPresetText = [regex]::Replace($presetText,
     '(?m)^variant/thread_support=(true|false)$',
     'variant/thread_support=false')
 
-$excludeMatch = [regex]::Match($updatedPresetText, '(?m)^exclude_filter="(.*)"$')
-if (-not $excludeMatch.Success) {
+# Apply to every preset, not just the first one: drop the retired preview images
+# and keep local-only folders (export output, the verification harness) out of
+# the build. Running this again leaves an already-clean file untouched.
+if ($updatedPresetText -notmatch '(?m)^exclude_filter="') {
     throw 'exclude_filter was not found in export_presets.cfg.'
 }
-$existingExclude = $excludeMatch.Groups[1].Value
-$excludeParts = @($existingExclude -split ',' |
-    ForEach-Object { $_.Trim() } |
-    Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-foreach ($required in @('build/**', 'preview*.png')) {
-    if ($excludeParts -notcontains $required) {
-        $excludeParts += $required
-    }
-}
-$newExclude = $excludeParts -join ','
-if ($newExclude -ne $existingExclude) {
-    $updatedPresetText = $updatedPresetText.Replace(
-        'exclude_filter="' + $existingExclude + '"',
-        'exclude_filter="' + $newExclude + '"')
-}
+$requiredExcludes = @('build/**', 'tools/**')
+$retiredExcludes = @('preview*.png')
+$updatedPresetText = [regex]::Replace($updatedPresetText,
+    '(?m)^exclude_filter="(.*)"$',
+    {
+        param($excludeMatch)
+        $excludeParts = @($excludeMatch.Groups[1].Value -split ',' |
+            ForEach-Object { $_.Trim() } |
+            Where-Object {
+                -not [string]::IsNullOrWhiteSpace($_) -and
+                $retiredExcludes -notcontains $_
+            })
+        foreach ($required in $requiredExcludes) {
+            if ($excludeParts -notcontains $required) {
+                $excludeParts += $required
+            }
+        }
+        'exclude_filter="' + ($excludeParts -join ',') + '"'
+    })
 
 if ($updatedPresetText -ne $presetText) {
     Set-Content -LiteralPath $presetPath -Value $updatedPresetText -NoNewline
-    Write-Host 'Updated export_presets.cfg (Thread Support OFF, build junk excluded).'
+    Write-Host 'Updated export_presets.cfg (Thread Support OFF, local folders excluded).'
 } else {
-    Write-Host 'Thread Support: OFF; build junk already excluded.'
+    Write-Host 'Thread Support: OFF; preset filters already correct.'
 }
 
 # --- 2. Clean export ------------------------------------------------------

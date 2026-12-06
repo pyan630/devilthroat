@@ -120,6 +120,12 @@ func _reset_obstacle() -> void:
 	if _boulder_pivot:
 		_boulder_pivot.rotation.z = 0.0
 
+## The swing is driven by an accumulating clock; catch it up while the boulder
+## was out of range so the phase a player meets is the phase they always meet.
+func _on_reactivated(away_seconds: float) -> void:
+	_boulder_time += away_seconds
+	_boulder_cooldown = maxf(0.0, _boulder_cooldown - away_seconds)
+
 func _stone_material(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color

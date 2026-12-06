@@ -34,6 +34,8 @@ signal recovered
 
 @export_group("Debug UI")
 @export var stamina_bar_path: NodePath
+## The debug widgets only need refreshing while the debug panel is on screen.
+@export var debug_panel_path: NodePath
 
 var _stamina := 100.0
 var _time_since_step := 999.0
@@ -42,11 +44,15 @@ var _exhaust_timer := 0.0
 var _max_stamina_multiplier := 1.0
 var _regen_multiplier := 1.0
 var _stamina_bar: ProgressBar
+var _debug_panel: Control
 var _breath_player: AudioStreamPlayer
 
 func _ready() -> void:
 	_stamina = get_effective_max_stamina()
 	_stamina_bar = get_node_or_null(stamina_bar_path) as ProgressBar
+	_debug_panel = get_node_or_null(debug_panel_path) as Control
+	if _debug_panel:
+		_debug_panel.visibility_changed.connect(_update_debug_bar)
 	_breath_player = get_node_or_null(breath_player_path) as AudioStreamPlayer
 	if _breath_player and breath_stream and _breath_player.stream == null:
 		_breath_player.stream = breath_stream
@@ -160,6 +166,9 @@ func _check_exhaustion() -> void:
 
 func _update_debug_bar() -> void:
 	if _stamina_bar == null:
+		return
+	# Nothing is on screen while the debug panel is hidden.
+	if _debug_panel and not _debug_panel.visible:
 		return
 	_stamina_bar.max_value = get_effective_max_stamina()
 	_stamina_bar.value = _stamina

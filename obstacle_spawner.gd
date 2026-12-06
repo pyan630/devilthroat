@@ -86,6 +86,9 @@ var _shrine: Node
 var _darkness: Node
 var _spawned: Array[Node] = []
 var _scenes: Array[PackedScene] = []
+## Per scene file: min_spawn_step and the reserved-range offsets. Obstacle scenes
+## never change these at runtime, so a probe instance is only ever built once.
+var _scene_info: Dictionary = {}
 var _last_scene_path := ""
 var _shrine_steps: Array[int] = []
 var _covered_until := -1
@@ -105,6 +108,7 @@ func _ready() -> void:
 	if _shrine:
 		_shrine_steps.assign(_shrine.call("get_shrine_steps"))
 	_scenes = obstacle_scenes if not obstacle_scenes.is_empty() else DEFAULT_SCENES
+	_cache_scene_info()
 	if enabled:
 		spawn_plan.call_deferred()
 
@@ -112,6 +116,27 @@ func _ready() -> void:
 
 func spawn_plan() -> void:
 	_spawn_from(first_step)
+
+## Read the spawn requirements of every scene once instead of instantiating a
+## probe for each scene at every spawn slot. `get_reserved_range()` is always
+## the step number plus a constant offset, so caching it at step 0 is exact.
+func _cache_scene_info() -> void:
+	_scene_info.clear()
+	for scene in _scenes:
+		var path := scene.resource_path
+		if _scene_info.has(path):
+			continue
+		var probe := scene.instantiate()
+		var min_step := int(probe.get("min_spawn_step"))
+		var low := 0
+		var high := 0
+		if probe.has_method("get_reserved_range"):
+			probe.set("step_number", 0)
+			var reserved: Vector2i = probe.call("get_reserved_range")
+			low = reserved.x
+			high = reserved.y
+		probe.free()
+		_scene_info[path] = {"min_step": min_step, "low": low, "high": high}
 
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
@@ -168,6 +193,12 @@ func _spawn_from(from_step: int) -> void:
 			_gap_ranges.append(obstacle_range)
 		_last_scene_path = scene.resource_path
 
+	# Wake the obstacles that are already close to the player (a checkpoint reroll
+	# spawns next to them) and keep the distant ones asleep.
+	var player_step := int(_main.get("_step_count")) if _main else 0
+	for obstacle in _spawned:
+		obstacle.call("update_activity", player_step)
+
 func _build_plan(from_step: int) -> Array[int]:
 	var steps: Array[int] = []
 	var step := maxi(from_step, first_step)
@@ -196,16 +227,14 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 	for scene in _scenes:
 		if scene.resource_path == excluded_path:
 			continue
-		var probe := scene.instantiate()
-		var min_step := int(probe.get("min_spawn_step"))
-		probe.set("step_number", step)
-		var reserved: Vector2i = probe.call("get_reserved_range") \
-			if probe.has_method("get_reserved_range") else Vector2i(step, step)
-		probe.free()
-		if min_step > step:
+		var info: Dictionary = _scene_info.get(scene.resource_path, {})
+		if info.is_empty():
+			continue
+		if int(info["min_step"]) > step:
 			continue
 		if scene.resource_path == _last_scene_path:
 			continue
+		var reserved := Vector2i(step + int(info["low"]), step + int(info["high"]))
 		if _range_blocked(reserved):
 			continue
 		if scene.resource_path == GAP_PATH and _gap_clearance_blocked(step):
@@ -393,6 +422,7 @@ func on_step_reached(step_count: int) -> void:
 		_darkness.call("set_height_speed_multiplier",
 			1.0 + section * darkness_speed_per_section)
 	for obstacle in _spawned:
+		obstacle.call("update_activity", step_count)
 		obstacle.call("on_step_reached", step_count)
 
 func get_section_number(step_count: int) -> int:

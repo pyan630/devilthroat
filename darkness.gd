@@ -38,6 +38,8 @@ signal caught
 
 @export_group("Debug UI")
 @export var debug_label_path: NodePath
+## The debug widgets only need refreshing while the debug panel is on screen.
+@export var debug_panel_path: NodePath
 
 @onready var vignette: ColorRect = $Vignette
 @onready var caught_ui: Control = $CaughtUI
@@ -53,11 +55,15 @@ var _stumble_pulse := 0.0
 var _fade_tween: Tween
 var _material: ShaderMaterial
 var _debug_label: Label
+var _debug_panel: Control
 var _dread_player: AudioStreamPlayer
 
 func _ready() -> void:
 	_material = vignette.material as ShaderMaterial
 	_debug_label = get_node_or_null(debug_label_path) as Label
+	_debug_panel = get_node_or_null(debug_panel_path) as Control
+	if _debug_panel:
+		_debug_panel.visibility_changed.connect(_update_debug_label)
 	_dread_player = get_node_or_null(dread_player_path) as AudioStreamPlayer
 	if _dread_player and dread_stream and _dread_player.stream == null:
 		_dread_player.stream = dread_stream
@@ -196,6 +202,9 @@ func _apply_visuals() -> void:
 
 func _update_debug_label() -> void:
 	if _debug_label == null:
+		return
+	# Nothing is on screen while the debug panel is hidden.
+	if _debug_panel and not _debug_panel.visible:
 		return
 	var text := "Darkness: %.2f" % _darkness
 	if _caught:
