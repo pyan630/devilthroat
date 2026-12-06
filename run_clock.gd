@@ -16,3 +16,6 @@ func _process(delta: float) -> void:
 
 func get_elapsed_time() -> float:
 	return _elapsed
+
+func reset() -> void:
+	_elapsed = 0.0

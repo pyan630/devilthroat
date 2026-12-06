@@ -79,13 +79,21 @@ func _check_save_shrines() -> void:
 
 func _check_difficulty_cap() -> void:
 	_expect(int(_spawner.get("difficulty_cap_step")) == 500,
-		"difficulty cap is not 500")
+		"density cap is not 500")
+	_expect(int(_spawner.get("darkness_late_ramp_step")) == 500,
+		"late darkness ramp does not start at 500")
+	_expect(absf(float(_spawner.get("darkness_late_speed_per_section")) - 0.04)
+		< 0.0001, "late darkness rate is not 0.04")
 	_spawner.call("on_step_reached", 500)
 	var speed_500 := float(_darkness.call("get_effective_rise_speed"))
 	_spawner.call("on_step_reached", 1000)
 	var speed_1000 := float(_darkness.call("get_effective_rise_speed"))
-	_expect(absf(speed_500 - speed_1000) < 0.0001,
-		"darkness cap: %.4f vs %.4f" % [speed_500, speed_1000])
+	var base := float(_darkness.get("rise_speed"))
+	_expect(absf(speed_500 / base - 1.64) < 0.001,
+		"step-500 darkness multiplier %.3f" % (speed_500 / base))
+	_expect(absf(speed_1000 / base - 1.92) < 0.01,
+		"step-1000 darkness multiplier %.3f" % (speed_1000 / base))
+	_expect(speed_1000 > speed_500, "late darkness did not increase")
 
 func _check_teleports() -> void:
 	var shrine_steps: Array = _shrine.call("get_shrine_steps")

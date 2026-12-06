@@ -29,6 +29,9 @@ extends GameHost
 @onready var shrine: Shrine = $Shrine
 @onready var obstacle_spawner: ObstacleSpawner = $ObstacleSpawner
 @onready var upgrades: Upgrades = refs.upgrades
+@onready var biome_complete: BiomeComplete = $BiomeComplete
+
+var _biome_complete := false
 
 func _ready() -> void:
 	stamina.exhausted.connect(camera_fx.on_stamina_exhausted)
@@ -39,6 +42,7 @@ func _ready() -> void:
 	events.step_taken.connect(shrine.on_step_reached)
 	events.step_taken.connect(upgrades.on_step_reached)
 	events.step_taken.connect(debug_tools.refresh)
+	events.step_taken.connect(_on_step_taken)
 	events.player_hit.connect(debug_tools.refresh)
 	events.caught.connect(debug_tools.refresh)
 	events.restarted.connect(debug_tools.refresh)
@@ -53,6 +57,8 @@ func _ready() -> void:
 	debug_tools.refresh()
 
 func _process(delta: float) -> void:
+	if _biome_complete:
+		return
 	debug_tools.update(delta)
 	lanes.update_gamepad_look(delta)
 	input.update(delta)
@@ -62,6 +68,16 @@ func _process(delta: float) -> void:
 	camera_fx.update_shake()
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _biome_complete:
+		if not biome_complete.is_ready_for_input():
+			return
+		if event.is_action_pressed("step_left"):
+			_play_again()
+		elif event.is_action_pressed("step_right") \
+				and not OS.has_feature("web"):
+			get_tree().quit()
+		return
+
 	# Testing shortcuts are compiled in, but only respond in editor/debug runs.
 	if debug_tools.handle_event(event):
 		return
@@ -98,6 +114,46 @@ func _on_darkness_caught() -> void:
 	stepping.set_caught(true)
 	events.caught.emit()
 
+func _on_step_taken(step_count: int) -> void:
+	if step_count >= Stairs.STEP_COUNT and not _biome_complete:
+		_begin_biome_complete()
+
+func _begin_biome_complete() -> void:
+	_biome_complete = true
+	input.release_mouse()
+	darkness.set_paused(true)
+	darkness.set_process(false)
+	stamina.set_process(false)
+	section.set_frozen(true)
+	obstacle_spawner.set_frozen(true)
+	target_preview.hide()
+	camera_fx.reset_fov()
+	biome_complete.show_summary(
+		"Time: %s\nStumbles: %d\nHits taken: %d\nItems collected: %d" % [
+			_format_time(clock.get_elapsed_time()),
+			stepping.get_stumble_count(),
+			stepping.get_hit_count(),
+			upgrades.active_items.size(),
+		])
+
+func _play_again() -> void:
+	biome_complete.hide_summary()
+	_biome_complete = false
+	darkness.set_process(true)
+	stamina.set_process(true)
+	obstacle_spawner.set_frozen(false)
+	section.set_frozen(false)
+	stepping.restart_run()
+
+func _format_time(seconds: float) -> String:
+	var total := maxi(0, int(seconds))
+	var hours := total / 3600
+	var minutes := (total % 3600) / 60
+	var secs := total % 60
+	if hours > 0:
+		return "%d:%02d:%02d" % [hours, minutes, secs]
+	return "%02d:%02d" % [minutes, secs]
+
 func _on_bottom_restart() -> void:
 	upgrades.reset_upgrades()
 	section.reset_section()
@@ -106,6 +162,8 @@ func _on_bottom_restart() -> void:
 	feet.reset_feet()
 	stamina.reset_stamina()
 	darkness.reset_darkness()
+	stepping.reset_run_stats()
+	clock.reset()
 	obstacle_spawner.on_step_reached(0)
 	input.capture_mouse()
 	events.restarted.emit(false, 0)
@@ -129,6 +187,9 @@ func get_step_count() -> int:
 
 func is_caught() -> bool:
 	return stepping.is_caught() if stepping else false
+
+func is_biome_complete() -> bool:
+	return _biome_complete
 
 func get_elapsed_time() -> float:
 	return clock.get_elapsed_time() if clock else 0.0

@@ -1,4 +1,4 @@
-[gd_scene load_steps=36 format=3]
+[gd_scene load_steps=37 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -23,6 +23,7 @@
 [ext_resource type="Script" path="res://run_clock.gd" id="21_run_clock"]
 [ext_resource type="Script" path="res://debug_tools.gd" id="22_debug_tools"]
 [ext_resource type="Script" path="res://game_events.gd" id="23_game_events"]
+[ext_resource type="Script" path="res://biome_complete.gd" id="24_biome_complete"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -704,3 +705,7 @@ theme_override_font_sizes/font_size = 24
 text = "Teleported"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="BiomeComplete" type="CanvasLayer" parent="."]
+layer = 3
+script = ExtResource("24_biome_complete")

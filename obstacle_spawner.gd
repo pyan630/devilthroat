@@ -61,9 +61,12 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 
 @export_group("Difficulty")
 @export var section_length := 70
-## Darkness speed and obstacle density stop ramping at this height.
+## Obstacle density stops ramping at this height.
 @export var difficulty_cap_step := 500
 @export_range(0.0, 1.0, 0.01) var darkness_speed_per_section := 0.08
+## Darkness keeps ramping past this step, but at the slower late rate.
+@export var darkness_late_ramp_step := 500
+@export_range(0.0, 1.0, 0.01) var darkness_late_speed_per_section := 0.04
 
 @export_group("References")
 @export_node_path("Node") var main_path: NodePath
@@ -441,11 +444,14 @@ func _last_scene_path_at_or_before(step: int) -> String:
 # --- Step events / difficulty --------------------------------------------
 
 func on_step_reached(step_count: int) -> void:
-	var section := mini(get_section_number(step_count),
-		get_section_number(difficulty_cap_step))
+	var section := get_section_number(step_count)
+	var early_sections := get_section_number(darkness_late_ramp_step)
+	var speed_multiplier := 1.0 + section * darkness_speed_per_section
+	if section > early_sections:
+		speed_multiplier = 1.0 + early_sections * darkness_speed_per_section \
+			+ (section - early_sections) * darkness_late_speed_per_section
 	if _darkness:
-		_darkness.set_height_speed_multiplier(
-			1.0 + section * darkness_speed_per_section)
+		_darkness.set_height_speed_multiplier(speed_multiplier)
 	for obstacle in _spawned:
 		obstacle.update_activity(step_count)
 		obstacle.on_step_reached(step_count)
@@ -456,6 +462,12 @@ func get_section_number(step_count: int) -> int:
 func reset_obstacles() -> void:
 	for obstacle in _spawned:
 		obstacle.reset_obstacle()
+
+## Freeze every spawned hazard while the biome-complete screen is up.
+func set_frozen(value: bool) -> void:
+	for obstacle in _spawned:
+		obstacle.process_mode = Node.PROCESS_MODE_DISABLED if value \
+			else Node.PROCESS_MODE_INHERIT
 
 # --- Deterministic test hooks (tools/verify_run.gd) -----------------------
 

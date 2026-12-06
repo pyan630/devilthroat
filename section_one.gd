@@ -138,6 +138,12 @@ func reset_section() -> void:
 	for obstacle in _fixed_obstacles:
 		obstacle.reset_obstacle()
 
+## Freeze the fixed hazards while the biome-complete screen is up.
+func set_frozen(value: bool) -> void:
+	for obstacle in _fixed_obstacles:
+		obstacle.process_mode = Node.PROCESS_MODE_DISABLED if value \
+			else Node.PROCESS_MODE_INHERIT
+
 ## Read-only view for the headless regression harness.
 func get_fixed_obstacles() -> Array[Obstacle]:
 	return _fixed_obstacles

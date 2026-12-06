@@ -36,6 +36,8 @@ var _last_sig := ""
 var _finished := false
 var _wrote := false
 var _summit_frame := -1
+var _biome_complete_frame := -1
+var _biome_seen := false
 var _settle := 0
 
 var _catches := 0
@@ -81,6 +83,7 @@ func _process(_delta: float) -> void:
 
 	_drive()
 	_record()
+	_detect_biome_complete()
 
 	if _summit_frame < 0 and _main.get_step_count() >= Stairs.STEP_COUNT:
 		_summit_frame = _frame
@@ -92,6 +95,19 @@ func _process(_delta: float) -> void:
 	elif _frame > MAX_FRAMES:
 		_lines.append("f%06d EVENT timeout" % _frame)
 		_finished = true
+
+func _detect_biome_complete() -> void:
+	if _biome_seen or not _main.has_method("is_biome_complete") \
+			or not _main.is_biome_complete():
+		return
+	_biome_seen = true
+	_biome_complete_frame = _frame
+	_lines.append("f%06d EVENT biome_complete" % _frame)
+	var screen := _main.get_node_or_null("BiomeComplete")
+	if screen:
+		_lines.append("BIOME_SCREEN visible=%s title=%s summary=%s" % [
+			str(screen.get("visible")), str(screen.call("get_title_text")),
+			str(screen.call("get_summary_text")).replace("\n", " | ")])
 
 # --- Scripted play --------------------------------------------------------
 
@@ -291,8 +307,10 @@ func _finish() -> void:
 		str([stairs.get_window_from(), stairs.get_window_to()]),
 		stairs.get_hidden_count()])
 	_lines.append("METRIC processing_at_end=%d" % _count_processing())
-	_lines.append("SUMMARY frames=%d steps=%d summit_frame=%d catches=%d "
-		% [_frame, _main.get_step_count(), _summit_frame, _catches])
+	_lines.append("SUMMARY frames=%d steps=%d summit_frame=%d "
+		% [_frame, _main.get_step_count(), _summit_frame]
+		+ "biome_complete_frame=%d catches=%d"
+		% [_biome_complete_frame, _catches])
 	_lines.append("SUMMARY restarts=%d shrine_opens=%d teleports=%d"
 		% [_restarts, _shrine_opens, _teleports])
 	_lines.append("SUMMARY shrine_choices=%s" % str(_shrine_choices))

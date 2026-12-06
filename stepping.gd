@@ -60,6 +60,8 @@ var _is_big_step := false
 var _stride_start := -1
 var _stride_end := -1
 var _big_charge_active := false
+var _stumble_count := 0
+var _hit_count := 0
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -86,6 +88,16 @@ func get_last_foot() -> int:
 
 func is_holding_charge() -> bool:
 	return _big_charge_active
+
+func get_stumble_count() -> int:
+	return _stumble_count
+
+func get_hit_count() -> int:
+	return _hit_count
+
+func reset_run_stats() -> void:
+	_stumble_count = 0
+	_hit_count = 0
 
 func set_caught(value: bool) -> void:
 	_caught = value
@@ -317,6 +329,7 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 # --- Stumble / slip -------------------------------------------------------
 
 func _stumble(foot: int) -> void:
+	_stumble_count += 1
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
@@ -339,6 +352,7 @@ func _stumble(foot: int) -> void:
 	_refs.events.debug_refresh_requested.emit()
 
 func _slip(foot: int) -> void:
+	_stumble_count += 1
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	_refs.stamina.drain(stumble_stamina_cost)
@@ -366,6 +380,7 @@ func apply_hit(steps_back: int, stamina_loss: float,
 	if _caught or _shrine.is_active():
 		return
 
+	_hit_count += 1
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	var blocked := false if ignore_iron_shell \
@@ -401,6 +416,11 @@ func prepare_for_shrine() -> void:
 	_camera_fx.prepare_for_shrine()
 
 # --- Restart --------------------------------------------------------------
+
+## Fresh run from step 0, used by the biome-complete Play Again button.
+func restart_run() -> void:
+	prepare_restart_position(0)
+	bottom_restart_requested.emit()
 
 func restart_after_caught() -> void:
 	if _shrine.has_checkpoint():
