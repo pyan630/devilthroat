@@ -27,6 +27,7 @@ extends GameHost
 @onready var darkness: Darkness = refs.darkness
 @onready var section: SectionOne = $SectionOne
 @onready var shrine: Shrine = $Shrine
+@onready var fork_manager: ForkManager = $ForkManager
 @onready var obstacle_spawner: ObstacleSpawner = $ObstacleSpawner
 @onready var upgrades: Upgrades = refs.upgrades
 @onready var biome_complete: BiomeComplete = $BiomeComplete
@@ -45,8 +46,12 @@ func _ready() -> void:
 	events.step_taken.connect(obstacle_spawner.on_step_reached)
 	events.step_taken.connect(shrine.on_step_reached)
 	events.step_taken.connect(upgrades.on_step_reached)
+	events.step_taken.connect(fork_manager.on_step_reached)
 	events.step_taken.connect(debug_tools.refresh)
 	events.step_taken.connect(_on_step_taken)
+	events.fork_entered.connect(debug_tools.refresh)
+	events.fork_exited.connect(debug_tools.refresh)
+	events.treasure_collected.connect(debug_tools.refresh)
 	events.player_hit.connect(debug_tools.refresh)
 	events.caught.connect(debug_tools.refresh)
 	events.restarted.connect(debug_tools.refresh)
@@ -228,6 +233,8 @@ func _format_time(seconds: float) -> String:
 func _on_bottom_restart() -> void:
 	upgrades.reset_upgrades()
 	section.reset_section()
+	# Lay out the new forks before the spawner builds their path obstacles.
+	fork_manager.reseed_run()
 	obstacle_spawner.reseed_run()
 	shrine.reset_shrine()
 	feet.reset_feet()
@@ -242,6 +249,7 @@ func _on_bottom_restart() -> void:
 func _on_checkpoint_restart(checkpoint: int) -> void:
 	upgrades.restore_save_state(shrine.checkpoint_items())
 	section.reset_section()
+	fork_manager.reset_for_restart(checkpoint)
 	obstacle_spawner.reroll_after(checkpoint)
 	shrine.prepare_checkpoint_restart(checkpoint)
 	feet.reset_feet()
@@ -252,6 +260,9 @@ func _on_checkpoint_restart(checkpoint: int) -> void:
 	events.restarted.emit(true, checkpoint)
 
 # --- GameHost facade ------------------------------------------------------
+
+func get_fork_manager() -> ForkManager:
+	return fork_manager
 
 func get_step_count() -> int:
 	return stepping.get_step_count() if stepping else 0

@@ -42,6 +42,7 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_node_path("Node") var target_preview_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var shrine_path: NodePath
+@export_node_path("Node") var fork_path: NodePath
 
 var _refs: GameRefs
 var _main: GameHost
@@ -50,6 +51,7 @@ var _camera_fx: CameraFx
 var _target_preview: TargetPreview
 var _hud: HudFeedback
 var _shrine: Shrine
+var _fork: ForkManager
 
 var _step_count := 0
 var _last_foot := -1               # -1 = no step taken yet
@@ -71,6 +73,7 @@ func _ready() -> void:
 	_target_preview = get_node_or_null(target_preview_path) as TargetPreview
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_shrine = get_node_or_null(shrine_path) as Shrine
+	_fork = get_node_or_null(fork_path) as ForkManager
 
 # --- Run state ------------------------------------------------------------
 
@@ -233,6 +236,13 @@ func _is_current_step_wet() -> bool:
 
 func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 		target_lane: int = int(Lane.CENTER)) -> void:
+	# Fork entry/continuation is resolved before the body moves: the chosen path
+	# locks the lane until the two paths rejoin.
+	if _fork:
+		var resolution := _fork.resolve_step(_step_count, _step_count + step_size,
+			target_lane, _lanes.get_yaw_degrees())
+		if not resolution.is_empty():
+			target_lane = int(resolution["lane"])
 	var old_lane := _lanes.get_current_lane()
 	_lanes.set_current_lane(target_lane)
 	if _lanes.get_current_lane() != old_lane:
@@ -318,6 +328,7 @@ func interrupt_stride_at(step_number: int) -> void:
 	_camera_fx.reset_fov()
 	_refresh_target_preview(false, false)
 	_refs.feet.reset_feet()
+	_sync_fork()
 	_refs.events.debug_refresh_requested.emit()
 
 ## Called by boulder/rock scenes when a stride crosses their step during a hit.
@@ -401,6 +412,7 @@ func apply_hit(steps_back: int, stamina_loss: float,
 		_stride_end = -1
 		_state = State.IDLE
 		_refs.feet.reset_feet()
+		_sync_fork()
 
 	_camera_fx.play_camera_jolt()
 	_refs.stamina.drain(stamina_loss)
@@ -451,8 +463,15 @@ func prepare_restart_position(step: int) -> void:
 	_stride_start = -1
 	_stride_end = -1
 	_caught = false
+	_sync_fork()
 
 # --- Helpers --------------------------------------------------------------
+
+## Keep the locked fork side consistent after a teleport, hit knockback or
+## restart. Normal landings are handled through the step_taken signal.
+func _sync_fork() -> void:
+	if _fork:
+		_fork.sync_to_step(_step_count)
 
 func _refresh_target_preview(hold_active: bool, big_charge: bool) -> void:
 	_target_preview.tick(_state, _step_count, _caught, hold_active,

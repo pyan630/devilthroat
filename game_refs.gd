@@ -26,6 +26,7 @@ extends Node
 @export_node_path("Node") var wind_timer_path: NodePath
 @export_node_path("Node") var shrine_ui_path: NodePath
 @export_node_path("Node") var events_path: NodePath
+@export_node_path("Node") var fork_path: NodePath
 
 var player: Node3D
 var head: Node3D
@@ -47,6 +48,8 @@ var wind_notice: Label
 var wind_timer: ProgressBar
 var shrine_ui: Control
 var events: GameEvents
+## Kept as Node to avoid a GameRefs <-> ForkManager class-reference cycle.
+var fork: Node
 
 func _ready() -> void:
 	player = get_node_or_null(player_path) as Node3D
@@ -69,3 +72,4 @@ func _ready() -> void:
 	wind_timer = get_node_or_null(wind_timer_path) as ProgressBar
 	shrine_ui = get_node_or_null(shrine_ui_path) as Control
 	events = get_node_or_null(events_path) as GameEvents
+	fork = get_node_or_null(fork_path)

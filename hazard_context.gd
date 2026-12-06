@@ -13,6 +13,10 @@ var warning_curves: WarningCurves
 var spotlight: SpotLight3D
 var wind_notice: Label
 var wind_timer: ProgressBar
+## Fork layout and the active path side. Null before the fork manager is ready.
+var fork: ForkManager
 ## Callable(self, is_step_wet) from SectionOne; kept as data so Obstacle does
 ## not depend on the SectionOne class (which would be a cyclic reference).
 var is_step_wet: Callable
+## Callable(self, is_step_wet_for_side) from SectionOne for path-local wet steps.
+var is_step_wet_for_side: Callable

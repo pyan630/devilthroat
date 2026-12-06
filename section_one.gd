@@ -46,6 +46,9 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export_group("Wet steps")
 ## Steps that count as wet for the big-step slip check.
 @export var wet_step_indices: Array[int] = []
+## Path-local wet steps: step -> side bitmask (1 = LEFT, 2 = RIGHT). A step may
+## be wet on both paths; it is only wet while the player is on that side.
+var wet_step_sides: Dictionary = {}
 
 @export_group("Warnings")
 @export var beep_hz := 880.0
@@ -57,12 +60,14 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 
 var _main: GameHost
 var _refs: GameRefs
+var _fork: ForkManager
 var _context: HazardContext
 var _fixed_obstacles: Array[Obstacle] = []
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path) as GameHost
 	_refs = get_node_or_null(refs_path) as GameRefs
+	_fork = _refs.fork as ForkManager
 	_context = HazardContext.new()
 	_context.main = _main
 	_context.stairs = _refs.stairs
@@ -71,7 +76,9 @@ func _ready() -> void:
 	_context.spotlight = _refs.spotlight
 	_context.wind_notice = _refs.wind_notice
 	_context.wind_timer = _refs.wind_timer
+	_context.fork = _fork
 	_context.is_step_wet = is_step_wet
+	_context.is_step_wet_for_side = is_step_wet_for_side
 
 	_spawn_breaking_step()
 	_spawn_boulder()
@@ -123,14 +130,37 @@ func on_step_reached(step_count: int) -> void:
 		obstacle.on_step_reached(step_count)
 
 ## Big-step wetness hook. The same list drives both behavior and visuals.
+## A path-local wet step only counts while the player is on that side of the
+## fork wall.
 func is_step_wet(step_number: int) -> bool:
+	if wet_step_sides.has(step_number):
+		if _fork == null or _fork.get_active_side() < 0:
+			return false
+		return (int(wet_step_sides[step_number]) \
+			& (1 << _fork.get_active_side())) != 0
 	return wet_step_indices.has(step_number)
 
-func register_wet_step(step_number: int) -> void:
+func is_step_wet_for_side(step_number: int, side: int) -> bool:
+	if side >= 0:
+		return (int(wet_step_sides.get(step_number, 0)) & (1 << side)) != 0
+	return wet_step_indices.has(step_number)
+
+func register_wet_step(step_number: int, side: int = -1) -> void:
+	if side >= 0:
+		wet_step_sides[step_number] = int(wet_step_sides.get(step_number, 0)) \
+			| (1 << side)
+		return
 	if not wet_step_indices.has(step_number):
 		wet_step_indices.append(step_number)
 
-func unregister_wet_step(step_number: int) -> void:
+func unregister_wet_step(step_number: int, side: int = -1) -> void:
+	if side >= 0:
+		var bits := int(wet_step_sides.get(step_number, 0)) & ~(1 << side)
+		if bits == 0:
+			wet_step_sides.erase(step_number)
+		else:
+			wet_step_sides[step_number] = bits
+		return
 	wet_step_indices.erase(step_number)
 
 ## Restore all fixed hazard state after a full restart.

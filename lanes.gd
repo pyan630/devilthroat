@@ -30,8 +30,10 @@ enum Lane { LEFT, CENTER, RIGHT }
 
 @export_group("References")
 @export_node_path("Node") var refs_path: NodePath
+@export_node_path("Node") var fork_path: NodePath
 
 var _refs: GameRefs
+var _fork: ForkManager
 var _yaw := 0.0
 var _pitch := 0.0
 var _start_position := Vector3.ZERO
@@ -41,6 +43,7 @@ var _lane_recenter_tween: Tween
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
+	_fork = get_node_or_null(fork_path) as ForkManager
 	_start_position = _refs.player.position
 	apply_look()
 
@@ -76,9 +79,15 @@ func is_looking_past_deadzone() -> bool:
 # --- Lane state -----------------------------------------------------------
 
 func lane_offset(lane: int) -> float:
+	# Inside a fork both paths are one lane wide. The locked side owns the X
+	# offset until the paths rejoin, so a look cannot slide through the wall.
+	if _fork and _fork.is_path_locked():
+		return _fork.get_side_center_x(_fork.get_active_side())
 	return (float(clampi(lane, Lane.LEFT, Lane.RIGHT)) - 1.0) * lane_width
 
 func lane_name(lane: int) -> String:
+	if _fork and _fork.is_path_locked():
+		return _fork.get_side_name(_fork.get_active_side()) + " PATH"
 	match clampi(lane, Lane.LEFT, Lane.RIGHT):
 		Lane.LEFT:
 			return "LEFT"
@@ -89,6 +98,9 @@ func lane_name(lane: int) -> String:
 
 ## The lane previewed for the next step; at most one lane from the current one.
 func target_lane_for_look() -> int:
+	# The chosen path is locked until the rejoin, regardless of look.
+	if _fork and _fork.is_path_locked():
+		return _fork.get_active_lane()
 	var yaw_deg := rad_to_deg(_yaw)
 	var target := _lane
 	if yaw_deg > lane_look_deadzone_deg:
@@ -96,6 +108,15 @@ func target_lane_for_look() -> int:
 	elif yaw_deg < -lane_look_deadzone_deg:
 		target += 1
 	return clampi(target, Lane.LEFT, Lane.RIGHT)
+
+func get_yaw_degrees() -> float:
+	return rad_to_deg(_yaw)
+
+## Probe/debug hook: aim the view without synthesising mouse motion.
+func set_look_yaw_degrees(yaw_degrees: float) -> void:
+	cancel_recenter()
+	_yaw = deg_to_rad(yaw_degrees)
+	apply_look()
 
 func get_current_lane() -> int:
 	return _lane

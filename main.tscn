@@ -1,4 +1,4 @@
-[gd_scene load_steps=38 format=3]
+[gd_scene load_steps=39 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -25,6 +25,7 @@
 [ext_resource type="Script" path="res://game_events.gd" id="23_game_events"]
 [ext_resource type="Script" path="res://biome_complete.gd" id="24_biome_complete"]
 [ext_resource type="Script" path="res://start_screen.gd" id="25_start_screen"]
+[ext_resource type="Script" path="res://fork_manager.gd" id="26_fork"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -124,6 +125,7 @@ wind_notice_path = NodePath("../UI/WindNotice")
 wind_timer_path = NodePath("../UI/WindTimer")
 shrine_ui_path = NodePath("../UI/ShrineUI")
 events_path = NodePath("../GameEvents")
+fork_path = NodePath("../ForkManager")
 
 [node name="GameEvents" type="Node" parent="."]
 script = ExtResource("23_game_events")
@@ -131,6 +133,7 @@ script = ExtResource("23_game_events")
 [node name="Lanes" type="Node" parent="."]
 script = ExtResource("15_lanes")
 refs_path = NodePath("../GameRefs")
+fork_path = NodePath("../ForkManager")
 
 [node name="CameraFx" type="Node" parent="."]
 script = ExtResource("16_camera_fx")
@@ -160,6 +163,7 @@ camera_fx_path = NodePath("../CameraFx")
 target_preview_path = NodePath("../TargetPreview")
 hud_path = NodePath("../HudFeedback")
 shrine_path = NodePath("../Shrine")
+fork_path = NodePath("../ForkManager")
 
 [node name="RunClock" type="Node" parent="."]
 script = ExtResource("21_run_clock")
@@ -342,6 +346,15 @@ refs_path = NodePath("../GameRefs")
 script = ExtResource("10_shrine")
 refs_path = NodePath("../GameRefs")
 camera_fx_path = NodePath("../CameraFx")
+
+[node name="ForkManager" type="Node3D" parent="."]
+script = ExtResource("26_fork")
+refs_path = NodePath("../GameRefs")
+stairs_path = NodePath("../Stairs")
+shrine_path = NodePath("../Shrine")
+lanes_path = NodePath("../Lanes")
+upgrades_path = NodePath("../Upgrades")
+events_path = NodePath("../GameEvents")
 
 [node name="ObstacleSpawner" type="Node" parent="."]
 script = ExtResource("11_spawner")
