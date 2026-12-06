@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless biome-complete screen probe.
 
 var _main: Node
@@ -14,6 +14,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_biome = _main.get_node("BiomeComplete")
 	_spawner = _main.get_node("ObstacleSpawner")
 	_darkness = _main.get_node("DarknessLayer")

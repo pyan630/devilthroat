@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless normal-step probe that drives the real _unhandled_input path.
 ##
 ## The driver runs before Main (process_priority -200), matching the input phase
@@ -27,6 +27,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_player = _main.get_node("Player") as Node3D
 	_feet = _player.get_node("Feet") as Node3D
 	_left_foot = _feet.get_node("LeftFoot") as Node3D

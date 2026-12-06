@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless shrine/checkpoint/restart regression harness (not part of the game).
 ##
 ## Teleports to the save shrine, takes an item, forces a catch, restarts from the
@@ -28,6 +28,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_shrine = _main.get_node("Shrine")
 	_camera_bob = _main.get_node("Player/Head/CameraBob") as Node3D
 	_camera = _main.get_node("Player/Head/CameraBob/Camera") as Camera3D

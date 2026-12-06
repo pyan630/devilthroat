@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless movement/feel regression harness (not part of the game).
 ##
 ## Unlike verify_run.gd (which plays quick steps to the summit), this probe holds
@@ -44,6 +44,8 @@ func _ready() -> void:
 	_spawner = _main.get_node("ObstacleSpawner")
 	_spawner.set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_camera_bob = _main.get_node("Player/Head/CameraBob") as Node3D
 	_camera = _main.get_node("Player/Head/CameraBob/Camera") as Camera3D
 	_head = _main.get_node("Player/Head") as Node3D

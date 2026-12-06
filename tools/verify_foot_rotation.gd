@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless foot-rotation regression probe (not part of the game).
 ##
 ## Exercises normal taps, a charged big step, a stumble and a slip, and checks
@@ -31,6 +31,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_feet = _main.get_node("Player/Feet") as Node3D
 	_left = _feet.get_node("LeftFoot") as Node3D
 	_right = _feet.get_node("RightFoot") as Node3D
@@ -168,9 +170,9 @@ func _release(foot: int) -> void:
 	_main.release_foot(foot)
 
 func _finish() -> void:
-	print("foot rotation metrics: pitch=%.1f° yaw=%.1f° roll=%.1f° "
+	print("foot rotation metrics: pitch=%.1fÂ° yaw=%.1fÂ° roll=%.1fÂ° "
 		% [_max_pitch_deg, _max_yaw_deg, _max_roll_deg]
-		+ "max_jump=%.1f° rest_failures=%d"
+		+ "max_jump=%.1fÂ° rest_failures=%d"
 		% [_max_jump_deg, _rest_failures])
 	var failed := _rest_failures > 0 or _max_jump_deg > MAX_JUMP_DEG \
 		or _max_yaw_deg > 25.0 or _max_roll_deg > 25.0

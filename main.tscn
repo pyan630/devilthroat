@@ -1,4 +1,4 @@
-[gd_scene load_steps=37 format=3]
+[gd_scene load_steps=38 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -24,6 +24,7 @@
 [ext_resource type="Script" path="res://debug_tools.gd" id="22_debug_tools"]
 [ext_resource type="Script" path="res://game_events.gd" id="23_game_events"]
 [ext_resource type="Script" path="res://biome_complete.gd" id="24_biome_complete"]
+[ext_resource type="Script" path="res://start_screen.gd" id="25_start_screen"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -388,7 +389,7 @@ theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 12
 text = "Left mouse / L1 = left foot   |   Right mouse / L2 = right foot
-Mouse = look   |   Esc = free mouse   |   Click = recapture"
+Mouse = look   |   Esc = pause   |   Click = recapture"
 
 [node name="MeterBars" type="Control" parent="UI"]
 anchor_left = 1.0
@@ -709,3 +710,7 @@ vertical_alignment = 1
 [node name="BiomeComplete" type="CanvasLayer" parent="."]
 layer = 3
 script = ExtResource("24_biome_complete")
+
+[node name="StartScreen" type="CanvasLayer" parent="."]
+layer = 4
+script = ExtResource("25_start_screen")

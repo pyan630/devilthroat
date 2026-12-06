@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless regression harness (not part of the game).
 ##
 ## Loads main.tscn, forces the spawner onto a fixed seed, then plays a scripted
@@ -54,6 +54,8 @@ func _ready() -> void:
 	seed(SEED)
 	_main = load("res://main.tscn").instantiate() as MainGame
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_spawner = _main.get_node("ObstacleSpawner") as ObstacleSpawner
 	_shrine = _main.get_node("Shrine") as Shrine
 	_stamina = _main.get_node("Stamina") as Stamina

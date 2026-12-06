@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Renders a normal step to PNG frames for visual comparison (not part of game).
 
 const PRESS_FRAME := 10
@@ -17,6 +17,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_main.get_node("UI/DebugPanel").visible = false
 	DisplayServer.window_set_size(Vector2i(960, 540))
 	await get_tree().process_frame

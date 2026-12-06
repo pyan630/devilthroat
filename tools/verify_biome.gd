@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless 1000-step biome checks: stairs, shrines, save shrines, teleports,
 ## difficulty cap and latest-checkpoint restart.
 
@@ -18,6 +18,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_main.get_node("UI/DebugPanel").visible = false
 	_shrine = _main.get_node("Shrine")
 	_spawner = _main.get_node("ObstacleSpawner")

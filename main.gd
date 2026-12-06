@@ -30,8 +30,12 @@ extends GameHost
 @onready var obstacle_spawner: ObstacleSpawner = $ObstacleSpawner
 @onready var upgrades: Upgrades = refs.upgrades
 @onready var biome_complete: BiomeComplete = $BiomeComplete
+@onready var start_screen: StartScreen = $StartScreen
+
+enum MenuMode { NONE, START, PAUSE }
 
 var _biome_complete := false
+var _menu_mode := MenuMode.START
 
 func _ready() -> void:
 	stamina.exhausted.connect(camera_fx.on_stamina_exhausted)
@@ -53,13 +57,17 @@ func _ready() -> void:
 	stepping.cancel_hold_requested.connect(input.cancel_hold)
 	stepping.bottom_restart_requested.connect(_on_bottom_restart)
 	stepping.checkpoint_restart_requested.connect(_on_checkpoint_restart)
-	input.capture_mouse()
+	_set_world_running(false)
+	start_screen.show_start()
+	_menu_mode = MenuMode.START
+	input.release_mouse()
 	debug_tools.refresh()
 
 func _process(delta: float) -> void:
-	if _biome_complete:
-		return
+	# Debug tools stay live on the title, pause and biome-complete screens.
 	debug_tools.update(delta)
+	if _menu_mode != MenuMode.NONE or _biome_complete:
+		return
 	lanes.update_gamepad_look(delta)
 	input.update(delta)
 	target_preview.tick(stepping.get_state(), stepping.get_step_count(),
@@ -68,6 +76,29 @@ func _process(delta: float) -> void:
 	camera_fx.update_shake()
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Testing shortcuts are compiled in, but only respond in editor/debug runs.
+	if debug_tools.handle_event(event):
+		return
+
+	if _menu_mode == MenuMode.START:
+		if not start_screen.is_ready_for_input():
+			return
+		if event.is_action_pressed("step_left"):
+			_start_game()
+		elif event.is_action_pressed("step_right") \
+				and not OS.has_feature("web"):
+			get_tree().quit()
+		return
+
+	if _menu_mode == MenuMode.PAUSE:
+		if not start_screen.is_ready_for_input():
+			return
+		if event.is_action_pressed("step_left"):
+			_resume_game()
+		elif event.is_action_pressed("step_right"):
+			_back_to_start()
+		return
+
 	if _biome_complete:
 		if not biome_complete.is_ready_for_input():
 			return
@@ -78,8 +109,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_tree().quit()
 		return
 
-	# Testing shortcuts are compiled in, but only respond in editor/debug runs.
-	if debug_tools.handle_event(event):
+	if event.is_action_pressed("ui_cancel"):
+		_show_pause()
 		return
 
 	# The shrine is a modal choice: block look and route the step buttons to it.
@@ -95,6 +126,53 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 
 	input.handle_event(event)
+
+# --- Menus / world pause --------------------------------------------------
+
+func _set_world_running(running: bool) -> void:
+	darkness.set_paused(not running)
+	darkness.set_process(running)
+	stamina.set_process(running)
+	upgrades.set_process(running)
+	shrine.set_process(running)
+	clock.set_process(running)
+	section.set_frozen(not running)
+	obstacle_spawner.set_frozen(not running)
+
+func _start_game() -> void:
+	if _menu_mode != MenuMode.START:
+		return
+	await start_screen.fade_out(0.8)
+	_menu_mode = MenuMode.NONE
+	_set_world_running(true)
+	input.capture_mouse()
+
+func _show_pause() -> void:
+	if _menu_mode != MenuMode.NONE or _biome_complete:
+		return
+	_menu_mode = MenuMode.PAUSE
+	input.release_mouse()
+	_set_world_running(false)
+	start_screen.show_pause()
+
+func _resume_game() -> void:
+	if _menu_mode != MenuMode.PAUSE:
+		return
+	start_screen.hide_menu()
+	_menu_mode = MenuMode.NONE
+	_set_world_running(true)
+	input.capture_mouse()
+
+func _back_to_start() -> void:
+	if _menu_mode != MenuMode.PAUSE:
+		return
+	start_screen.hide_menu()
+	_menu_mode = MenuMode.START
+	_set_world_running(false)
+	stepping.restart_run()
+	_set_world_running(false)
+	start_screen.show_start()
+	input.release_mouse()
 
 # --- Event handlers -------------------------------------------------------
 
@@ -121,11 +199,7 @@ func _on_step_taken(step_count: int) -> void:
 func _begin_biome_complete() -> void:
 	_biome_complete = true
 	input.release_mouse()
-	darkness.set_paused(true)
-	darkness.set_process(false)
-	stamina.set_process(false)
-	section.set_frozen(true)
-	obstacle_spawner.set_frozen(true)
+	_set_world_running(false)
 	target_preview.hide()
 	camera_fx.reset_fov()
 	biome_complete.show_summary(
@@ -139,10 +213,7 @@ func _begin_biome_complete() -> void:
 func _play_again() -> void:
 	biome_complete.hide_summary()
 	_biome_complete = false
-	darkness.set_process(true)
-	stamina.set_process(true)
-	obstacle_spawner.set_frozen(false)
-	section.set_frozen(false)
+	_set_world_running(true)
 	stepping.restart_run()
 
 func _format_time(seconds: float) -> String:
@@ -190,6 +261,15 @@ func is_caught() -> bool:
 
 func is_biome_complete() -> bool:
 	return _biome_complete
+
+## Headless probe hook: skip the title fade and begin the run immediately.
+func start_for_probes() -> void:
+	if _menu_mode != MenuMode.START:
+		return
+	start_screen.hide_menu()
+	_menu_mode = MenuMode.NONE
+	_set_world_running(true)
+	input.capture_mouse()
 
 func get_elapsed_time() -> float:
 	return clock.get_elapsed_time() if clock else 0.0

@@ -100,6 +100,7 @@ var _shrine_steps: Array[int] = []
 var _covered_until := -1
 var _reserved_ranges: Array[Vector2i] = []
 var _gap_ranges: Array[Vector2i] = []
+var _frozen := false
 
 func _ready() -> void:
 	_rng.randomize()
@@ -190,6 +191,7 @@ func _spawn_from(from_step: int) -> void:
 	var player_step := _main.get_step_count() if _main else 0
 	for obstacle in _spawned:
 		obstacle.update_activity(player_step)
+	_apply_frozen()
 
 func _place_plan_step(step: int, parent: Node) -> void:
 	if step <= _covered_until or _in_reserved(step):
@@ -463,10 +465,14 @@ func reset_obstacles() -> void:
 	for obstacle in _spawned:
 		obstacle.reset_obstacle()
 
-## Freeze every spawned hazard while the biome-complete screen is up.
+## Freeze every spawned hazard while a menu or the biome-complete screen is up.
 func set_frozen(value: bool) -> void:
+	_frozen = value
+	_apply_frozen()
+
+func _apply_frozen() -> void:
 	for obstacle in _spawned:
-		obstacle.process_mode = Node.PROCESS_MODE_DISABLED if value \
+		obstacle.process_mode = Node.PROCESS_MODE_DISABLED if _frozen \
 			else Node.PROCESS_MODE_INHERIT
 
 # --- Deterministic test hooks (tools/verify_run.gd) -----------------------

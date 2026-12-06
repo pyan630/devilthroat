@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless low-stamina charge probe (not part of the game).
 ##
 ## Drains stamina, holds a foot past the big-step threshold, and verifies the
@@ -30,6 +30,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_feet = _main.get_node("Player/Feet") as Node3D
 	_left_foot = _feet.get_node("LeftFoot") as Node3D
 	_stamina = _main.get_node("Stamina")

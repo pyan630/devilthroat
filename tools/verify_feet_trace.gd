@@ -1,4 +1,4 @@
-extends Node
+﻿extends Node
 ## Headless foot-animation trace (not part of the game).
 ##
 ## Runs normal steps, two big steps including the charge hold, a stumble and a
@@ -23,6 +23,8 @@ func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
 	_main.get_node("ObstacleSpawner").set("enabled", false)
 	add_child(_main)
+	if _main.has_method("start_for_probes"):
+		_main.call("start_for_probes")
 	_feet = _main.get_node("Player/Feet") as Node3D
 	_left_foot = _feet.get_node("LeftFoot") as Node3D
 	_right_foot = _feet.get_node("RightFoot") as Node3D
