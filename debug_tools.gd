@@ -114,7 +114,7 @@ func teleport(target_step: int, shrine_slot: int) -> void:
 
 # --- Label ----------------------------------------------------------------
 
-func refresh() -> void:
+func refresh(_a = null, _b = null) -> void:
 	if _refs.debug_panel == null or not _refs.debug_panel.visible:
 		return
 	var run_seed := 0

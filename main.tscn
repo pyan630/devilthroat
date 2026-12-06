@@ -1,4 +1,4 @@
-[gd_scene load_steps=35 format=3]
+[gd_scene load_steps=36 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -22,6 +22,7 @@
 [ext_resource type="Script" path="res://stepping.gd" id="20_stepping"]
 [ext_resource type="Script" path="res://run_clock.gd" id="21_run_clock"]
 [ext_resource type="Script" path="res://debug_tools.gd" id="22_debug_tools"]
+[ext_resource type="Script" path="res://game_events.gd" id="23_game_events"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -120,6 +121,10 @@ teleport_text_path = NodePath("../UI/TeleportText")
 wind_notice_path = NodePath("../UI/WindNotice")
 wind_timer_path = NodePath("../UI/WindTimer")
 shrine_ui_path = NodePath("../UI/ShrineUI")
+events_path = NodePath("../GameEvents")
+
+[node name="GameEvents" type="Node" parent="."]
+script = ExtResource("23_game_events")
 
 [node name="Lanes" type="Node" parent="."]
 script = ExtResource("15_lanes")
@@ -331,8 +336,8 @@ refs_path = NodePath("../GameRefs")
 
 [node name="Shrine" type="Node3D" parent="."]
 script = ExtResource("10_shrine")
-main_path = NodePath("..")
 refs_path = NodePath("../GameRefs")
+camera_fx_path = NodePath("../CameraFx")
 
 [node name="ObstacleSpawner" type="Node" parent="."]
 script = ExtResource("11_spawner")
@@ -392,7 +397,7 @@ grow_horizontal = 0
 grow_vertical = 0
 mouse_filter = 2
 script = ExtResource("12_meter")
-main_path = NodePath("../..")
+events_path = NodePath("../../GameEvents")
 stamina_path = NodePath("../../Stamina")
 darkness_path = NodePath("../../DarknessLayer")
 

@@ -42,7 +42,7 @@ func update(delta: float) -> void:
 		_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
 		if _brace_windup_left <= 0.0:
 			_brace_active = true
-			_main.request_debug_refresh()
+			_refs.events.debug_refresh_requested.emit()
 	if _hold_active:
 		_hold_time += delta
 		_main.update_hold_charge(_hold_foot, _hold_time)
@@ -159,7 +159,7 @@ func press_foot(foot: int) -> void:
 	_hold_foot = foot
 	_hold_time = 0.0
 	_main.begin_hold_cue(foot)
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 func release_foot(foot: int) -> void:
 	if foot == Foot.LEFT:
@@ -172,7 +172,7 @@ func release_foot(foot: int) -> void:
 		if not _left_held and not _right_held:
 			_brace_active = false
 			_brace_windup_left = 0.0
-		_main.request_debug_refresh()
+		_refs.events.debug_refresh_requested.emit()
 		return
 
 	if not _hold_active or _hold_foot != foot:
@@ -184,7 +184,7 @@ func release_foot(foot: int) -> void:
 	_hold_foot = -1
 	_hold_time = 0.0
 	_main.end_hold_cue(false)
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 	if _main.is_caught() or _main.is_shrine_active():
 		_refs.feet.cancel_charge()
@@ -205,7 +205,7 @@ func begin_brace() -> void:
 	else:
 		_brace_active = false
 		_brace_windup_left = brace_windup
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 func cancel_hold() -> void:
 	_lanes.cancel_recenter()

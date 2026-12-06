@@ -26,11 +26,11 @@ const Stairs := preload("res://stairs.gd")
 @export var wall_offset := 1.15
 
 @export_group("References")
-@export_node_path("Node") var main_path: NodePath
 @export_node_path("Node") var refs_path: NodePath
+@export_node_path("Node") var camera_fx_path: NodePath
 
-var _main: GameHost
 var _refs: GameRefs
+var _camera_fx: CameraFx
 var _stairs: Stairs
 var _player: Node3D
 var _camera_bob: Node3D
@@ -64,8 +64,8 @@ var _checkpoint_items: Dictionary = {}
 var _save_message_tween: Tween
 
 func _ready() -> void:
-	_main = get_node_or_null(main_path) as GameHost
 	_refs = get_node_or_null(refs_path) as GameRefs
+	_camera_fx = get_node_or_null(camera_fx_path) as CameraFx
 	_stairs = _refs.stairs
 	_player = _refs.player
 	_camera_bob = _refs.camera_bob
@@ -296,11 +296,9 @@ func _begin(index: int) -> void:
 	_lock_left = choice_lock_time
 	_sites[index]["used"] = true
 
-	_main.prepare_for_shrine()
-	if _main:
-		var site_cube: MeshInstance3D = _sites[index]["cube"]
-		if site_cube:
-			_main.move_to_lane_nearest(site_cube.global_position.x)
+	var site_cube: MeshInstance3D = _sites[index]["cube"]
+	var cube_x := site_cube.global_position.x if site_cube else 0.0
+	_refs.events.shrine_entered.emit(int(_sites[index]["step"]), cube_x)
 	_stamina.reset_stamina()
 	_darkness.fade_to_zero(darkness_fade_time)
 
@@ -348,8 +346,7 @@ func choose(side: int) -> void:
 	if _ui:
 		_ui.visible = false
 	# Force a level forward view before the player regains control.
-	if _main:
-		_main.finish_shrine_camera()
+	_refs.events.shrine_finished.emit()
 	_active = false
 	_locked = false
 	if _upgrades:
@@ -400,8 +397,7 @@ func _save_checkpoint(site: Dictionary) -> void:
 	_checkpoint_saved = true
 	_checkpoint_step = int(site["step"])
 	_checkpoint_items = _upgrades.make_save_state()
-	if _main:
-		_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 ## Full new-run reset (bottom respawn).
 func reset_shrine() -> void:
@@ -469,8 +465,8 @@ func _turn_to_site(site: Dictionary) -> void:
 func _turn_back() -> void:
 	if _camera_bob == null:
 		return
-	if _main:
-		_main.clear_camera_shake()
+	if _camera_fx:
+		_camera_fx.clear_shake()
 	if _turn_tween and _turn_tween.is_valid():
 		_turn_tween.kill()
 	_turn_tween = create_tween()

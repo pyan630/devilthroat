@@ -7,8 +7,6 @@ extends Node3D
 ## exists so those scripts can hold a typed reference without a cyclic class
 ## dependency on the full controller.
 
-signal big_step_unaffordable
-
 func get_step_count() -> int:
 	return 0
 
@@ -86,16 +84,7 @@ func set_hazard_shake(_strength: float) -> void:
 func set_wind_debug_state(_state: String) -> void:
 	pass
 
-func prepare_for_shrine() -> void:
-	pass
-
 func move_to_lane_nearest(_world_x: float) -> void:
-	pass
-
-func finish_shrine_camera() -> void:
-	pass
-
-func clear_camera_shake() -> void:
 	pass
 
 func request_debug_refresh() -> void:

@@ -6,7 +6,6 @@ extends Node
 ## signals for events the rest of the game reacts to; Main wires those signals
 ## to SectionOne, ObstacleSpawner, Shrine and Upgrades.
 
-signal step_landed(step_count: int)
 signal cancel_hold_requested
 signal bottom_restart_requested
 signal checkpoint_restart_requested(checkpoint_step: int)
@@ -173,7 +172,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		# Sure Footing consumes a free stumble instead of locking input.
 		if _refs.upgrades.consume_sure_footing():
 			_refs.feet.cancel_charge()
-			_main.request_debug_refresh()
+			_refs.events.debug_refresh_requested.emit()
 			return
 		_stumble(foot)
 		return
@@ -182,7 +181,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 	if wants_big_step:
 		use_big_step = _can_use_big_step()
 		if not use_big_step:
-			_main.big_step_unaffordable.emit()
+			_refs.events.big_step_unaffordable.emit()
 	# A shrine is a landing, never something a stride can skip.
 	if use_big_step:
 		var next_shrine := int(_shrine.next_shrine_step(_step_count))
@@ -197,7 +196,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		if randf() < slip_chance:
 			if not _refs.upgrades.consume_sure_footing():
 				_slip(foot)
-			_main.request_debug_refresh()
+			_refs.events.debug_refresh_requested.emit()
 			return
 	if not use_big_step and wet \
 			and _refs.stamina.get_time_since_step() < wet_normal_slip_interval \
@@ -205,7 +204,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		# Wet normal steps also slip when rushed faster than the cadence.
 		if not _refs.upgrades.consume_sure_footing():
 			_slip(foot)
-		_main.request_debug_refresh()
+		_refs.events.debug_refresh_requested.emit()
 		return
 
 	_perform_step(foot, 2 if use_big_step else 1, use_big_step, target_lane)
@@ -234,7 +233,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	_stride_end = _step_count
 	_last_foot = foot
 	_is_big_step = is_big_step
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 	# Spend stamina and push the darkness back. A big step covers two stairs and
 	# therefore recovers darkness twice, but costs 2.5x stamina by default.
@@ -283,7 +282,7 @@ func _on_step_finished() -> void:
 	# The summit is safe: there are no more steps to push the darkness back.
 	if _step_count >= Stairs.STEP_COUNT:
 		_refs.darkness.set_paused(true)
-	step_landed.emit(_step_count)
+	_refs.events.step_taken.emit(_step_count)
 
 ## Stop a stride at the intermediate step it just collided with. The caller then
 ## applies the obstacle's hit from that step.
@@ -308,7 +307,7 @@ func interrupt_stride_at(step_number: int) -> void:
 	_camera_fx.reset_fov()
 	_refresh_target_preview(false, false)
 	_refs.feet.reset_feet()
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 ## Called by boulder/rock scenes when a stride crosses their step during a hit.
 func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
@@ -331,14 +330,14 @@ func _stumble(foot: int) -> void:
 		return
 
 	_state = State.STUMBLING
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 	_camera_fx.play_stumble_wobble(foot)
 	_refs.feet.play_stumble(foot)
 
 	# Ignore all step input for the lockout period.
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
 	_state = State.IDLE
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 func _slip(foot: int) -> void:
 	cancel_hold_requested.emit()
@@ -349,14 +348,14 @@ func _slip(foot: int) -> void:
 		return
 
 	_state = State.STUMBLING
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 	_hud.show_slip()
 	_camera_fx.play_slip_camera(foot)
 	_refs.feet.play_slip(foot)
 
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
 	_state = State.IDLE
-	_main.request_debug_refresh()
+	_refs.events.debug_refresh_requested.emit()
 
 # --- Damage ---------------------------------------------------------------
 
@@ -391,7 +390,8 @@ func apply_hit(steps_back: int, stamina_loss: float,
 
 	_camera_fx.play_camera_jolt()
 	_refs.stamina.drain(stamina_loss)
-	_main.request_debug_refresh()
+	_refs.events.player_hit.emit(steps_back, stamina_loss)
+	_refs.events.debug_refresh_requested.emit()
 
 # --- Shrine camera handoff ------------------------------------------------
 

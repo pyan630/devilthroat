@@ -21,6 +21,7 @@ extends GameHost
 @onready var stepping: Stepping = $Stepping
 @onready var clock: RunClock = $RunClock
 @onready var debug_tools: DebugTools = $DebugTools
+@onready var events: GameEvents = refs.events
 @onready var feet: Feet = refs.feet
 @onready var stamina: Stamina = refs.stamina
 @onready var darkness: Darkness = refs.darkness
@@ -33,7 +34,18 @@ func _ready() -> void:
 	stamina.exhausted.connect(camera_fx.on_stamina_exhausted)
 	darkness.caught.connect(_on_darkness_caught)
 	lanes.lanes_changed.connect(debug_tools.refresh)
-	stepping.step_landed.connect(_on_step_landed)
+	events.step_taken.connect(section.on_step_reached)
+	events.step_taken.connect(obstacle_spawner.on_step_reached)
+	events.step_taken.connect(shrine.on_step_reached)
+	events.step_taken.connect(upgrades.on_step_reached)
+	events.step_taken.connect(debug_tools.refresh)
+	events.player_hit.connect(debug_tools.refresh)
+	events.caught.connect(debug_tools.refresh)
+	events.restarted.connect(debug_tools.refresh)
+	events.shrine_entered.connect(_on_shrine_entered)
+	events.shrine_finished.connect(_on_shrine_finished)
+	events.debug_refresh_requested.connect(debug_tools.refresh)
+	events.wind_state_changed.connect(debug_tools.set_wind_state)
 	stepping.cancel_hold_requested.connect(input.cancel_hold)
 	stepping.bottom_restart_requested.connect(_on_bottom_restart)
 	stepping.checkpoint_restart_requested.connect(_on_checkpoint_restart)
@@ -70,14 +82,13 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # --- Event handlers -------------------------------------------------------
 
-## Step rules live in Stepping; this is the one place the world hears about a
-## landed step, preserving the original subsystem order.
-func _on_step_landed(step_count: int) -> void:
-	section.on_step_reached(step_count)
-	obstacle_spawner.on_step_reached(step_count)
-	shrine.on_step_reached(step_count)
-	upgrades.on_step_reached(step_count)
-	debug_tools.refresh()
+func _on_shrine_entered(_shrine_step: int, cube_x: float) -> void:
+	stepping.prepare_for_shrine()
+	lanes.move_to_lane_nearest(cube_x)
+
+func _on_shrine_finished() -> void:
+	lanes.cancel_recenter()
+	camera_fx.finish_shrine_camera()
 
 func _on_darkness_caught() -> void:
 	input.cancel_hold()
@@ -85,7 +96,7 @@ func _on_darkness_caught() -> void:
 	target_preview.hide()
 	camera_fx.set_hazard_shake(0.0)
 	stepping.set_caught(true)
-	debug_tools.refresh()
+	events.caught.emit()
 
 func _on_bottom_restart() -> void:
 	upgrades.reset_upgrades()
@@ -97,7 +108,7 @@ func _on_bottom_restart() -> void:
 	darkness.reset_darkness()
 	obstacle_spawner.on_step_reached(0)
 	input.capture_mouse()
-	debug_tools.refresh()
+	events.restarted.emit(false, 0)
 
 func _on_checkpoint_restart(checkpoint: int) -> void:
 	upgrades.restore_save_state(shrine.checkpoint_items())
@@ -109,7 +120,7 @@ func _on_checkpoint_restart(checkpoint: int) -> void:
 	darkness.reset_darkness()
 	obstacle_spawner.on_step_reached(checkpoint)
 	input.capture_mouse()
-	debug_tools.refresh()
+	events.restarted.emit(true, checkpoint)
 
 # --- GameHost facade ------------------------------------------------------
 
@@ -174,10 +185,10 @@ func set_hazard_shake(strength: float) -> void:
 	camera_fx.set_hazard_shake(strength)
 
 func set_wind_debug_state(state: String) -> void:
-	debug_tools.set_wind_state(state)
+	events.wind_state_changed.emit(state)
 
 func request_debug_refresh() -> void:
-	debug_tools.refresh()
+	events.debug_refresh_requested.emit()
 
 func press_foot(foot: int) -> void:
 	input.press_foot(foot)
@@ -211,15 +222,5 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 		ignore_iron_shell: bool = false) -> void:
 	stepping.apply_hit_at_step(step_number, steps_back, stamina_loss,
 		ignore_iron_shell)
-
-func prepare_for_shrine() -> void:
-	stepping.prepare_for_shrine()
-
-func clear_camera_shake() -> void:
-	camera_fx.clear_shake()
-
-func finish_shrine_camera() -> void:
-	lanes.cancel_recenter()
-	camera_fx.finish_shrine_camera()
 
 

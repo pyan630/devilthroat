@@ -29,11 +29,11 @@ extends Control
 @export var pulse_speed := 5.0
 
 @export_group("References")
-@export var main_path: NodePath
+@export_node_path("Node") var events_path: NodePath
 @export var stamina_path: NodePath
 @export var darkness_path: NodePath
 
-var _main: GameHost
+var _events: GameEvents
 var _stamina: Stamina
 var _darkness: Darkness
 var _stamina_target := 0.0
@@ -51,11 +51,11 @@ func _ready() -> void:
 	anchor_right = 1.0
 	anchor_bottom = 1.0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_main = get_node_or_null(main_path) as GameHost
+	_events = get_node_or_null(events_path) as GameEvents
 	_stamina = get_node_or_null(stamina_path) as Stamina
 	_darkness = get_node_or_null(darkness_path) as Darkness
-	if _main:
-		_main.big_step_unaffordable.connect(_on_big_step_unaffordable)
+	if _events:
+		_events.big_step_unaffordable.connect(_on_big_step_unaffordable)
 	_stamina_target = _read_stamina()
 	_darkness_target = _read_darkness()
 	_stamina_display = _stamina_target

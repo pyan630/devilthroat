@@ -25,6 +25,7 @@ extends Node
 @export_node_path("Node") var wind_notice_path: NodePath
 @export_node_path("Node") var wind_timer_path: NodePath
 @export_node_path("Node") var shrine_ui_path: NodePath
+@export_node_path("Node") var events_path: NodePath
 
 var player: Node3D
 var head: Node3D
@@ -45,6 +46,7 @@ var teleport_text: Label
 var wind_notice: Label
 var wind_timer: ProgressBar
 var shrine_ui: Control
+var events: GameEvents
 
 func _ready() -> void:
 	player = get_node_or_null(player_path) as Node3D
@@ -66,3 +68,4 @@ func _ready() -> void:
 	wind_notice = get_node_or_null(wind_notice_path) as Label
 	wind_timer = get_node_or_null(wind_timer_path) as ProgressBar
 	shrine_ui = get_node_or_null(shrine_ui_path) as Control
+	events = get_node_or_null(events_path) as GameEvents
