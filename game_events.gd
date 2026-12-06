@@ -20,3 +20,5 @@ signal fork_entered(side: String)
 signal fork_exited
 ## Risky-path treasure pickup. The item has already been added to Upgrades.
 signal treasure_collected(step: int, item_id: String)
+## Risky-path resting spot reached. Stamina and darkness have been restored.
+signal rest_spot_reached(step: int)

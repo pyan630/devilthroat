@@ -57,10 +57,13 @@ var _fork_entries: Array[String] = []
 var _fork_exits := 0
 var _fork_sides: Dictionary = {}
 var _treasures: Array[String] = []
+var _rest_events: Array[int] = []
 var _fork_left_ok := false
 var _fork_right_ok := false
 var _fork_lane_ok := false
+var _fork_reward_hidden_ok := false
 var _fork_treasure_ok := false
+var _fork_rest_ok := false
 var _fork_notice_ok := false
 var _fork_failed := false
 var _fork_look_active := false
@@ -83,6 +86,7 @@ func _ready() -> void:
 	_events.fork_entered.connect(_on_fork_entered)
 	_events.fork_exited.connect(_on_fork_exited)
 	_events.treasure_collected.connect(_on_treasure_collected)
+	_events.rest_spot_reached.connect(_on_rest_spot_reached)
 	# Run after main.gd's own _process so the harness sees the same frame clock
 	# the game's deferred spawn does.
 	process_priority = 100
@@ -241,10 +245,8 @@ func _run_fork_probes() -> void:
 		_fork_failed = true
 		_lines.append("FORK_PROBE no forks generated")
 		return
-	var fork: Dictionary = forks[0]
-	var start := int(fork["start"])
-	var end := int(fork["end"])
-	var risky := int(fork["risky_side"])
+	var entry_fork: Dictionary = forks[0]
+	var start := int(entry_fork["start"])
 
 	_main.debug_teleport(start - 1, 0)
 	await _wait_frames(4)
@@ -256,6 +258,10 @@ func _run_fork_probes() -> void:
 	_lines.append("FORK_PROBE left_ok=%s step=%d side=%d lane=%d" % [
 		str(_fork_left_ok), _main.get_step_count(), _fork.get_active_side(),
 		_main.get_lane()])
+	# From the fork entrance neither reward type may be visible.
+	_fork_reward_hidden_ok = not _reward_visible(entry_fork)
+	_lines.append("FORK_PROBE reward_hidden_ok=%s type=%s" % [
+		str(_fork_reward_hidden_ok), str(entry_fork["reward_type"])])
 	# Look outward to the left path's outer lane.
 	_lanes.set_look_yaw_degrees(35.0)
 	await _probe_step(1)
@@ -285,31 +291,104 @@ func _run_fork_probes() -> void:
 		_main.get_node("Player").position.x])
 	_fork_lane_ok = left_outer_ok and right_outer_ok
 
-	var items_before := _upgrades.active_items.size()
-	_main.debug_teleport(end - 1, 0)
-	await _wait_frames(4)
-	_fork.debug_force_active_side(0, risky)
-	_lanes.set_look_yaw_degrees(35.0 if risky == 0 else -35.0)
-	await _probe_step(0)
-	await _wait_frames(4)
-	_fork_treasure_ok = _upgrades.active_items.size() == items_before + 1 \
-		and not _treasures.is_empty()
-	var notice := _main.get_node_or_null("UI/TreasureNotice") as Control
-	var title := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
-	var description := _main.get_node_or_null(
-		"UI/TreasureNotice/Description") as Label
-	_fork_notice_ok = notice != null and notice.visible and title != null \
-		and title.text.begins_with("Found: ") and description != null \
-		and not description.text.is_empty()
-	_lines.append("FORK_PROBE treasure_ok=%s items=%d->%d events=%s" % [
-		str(_fork_treasure_ok), items_before,
-		_upgrades.active_items.size(), str(_treasures)])
-	_lines.append("FORK_PROBE notice_ok=%s visible=%s title=%s" % [
-		str(_fork_notice_ok), str(notice.visible if notice else false),
-		title.text if title else "<null>"])
+	var treasure_index := -1
+	var rest_index := -1
+	for i in forks.size():
+		var reward_type := str(forks[i]["reward_type"])
+		if reward_type == "treasure" and treasure_index < 0:
+			treasure_index = i
+		elif reward_type == "rest" and rest_index < 0:
+			rest_index = i
+	if treasure_index < 0:
+		_fork_failed = true
+		_lines.append("FORK_PROBE no treasure fork")
+	if rest_index < 0:
+		_fork_failed = true
+		_lines.append("FORK_PROBE no rest fork")
+
+	if treasure_index >= 0:
+		var treasure_fork: Dictionary = forks[treasure_index]
+		var treasure_risky := int(treasure_fork["risky_side"])
+		# The treasure must also be hidden from its own fork entrance.
+		_main.debug_teleport(int(treasure_fork["start"]), 0)
+		await _wait_frames(4)
+		var treasure_hidden := not _reward_visible(treasure_fork)
+		_fork_reward_hidden_ok = _fork_reward_hidden_ok and treasure_hidden
+		_lines.append("FORK_PROBE treasure_hidden_ok=%s" % str(treasure_hidden))
+		var items_before := _upgrades.active_items.size()
+		_main.debug_teleport(int(treasure_fork["end"]) - 1, 0)
+		await _wait_frames(4)
+		_fork.debug_force_active_side(treasure_index, treasure_risky)
+		_lanes.set_look_yaw_degrees(35.0 if treasure_risky == 0 else -35.0)
+		await _probe_step(0)
+		await _wait_frames(4)
+		_fork_treasure_ok = _upgrades.active_items.size() == items_before + 1 \
+			and not _treasures.is_empty()
+		var notice := _main.get_node_or_null("UI/TreasureNotice") as Control
+		var title := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
+		var description := _main.get_node_or_null(
+			"UI/TreasureNotice/Description") as Label
+		_fork_notice_ok = notice != null and notice.visible and title != null \
+			and title.text.begins_with("Found: ") and description != null \
+			and not description.text.is_empty()
+		_lines.append("FORK_PROBE treasure_ok=%s items=%d->%d events=%s" % [
+			str(_fork_treasure_ok), items_before,
+			_upgrades.active_items.size(), str(_treasures)])
+		_lines.append("FORK_PROBE notice_ok=%s visible=%s title=%s" % [
+			str(_fork_notice_ok), str(notice.visible if notice else false),
+			title.text if title else "<null>"])
+
+	if rest_index >= 0:
+		var rest_fork: Dictionary = forks[rest_index]
+		var rest_risky := int(rest_fork["risky_side"])
+		# The resting spot must also be hidden from its own fork entrance.
+		_main.debug_teleport(int(rest_fork["start"]), 0)
+		await _wait_frames(4)
+		var rest_hidden := not _reward_visible(rest_fork)
+		_fork_reward_hidden_ok = _fork_reward_hidden_ok and rest_hidden
+		_lines.append("FORK_PROBE rest_hidden_ok=%s" % str(rest_hidden))
+		var items_before := _upgrades.active_items.size()
+		_main.debug_teleport(int(rest_fork["end"]) - 1, 0)
+		await _wait_frames(4)
+		_fork.debug_force_active_side(rest_index, rest_risky)
+		_lanes.set_look_yaw_degrees(35.0 if rest_risky == 0 else -35.0)
+		_stamina.set("_stamina", 5.0)
+		_darkness.set("_darkness", 0.5)
+		await _probe_step(0)
+		await _wait_frames(4)
+		var rest_notice := _main.get_node_or_null(
+			"UI/TreasureNotice/Title") as Label
+		var stamina_ok := absf(_stamina.get_stamina_value()
+			- _stamina.get_effective_max_stamina()) < 0.1
+		var darkness_ok := absf(_darkness.get_darkness_level()) < 0.05
+		var no_item := _upgrades.active_items.size() == items_before
+		var event_ok := not _rest_events.is_empty()
+		var notice_ok := rest_notice != null and rest_notice.text \
+			== "You catch your breath"
+		_fork_rest_ok = stamina_ok and darkness_ok and no_item \
+			and event_ok and notice_ok
+		_lines.append("FORK_PROBE rest_ok=%s stamina=%s darkness=%s "
+			% [str(_fork_rest_ok), str(stamina_ok), str(darkness_ok)]
+			+ "no_item=%s event=%s notice=%s" % [str(no_item),
+			str(event_ok), rest_notice.text if rest_notice else "<null>"])
+
 	_fork_failed = _fork_failed \
 		or not (_fork_left_ok and _fork_right_ok and _fork_lane_ok \
-		and _fork_treasure_ok and _fork_notice_ok)
+		and _fork_reward_hidden_ok and _fork_treasure_ok \
+		and _fork_rest_ok and _fork_notice_ok)
+
+func _reward_visible(fork: Dictionary) -> bool:
+	if str(fork.get("reward_type", "treasure")) == "rest":
+		var stone = fork.get("stone")
+		var light = fork.get("rest_light")
+		return (stone is MeshInstance3D and is_instance_valid(stone) \
+			and stone.visible) or (light is OmniLight3D \
+			and is_instance_valid(light) and light.visible)
+	var cube = fork.get("cube")
+	var ledge = fork.get("ledge")
+	return (cube is MeshInstance3D and is_instance_valid(cube) \
+		and cube.visible) or (ledge is MeshInstance3D \
+		and is_instance_valid(ledge) and ledge.visible)
 
 func _probe_step(foot: int) -> void:
 	_main.press_foot(foot)
@@ -376,6 +455,10 @@ func _on_treasure_collected(step: int, item_id: String) -> void:
 	_lines.append("f%06d EVENT treasure step=%d item=%s" % [_frame, step,
 		item_id])
 
+func _on_rest_spot_reached(step: int) -> void:
+	_rest_events.append(step)
+	_lines.append("f%06d EVENT rest_spot step=%d" % [_frame, step])
+
 func _wait_frames(frames: int) -> void:
 	for i in frames:
 		await get_tree().process_frame
@@ -427,18 +510,23 @@ func _dump_forks() -> void:
 		% [_fork.fork_total_width, _fork.widen_steps, _fork.path_inner_x,
 		_fork.path_outer_x])
 	for fork in _fork.get_forks():
-		_lines.append("FORK %d start=%d end=%d safe=%s risky=%s" % [
+		_lines.append("FORK %d start=%d end=%d safe=%s risky=%s reward=%s" % [
 			int(fork["index"]), int(fork["start"]), int(fork["end"]),
 			_fork.get_side_name(int(fork["safe_side"])),
-			_fork.get_side_name(int(fork["risky_side"]))])
+			_fork.get_side_name(int(fork["risky_side"])),
+			str(fork["reward_type"])])
 	var report := _spawner.get_fork_obstacle_report()
 	_lines.append("FORK_OBSTACLES total=%d safe=%d risky=%d per_fork=%s" % [
 		int(report["total"]), int(report["safe"]), int(report["risky"]),
 		str(report["per_fork"])])
+	_lines.append("FORK_REWARDS rest=%d treasure=%d" % [
+		int(metrics["rest_rewards"]), int(metrics["treasure_rewards"])])
 	_lines.append("FORK_RULES safe_spacing=%s safe_types=%s" % [
 		str(report["safe_spacing"]), str(report["safe_types"])])
 	_lines.append("FORK_RULES risky_spacing=%s risky_types=%s" % [
 		str(report["risky_spacing"]), str(report["risky_types"])])
+	_lines.append("FORK_RULES entry_clear=%d exit_clear=%d" % [
+		int(report["entry_clear"]), int(report["exit_clear"])])
 	for obstacle in _spawner.get_spawned():
 		if obstacle.path_side < 0:
 			continue
@@ -453,11 +541,12 @@ func _dump_forks() -> void:
 	_lines.append("FORK_VALIDATION safe_only=%s pool_ok=%s lanes_ok=%s "
 		% [str(check["safe_only"]), str(check["pool_ok"]),
 		str(check["lanes_ok"])]
-		+ "confined=%s surfaces_ok=%s" % [str(check["confined"]),
-		str(check["surfaces_ok"])])
+		+ "confined=%s surfaces_ok=%s shrines_ok=%s"
+		% [str(check["confined"]), str(check["surfaces_ok"]),
+		str(check["shrines_ok"])])
 	if not (bool(check["safe_only"]) and bool(check["pool_ok"])
 			and bool(check["lanes_ok"]) and bool(check["confined"])
-			and bool(check["surfaces_ok"])):
+			and bool(check["surfaces_ok"]) and bool(check["shrines_ok"])):
 		_fork_failed = true
 
 ## Verify the exported path rules against what actually spawned.
@@ -467,6 +556,13 @@ func _validate_fork_rules() -> Dictionary:
 	var lanes_ok := true
 	var confined := true
 	var surfaces_ok := true
+	var shrines_ok := true
+	var shrine_steps := _shrine.get_shrine_steps()
+	for fork in _fork.get_forks():
+		for shrine_step in shrine_steps:
+			if shrine_step >= int(fork["start"]) - _fork.shrine_clearance \
+					and shrine_step <= int(fork["end"]) + _fork.shrine_clearance:
+				shrines_ok = false
 	for obstacle in _spawner.get_spawned():
 		var reserved := obstacle.get_reserved_range()
 		if obstacle.path_side < 0:
@@ -488,11 +584,11 @@ func _validate_fork_rules() -> Dictionary:
 			if not _fork.is_lane_in_path(obstacle.path_side,
 					int((obstacle as SmallSlidingRock).target_lane)):
 				lanes_ok = false
-		if reserved.x < int(fork["start"]) + 1 \
-				or reserved.y > int(fork["end"]) - 1:
-			# A near-end collapse intentionally runs past the rejoin.
-			if type_name != "collapsing_stairs":
-				confined = false
+		if reserved.x < int(fork["start"]) \
+				+ int(_spawner.fork_path_entry_clear) \
+				or reserved.y > int(fork["end"]) \
+				- int(_spawner.fork_path_exit_clear):
+			confined = false
 	if _fork.get_path_lane_count() != 2:
 		lanes_ok = false
 	for fork in _fork.get_forks():
@@ -506,6 +602,7 @@ func _validate_fork_rules() -> Dictionary:
 		"lanes_ok": lanes_ok,
 		"confined": confined,
 		"surfaces_ok": surfaces_ok,
+		"shrines_ok": shrines_ok,
 	}
 
 ## The walkable/visible upper surface of every step must not move.
@@ -610,11 +707,14 @@ func _finish() -> void:
 		int(metrics["fork_count"])])
 	_lines.append("FORK_SUMMARY sides_entered=%s left_ok=%s right_ok=%s "
 		% [str(_fork_sides.keys()), str(_fork_left_ok), str(_fork_right_ok)]
-		+ "lane_ok=%s treasure_ok=%s notice_ok=%s failed=%s"
-		% [str(_fork_lane_ok), str(_fork_treasure_ok),
-		str(_fork_notice_ok), str(_fork_failed)])
+		+ "lane_ok=%s reward_hidden_ok=%s treasure_ok=%s rest_ok=%s"
+		% [str(_fork_lane_ok), str(_fork_reward_hidden_ok),
+		str(_fork_treasure_ok), str(_fork_rest_ok)]
+		+ " notice_ok=%s failed=%s" % [str(_fork_notice_ok),
+		str(_fork_failed)])
 	_lines.append("FORK_SUMMARY entries=%s" % str(_fork_entries))
 	_lines.append("FORK_SUMMARY treasures=%s" % str(_treasures))
+	_lines.append("FORK_SUMMARY rest_events=%s" % str(_rest_events))
 	var path := OS.get_environment("VERIFY_OUT")
 	if path.is_empty():
 		path = "user://verify_out.txt"

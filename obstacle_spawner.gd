@@ -49,8 +49,10 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 ## Full-width obstacles stay this far from a fork range, so the entrance and
 ## rejoin are always clear and nothing straddles the wall.
 @export var fork_clearance := 4
-## Fork-path obstacles start/end this far inside the split range.
-@export var fork_path_edge_offset := 2
+## No path obstacles in the first five steps after the split...
+@export var fork_path_entry_clear := 5
+## ...or in the last two steps before the rejoin.
+@export var fork_path_exit_clear := 2
 
 @export_group("Gaps")
 ## Relative spawn weight for the single-missing-stair scene.
@@ -442,8 +444,8 @@ func _spawn_fork_path(index: int, fork: Dictionary, side: int, path_type: int,
 	var spacing_max := int(rules["spacing_max"])
 	var start := int(fork["start"])
 	var end := int(fork["end"])
-	var first := start + fork_path_edge_offset
-	var last := end - fork_path_edge_offset
+	var first := start + fork_path_entry_clear
+	var last := end - fork_path_exit_clear
 	var step := maxi(first, from_step + 1)
 	var last_name := ""
 	while step <= last:
@@ -491,12 +493,9 @@ func _pick_fork_scene(index: int, side: int, step: int, allowed: Array,
 		if scene_name == last_name:
 			continue
 		var reserved := Vector2i(step + int(info["low"]), step + int(info["high"]))
-		if scene_name == "collapsing_stairs":
-			# A collapse chases the player up the path. Place it only near the
-			# end so its long reserved range cannot starve the whole path.
-			if step < end - 3:
-				continue
-		elif reserved.x < start + 1 or reserved.y > end - 1:
+		# Keep both the settle-in entrance and the pre-rejoin stretch clear.
+		if reserved.x < start + fork_path_entry_clear \
+				or reserved.y > end - fork_path_exit_clear:
 			continue
 		if scene_name == "wind_gust" and _wind_too_close(step):
 			continue
@@ -606,6 +605,8 @@ func get_fork_obstacle_report() -> Dictionary:
 		_fork.risky_spacing_max) if _fork else Vector2i.ZERO
 	report["safe_types"] = _fork.safe_obstacle_types.duplicate() if _fork else []
 	report["risky_types"] = _fork.risky_obstacle_types.duplicate() if _fork else []
+	report["entry_clear"] = fork_path_entry_clear
+	report["exit_clear"] = fork_path_exit_clear
 	return report
 
 # --- Reseeding / checkpoint reroll ---------------------------------------

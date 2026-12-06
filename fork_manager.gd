@@ -28,7 +28,7 @@ const PATH_LANE_COUNT := 2
 @export var fork_interval := 100
 @export var first_fork_step := 100
 ## Every path is this many steps long; both paths share the same count.
-@export var path_length := 20
+@export var path_length := 35
 ## No fork step may be within this many steps of a shrine.
 @export var shrine_clearance := 10
 ## Minimum empty steps between two fork ranges.
@@ -59,6 +59,15 @@ const PATH_LANE_COUNT := 2
 @export var treasure_flash_energy := 4.5
 @export var treasure_flash_range := 3.5
 @export var treasure_flash_color := Color(1.0, 0.62, 0.2)
+
+@export_group("Risky-path resting spot")
+## Some risky paths end in a resting spot instead of a treasure.
+@export_range(0.0, 1.0, 0.01) var rest_spot_chance := 0.35
+@export var rest_spot_radius := 0.55
+@export var rest_spot_height := 0.06
+@export var rest_spot_light_energy := 0.8
+@export var rest_spot_light_range := 2.5
+@export var rest_spot_light_color := Color(1.0, 0.68, 0.38)
 
 @export_group("SAFE path rules")
 ## Clearance between safe-path obstacles, in steps.
@@ -148,6 +157,41 @@ func _ready() -> void:
 	run_seed = _rng.seed
 	_rebuild()
 
+func _process(_delta: float) -> void:
+	# Resting spots only become visible when the player's spotlight reaches
+	# them, and only while the player is actually inside that risky path.
+	if _forks.is_empty():
+		return
+	for i in _forks.size():
+		var fork: Dictionary = _forks[i]
+		if str(fork.get("reward_type", "")) != "rest":
+			continue
+		var stone = fork.get("stone")
+		var light = fork.get("rest_light")
+		var show := false
+		if not bool(fork.get("rest_used", false)) \
+				and _active_index == i \
+				and _active_side == int(fork["risky_side"]) \
+				and stone is Node3D and is_instance_valid(stone):
+			show = _is_in_spotlight(stone.global_position)
+		if stone is Node3D and is_instance_valid(stone):
+			stone.visible = show
+		if light is OmniLight3D and is_instance_valid(light):
+			light.visible = show
+
+func _is_in_spotlight(world_position: Vector3) -> bool:
+	var spotlight: SpotLight3D = _refs.spotlight if _refs else null
+	if spotlight == null:
+		return false
+	var local := spotlight.to_local(world_position)
+	var distance := local.length()
+	if distance > spotlight.spot_range:
+		return false
+	if distance < 0.01:
+		return true
+	var angle := rad_to_deg(local.normalized().angle_to(Vector3(0.0, 0.0, -1.0)))
+	return angle <= spotlight.spot_angle
+
 func _refresh_dimensions() -> void:
 	path_width = path_lane_width * float(PATH_LANE_COUNT)
 	path_center = wall_width * 0.5 + path_width * 0.5
@@ -182,6 +226,7 @@ func _plan_forks() -> void:
 			continue
 		var end := start + path_length - 1
 		var safe_side := _rng.randi_range(0, 1)
+		var has_rest := _rng.randf() < rest_spot_chance
 		var fork := {
 			"index": index,
 			"start": start,
@@ -191,12 +236,30 @@ func _plan_forks() -> void:
 			"risky_side": 1 - safe_side,
 			"left_type": PathType.SAFE if safe_side == Side.LEFT else PathType.RISKY,
 			"right_type": PathType.SAFE if safe_side == Side.RIGHT else PathType.RISKY,
+			"reward_type": "rest" if has_rest else "treasure",
 			"collected": false,
+			"rest_used": false,
 		}
 		_forks.append(fork)
 		index += 1
 		last_end = end
 		target += maxi(1, fork_interval)
+	_ensure_reward_mix()
+
+## Guarantee at least one of each reward when the chance sits strictly between
+## 0 and 1, so both endings can be seen in a normal run.
+func _ensure_reward_mix() -> void:
+	if _forks.is_empty():
+		return
+	var rest_count := 0
+	for fork in _forks:
+		if str(fork["reward_type"]) == "rest":
+			rest_count += 1
+	if rest_spot_chance > 0.0 and rest_count == 0:
+		_forks[_rng.randi_range(0, _forks.size() - 1)]["reward_type"] = "rest"
+		rest_count += 1
+	if rest_spot_chance < 1.0 and rest_count == _forks.size():
+		_forks[_rng.randi_range(0, _forks.size() - 1)]["reward_type"] = "treasure"
 
 ## Nearest valid start to `target`, preferring forward on a tie. Returns -1 if
 ## the whole interval is blocked.
@@ -497,7 +560,7 @@ func on_step_reached(step: int) -> void:
 			_entered_emitted = true
 			_emit_entered()
 		if step >= int(fork["end"]):
-			_try_collect_treasure(_active_index, step)
+			_try_reward(_active_index, step)
 		if step > int(fork["end"]):
 			if _events:
 				_events.fork_exited.emit()
@@ -544,12 +607,43 @@ func reset_for_restart(step: int) -> void:
 		if int(fork["end"]) > step:
 			fork["collected"] = false
 			fork["flashing"] = false
+			fork["rest_used"] = false
 			_set_treasure_visible(fork, false)
+			_set_rest_visible(fork, false)
 	_clear_active()
 	sync_to_step(step)
 
+func _try_reward(index: int, step: int) -> void:
+	var fork: Dictionary = _forks[index]
+	if str(fork.get("reward_type", "treasure")) == "rest":
+		_try_rest_spot(index, step)
+	else:
+		_try_collect_treasure(index, step)
+
+func _try_rest_spot(index: int, step: int) -> void:
+	var fork: Dictionary = _forks[index]
+	if bool(fork.get("rest_used", false)):
+		return
+	if _active_side != int(fork["risky_side"]):
+		return
+	if step < int(fork["end"]):
+		return
+	fork["rest_used"] = true
+	_set_rest_visible(fork, false)
+	if _refs:
+		if _refs.stamina:
+			_refs.stamina.reset_stamina()
+		if _refs.darkness:
+			_refs.darkness.reset_darkness()
+	if _hud:
+		_hud.show_rest()
+	if _events:
+		_events.rest_spot_reached.emit(step)
+
 func _try_collect_treasure(index: int, step: int) -> void:
 	var fork: Dictionary = _forks[index]
+	if str(fork.get("reward_type", "treasure")) != "treasure":
+		return
 	if bool(fork.get("collected", false)):
 		return
 	if _active_side != int(fork["risky_side"]):
@@ -576,6 +670,8 @@ func _try_collect_treasure(index: int, step: int) -> void:
 func _update_treasure_reveal(step: int) -> void:
 	for i in _forks.size():
 		var fork: Dictionary = _forks[i]
+		if str(fork.get("reward_type", "treasure")) != "treasure":
+			continue
 		if bool(fork.get("collected", false)):
 			if not bool(fork.get("flashing", false)):
 				_set_treasure_visible(fork, false)
@@ -748,7 +844,7 @@ func _build_geometry() -> void:
 				step_node.add_child(surface)
 				_surfaces[step * 2 + side] = {"surface": surface, "pit": pit}
 
-		_build_treasure(fork)
+		_build_reward(fork)
 
 ## Add symmetric side wings to one existing step. The base Stairs mesh stays
 ## untouched (so non-fork probes are unchanged); the wings supply the extra
@@ -775,6 +871,53 @@ func _add_step_wings(step: int, width: float,
 			direction * (Stairs.STEP_WIDTH * 0.5 + wing_width * 0.5), 0.0, 0.0)
 		step_node.add_child(wing)
 		_wing_nodes.append(wing)
+
+func _build_reward(fork: Dictionary) -> void:
+	if str(fork.get("reward_type", "treasure")) == "rest":
+		_build_rest_spot(fork)
+	else:
+		_build_treasure(fork)
+
+func _build_rest_spot(fork: Dictionary) -> void:
+	var end := int(fork["end"])
+	var step_node := _stairs.get_child(end - 1) as MeshInstance3D
+	if step_node == null:
+		return
+	var top := _step_top(step_node)
+	var side := int(fork["risky_side"])
+	var x := get_side_center_x(side)
+	var z := step_node.global_position.z
+
+	var stone_material := StandardMaterial3D.new()
+	stone_material.albedo_color = Color(0.24, 0.22, 0.19)
+	stone_material.roughness = 0.98
+	var stone_mesh := CylinderMesh.new()
+	stone_mesh.top_radius = rest_spot_radius
+	stone_mesh.bottom_radius = rest_spot_radius
+	stone_mesh.height = rest_spot_height
+	stone_mesh.radial_segments = 14
+	stone_mesh.material = stone_material
+	var stone := MeshInstance3D.new()
+	stone.name = "RestStone%03d" % end
+	stone.mesh = stone_mesh
+	stone.visible = false
+	stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	_geometry_root.add_child(stone)
+	stone.position = Vector3(x, top + rest_spot_height * 0.5, z)
+
+	var light := OmniLight3D.new()
+	light.name = "RestGlow%03d" % end
+	light.light_color = rest_spot_light_color
+	light.light_energy = rest_spot_light_energy
+	light.omni_range = rest_spot_light_range
+	light.shadow_enabled = false
+	light.visible = false
+	_geometry_root.add_child(light)
+	light.position = Vector3(x, top + 0.65, z)
+
+	fork["stone"] = stone
+	fork["rest_light"] = light
+	fork["rest_used"] = false
 
 func _build_treasure(fork: Dictionary) -> void:
 	var end := int(fork["end"])
@@ -822,12 +965,20 @@ func _build_treasure(fork: Dictionary) -> void:
 	fork["flashing"] = false
 
 func _set_treasure_visible(fork: Dictionary, visible: bool) -> void:
-	var cube: Node = fork.get("cube")
-	var ledge: Node = fork.get("ledge")
-	if cube and is_instance_valid(cube):
-		(cube as MeshInstance3D).visible = visible
-	if ledge and is_instance_valid(ledge):
-		(ledge as MeshInstance3D).visible = visible
+	var cube = fork.get("cube")
+	var ledge = fork.get("ledge")
+	if cube is MeshInstance3D and is_instance_valid(cube):
+		cube.visible = visible
+	if ledge is MeshInstance3D and is_instance_valid(ledge):
+		ledge.visible = visible
+
+func _set_rest_visible(fork: Dictionary, visible: bool) -> void:
+	var stone = fork.get("stone")
+	var light = fork.get("rest_light")
+	if stone is MeshInstance3D and is_instance_valid(stone):
+		stone.visible = visible
+	if light is OmniLight3D and is_instance_valid(light):
+		light.visible = visible
 
 func _step_top(step_node: MeshInstance3D) -> float:
 	var box := step_node.mesh as BoxMesh
@@ -870,11 +1021,17 @@ func get_path_surface_visible(step: int, side: int) -> bool:
 func get_metrics() -> Dictionary:
 	var safe_left := 0
 	var safe_right := 0
+	var rest_count := 0
+	var treasure_count := 0
 	for fork in _forks:
 		if int(fork["safe_side"]) == Side.LEFT:
 			safe_left += 1
 		else:
 			safe_right += 1
+		if str(fork["reward_type"]) == "rest":
+			rest_count += 1
+		else:
+			treasure_count += 1
 	return {
 		"fork_frequency": fork_interval,
 		"path_length": path_length,
@@ -886,4 +1043,6 @@ func get_metrics() -> Dictionary:
 		"widen_steps": widen_steps,
 		"safe_left": safe_left,
 		"safe_right": safe_right,
+		"rest_rewards": rest_count,
+		"treasure_rewards": treasure_count,
 	}

@@ -52,6 +52,7 @@ func _ready() -> void:
 	events.fork_entered.connect(debug_tools.refresh)
 	events.fork_exited.connect(debug_tools.refresh)
 	events.treasure_collected.connect(debug_tools.refresh)
+	events.rest_spot_reached.connect(debug_tools.refresh)
 	events.player_hit.connect(debug_tools.refresh)
 	events.caught.connect(debug_tools.refresh)
 	events.restarted.connect(debug_tools.refresh)

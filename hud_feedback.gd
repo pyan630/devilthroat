@@ -49,18 +49,26 @@ func _hide_teleport_text() -> void:
 
 ## Fork treasure pickup: "Found: <item>" with the description underneath.
 func show_treasure(item_name: String, description: String) -> void:
+	_show_notice("Found: %s" % item_name, description, 2.5)
+
+## Risky-path resting spot: short "You catch your breath" notice.
+func show_rest() -> void:
+	_show_notice("You catch your breath", "", 1.8)
+
+func _show_notice(title_text: String, description: String,
+		hold_time: float) -> void:
 	if _refs.treasure_notice == null:
 		return
 	if _treasure_tween and _treasure_tween.is_valid():
 		_treasure_tween.kill()
 	if _refs.treasure_title:
-		_refs.treasure_title.text = "Found: %s" % item_name
+		_refs.treasure_title.text = title_text
 	if _refs.treasure_desc:
 		_refs.treasure_desc.text = description
 	_refs.treasure_notice.visible = true
 	_refs.treasure_notice.modulate = Color(1, 1, 1, 1)
 	_treasure_tween = create_tween()
-	_treasure_tween.tween_interval(2.5)
+	_treasure_tween.tween_interval(hold_time)
 	_treasure_tween.tween_property(_refs.treasure_notice, "modulate:a", 0.0, 0.5)
 	_treasure_tween.tween_callback(_hide_treasure_notice)
 
