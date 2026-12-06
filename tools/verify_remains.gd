@@ -74,8 +74,8 @@ func _check_plan() -> void:
 	_expect(trinket_count == 1, "expected exactly one trinket remain, got %d" % trinket_count)
 	_expect(_trinkets.trinket_pool.size() == 3,
 		"expected 3 trinket resources, got %d" % _trinkets.trinket_pool.size())
-	_expect(is_equal_approx(_trinkets.crack_chance, 0.1),
-		"default crack chance is not 10%")
+	_expect(is_equal_approx(_trinkets.crack_chance, 0.2),
+		"default crack chance is not 20%")
 	_expect(load("res://data/climber_notes.json") is JSON,
 		"notes JSON did not load as a resource")
 	_expect(_remains.get_notes().size() >= 3,

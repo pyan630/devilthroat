@@ -22,7 +22,7 @@ const STATE_NAMES := [
 ## More slots can be added later; this biome only fills slot 0.
 @export var slot_count := 1
 ## Chance that a hit, stumble or slip cracks the trinket one state.
-@export_range(0.0, 1.0, 0.01) var crack_chance := 0.1
+@export_range(0.0, 1.0, 0.01) var crack_chance := 0.2
 ## "Per section" trinket effects use this many steps per section.
 @export var section_length := 70
 
