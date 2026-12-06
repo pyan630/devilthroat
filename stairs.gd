@@ -24,8 +24,8 @@ const STEP_BLOCK_HEIGHT := 2.5
 const VIEW_AHEAD := 25
 const VIEW_BEHIND := 10
 
-## Player node the drawn window follows. Falls back to a "Player" sibling.
-@export var player_path: NodePath
+## Player node the drawn window follows.
+@export_node_path("Node3D") var player_path: NodePath
 
 var _step_material: StandardMaterial3D
 var _gap_refs: Dictionary = {}
@@ -39,8 +39,6 @@ var _window_to := 0
 
 func _ready() -> void:
 	_player = get_node_or_null(player_path) as Node3D
-	if _player == null and get_parent():
-		_player = get_parent().get_node_or_null("Player") as Node3D
 	_build_stairs()
 	_refresh_window()
 

@@ -64,13 +64,10 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 @export_range(0.0, 1.0, 0.01) var darkness_speed_per_section := 0.08
 
 @export_group("References")
-@export var main_path: NodePath
-@export var stairs_path: NodePath
-@export var upgrades_path: NodePath
-@export var right_arrow_path: NodePath
-@export var top_arrow_path: NodePath
-@export var shrine_path: NodePath
-@export var darkness_path: NodePath
+@export_node_path("Node") var main_path: NodePath
+@export_node_path("Node") var refs_path: NodePath
+@export_node_path("Node") var section_path: NodePath
+@export_node_path("Node") var shrine_path: NodePath
 
 @export_group("Obstacle silhouettes")
 @export_range(0.0, 1.0, 0.01) var silhouette_strength := 0.16
@@ -79,6 +76,9 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 var run_seed := 0
 var _rng := RandomNumberGenerator.new()
 var _main: GameHost
+var _refs: GameRefs
+var _section: SectionOne
+var _context: HazardContext
 var _stairs: Stairs
 var _upgrades: Upgrades
 var _right_arrow: WarningCurves
@@ -100,12 +100,23 @@ func _ready() -> void:
 	_rng.randomize()
 	run_seed = _rng.seed
 	_main = get_node_or_null(main_path) as GameHost
-	_stairs = get_node_or_null(stairs_path) as Stairs
-	_upgrades = get_node_or_null(upgrades_path) as Upgrades
-	_right_arrow = get_node_or_null(right_arrow_path) as WarningCurves
-	_top_arrow = get_node_or_null(top_arrow_path) as WarningCurves
+	_refs = get_node_or_null(refs_path) as GameRefs
+	_section = get_node_or_null(section_path) as SectionOne
+	_stairs = _refs.stairs
+	_upgrades = _refs.upgrades
+	_right_arrow = _refs.warning_curves
+	_top_arrow = _refs.warning_curves
 	_shrine = get_node_or_null(shrine_path) as Shrine
-	_darkness = get_node_or_null(darkness_path) as Darkness
+	_darkness = _refs.darkness
+	_context = HazardContext.new()
+	_context.main = _main
+	_context.stairs = _stairs
+	_context.upgrades = _upgrades
+	_context.warning_curves = _refs.warning_curves
+	_context.spotlight = _refs.spotlight
+	_context.wind_notice = _refs.wind_notice
+	_context.wind_timer = _refs.wind_timer
+	_context.is_step_wet = _section.is_step_wet
 	if _shrine:
 		_shrine_steps.assign(_shrine.get_shrine_steps())
 	_scenes = obstacle_scenes if not obstacle_scenes.is_empty() else DEFAULT_SCENES
@@ -183,8 +194,7 @@ func _spawn_from(from_step: int) -> void:
 			continue
 		var obstacle := scene.instantiate() as Obstacle
 		obstacle.configure(
-			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
-			silhouette_strength, silhouette_distance_steps)
+			step, _context, silhouette_strength, silhouette_distance_steps)
 		parent.add_child(obstacle)
 		_spawned.append(obstacle)
 		var obstacle_range := _scene_range_at(obstacle, step)
@@ -317,7 +327,6 @@ func _wet_fit_length(start_step: int) -> int:
 	return length
 
 func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: Node) -> int:
-	var section := _main.get_node_or_null("SectionOne") as SectionOne if _main else null
 	var placed := 0
 	for offset in length:
 		var step := start_step + offset
@@ -325,12 +334,11 @@ func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: No
 			if _stairs and step >= 1 else null
 		if step_node == null or step_node.mesh == null:
 			continue
-		if section:
-			section.register_wet_step(step)
+		if _section:
+			_section.register_wet_step(step)
 		var wet := scene.instantiate() as Obstacle
 		wet.configure(
-			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
-			silhouette_strength, silhouette_distance_steps)
+			step, _context, silhouette_strength, silhouette_distance_steps)
 		parent.add_child(wet)
 		_spawned.append(wet)
 		placed += 1
@@ -352,8 +360,7 @@ func _place_small_sliding_rocks(scene: PackedScene, step: int, parent: Node) -> 
 	for lane in lanes:
 		var rock := scene.instantiate() as SmallSlidingRock
 		rock.configure(
-			step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
-			silhouette_strength, silhouette_distance_steps)
+			step, _context, silhouette_strength, silhouette_distance_steps)
 		rock.target_lane = lane
 		parent.add_child(rock)
 		_spawned.append(rock)
@@ -401,9 +408,8 @@ func _clear_after(step: int) -> void:
 func _remove_wet_registration(obstacle: Obstacle) -> void:
 	if obstacle.scene_file_path != "res://obstacles/wet_step.tscn":
 		return
-	var section := _main.get_node_or_null("SectionOne") as SectionOne if _main else null
-	if section:
-		section.unregister_wet_step(obstacle.step_number)
+	if _section:
+		_section.unregister_wet_step(obstacle.step_number)
 
 func _last_scene_path_at_or_before(step: int) -> String:
 	var result := ""

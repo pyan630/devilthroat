@@ -26,17 +26,11 @@ const Stairs := preload("res://stairs.gd")
 @export var wall_offset := 1.15
 
 @export_group("References")
-@export var main_path: NodePath
-@export var stairs_path: NodePath
-@export var player_path: NodePath
-@export var camera_bob_path: NodePath
-@export var head_path: NodePath
-@export var stamina_path: NodePath
-@export var darkness_path: NodePath
-@export var upgrades_path: NodePath
-@export var shrine_ui_path: NodePath
+@export_node_path("Node") var main_path: NodePath
+@export_node_path("Node") var refs_path: NodePath
 
 var _main: GameHost
+var _refs: GameRefs
 var _stairs: Stairs
 var _player: Node3D
 var _camera_bob: Node3D
@@ -71,14 +65,15 @@ var _save_message_tween: Tween
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path) as GameHost
-	_stairs = get_node_or_null(stairs_path) as Stairs
-	_player = get_node_or_null(player_path) as Node3D
-	_camera_bob = get_node_or_null(camera_bob_path) as Node3D
-	_head = get_node_or_null(head_path) as Node3D
-	_stamina = get_node_or_null(stamina_path) as Stamina
-	_darkness = get_node_or_null(darkness_path) as Darkness
-	_upgrades = get_node_or_null(upgrades_path) as Upgrades
-	_ui = get_node_or_null(shrine_ui_path) as Control
+	_refs = get_node_or_null(refs_path) as GameRefs
+	_stairs = _refs.stairs
+	_player = _refs.player
+	_camera_bob = _refs.camera_bob
+	_head = _refs.head
+	_stamina = _refs.stamina
+	_darkness = _refs.darkness
+	_upgrades = _refs.upgrades
+	_ui = _refs.shrine_ui
 
 	if _ui:
 		_choices_root = _ui.get_node_or_null("Panel/Choices") as Control

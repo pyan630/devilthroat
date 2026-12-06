@@ -52,25 +52,26 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export var beep_duration := 0.12
 
 @export_group("References")
-@export var main_path: NodePath
-@export var stairs_path: NodePath
-@export var upgrades_path: NodePath
-@export var right_arrow_path: NodePath
-@export var top_arrow_path: NodePath
+@export_node_path("Node") var main_path: NodePath
+@export_node_path("Node") var refs_path: NodePath
 
 var _main: GameHost
-var _stairs: Stairs
-var _upgrades: Upgrades
-var _right_arrow: WarningCurves
-var _top_arrow: WarningCurves
+var _refs: GameRefs
+var _context: HazardContext
 var _fixed_obstacles: Array[Obstacle] = []
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path) as GameHost
-	_stairs = get_node_or_null(stairs_path) as Stairs
-	_upgrades = get_node_or_null(upgrades_path) as Upgrades
-	_right_arrow = get_node_or_null(right_arrow_path) as WarningCurves
-	_top_arrow = get_node_or_null(top_arrow_path) as WarningCurves
+	_refs = get_node_or_null(refs_path) as GameRefs
+	_context = HazardContext.new()
+	_context.main = _main
+	_context.stairs = _refs.stairs
+	_context.upgrades = _refs.upgrades
+	_context.warning_curves = _refs.warning_curves
+	_context.spotlight = _refs.spotlight
+	_context.wind_notice = _refs.wind_notice
+	_context.wind_timer = _refs.wind_timer
+	_context.is_step_wet = is_step_wet
 
 	_spawn_breaking_step()
 	_spawn_boulder()
@@ -111,8 +112,7 @@ func _configure_fixed(obstacle: Obstacle, step: int) -> void:
 	obstacle.beep_hz = beep_hz
 	obstacle.beep_duration = beep_duration
 	obstacle.configure(
-		step, _main, _stairs, _upgrades, _right_arrow, _top_arrow,
-		silhouette_strength, silhouette_distance_steps)
+		step, _context, silhouette_strength, silhouette_distance_steps)
 	add_child(obstacle)
 	_fixed_obstacles.append(obstacle)
 

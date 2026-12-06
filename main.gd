@@ -81,23 +81,24 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.0, 0.3, 0.01) var target_fade_out_time := 0.08
 @export_range(0.0, 1.0, 0.01) var target_max_opacity := 0.32
 
-# Node references (filled in by @onready).
-@onready var player: Node3D = $Player
-@onready var head: Node3D = $Player/Head
-@onready var camera_bob: Node3D = $Player/Head/CameraBob
-@onready var camera: Camera3D = $Player/Head/CameraBob/Camera
-@onready var feet: Feet = $Player/Feet
-@onready var stairs: Stairs = $Stairs
-@onready var stamina: Stamina = $Stamina
-@onready var darkness: Darkness = $DarknessLayer
+# Node references (filled in by @onready from the shared holder).
+@onready var refs: GameRefs = $GameRefs
+@onready var player: Node3D = refs.player
+@onready var head: Node3D = refs.head
+@onready var camera_bob: Node3D = refs.camera_bob
+@onready var camera: Camera3D = refs.camera
+@onready var feet: Feet = refs.feet
+@onready var stairs: Stairs = refs.stairs
+@onready var stamina: Stamina = refs.stamina
+@onready var darkness: Darkness = refs.darkness
 @onready var section: SectionOne = $SectionOne
 @onready var shrine: Shrine = $Shrine
 @onready var obstacle_spawner: ObstacleSpawner = $ObstacleSpawner
-@onready var upgrades: Upgrades = $Upgrades
-@onready var debug_label: Label = $UI/DebugPanel/DebugLabel
-@onready var _debug_panel: PanelContainer = $UI/DebugPanel
-@onready var slip_text: Label = $UI/SlipText
-@onready var teleport_text: Label = $UI/TeleportText
+@onready var upgrades: Upgrades = refs.upgrades
+@onready var debug_label: Label = refs.debug_label
+@onready var _debug_panel: PanelContainer = refs.debug_panel
+@onready var slip_text: Label = refs.slip_text
+@onready var teleport_text: Label = refs.teleport_text
 
 # Runtime state.
 var _step_count := 0

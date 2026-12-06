@@ -1,4 +1,4 @@
-[gd_scene load_steps=26 format=3]
+[gd_scene load_steps=27 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://obstacle_spawner.gd" id="11_spawner"]
 [ext_resource type="Script" path="res://meter_bars.gd" id="12_meter"]
 [ext_resource type="Script" path="res://warning_curves.gd" id="13_warning_curves"]
+[ext_resource type="Script" path="res://game_refs.gd" id="14_refs"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -89,6 +90,28 @@ corner_radius_bottom_left = 4
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
+
+[node name="GameRefs" type="Node" parent="."]
+script = ExtResource("14_refs")
+player_path = NodePath("../Player")
+head_path = NodePath("../Player/Head")
+camera_bob_path = NodePath("../Player/Head/CameraBob")
+camera_path = NodePath("../Player/Head/CameraBob/Camera")
+feet_path = NodePath("../Player/Feet")
+stairs_path = NodePath("../Stairs")
+stamina_path = NodePath("../Stamina")
+darkness_path = NodePath("../DarknessLayer")
+upgrades_path = NodePath("../Upgrades")
+lighting_path = NodePath("../Lighting")
+spotlight_path = NodePath("../Lighting/Spotlight")
+warning_curves_path = NodePath("../UI/WarningCurves")
+debug_panel_path = NodePath("../UI/DebugPanel")
+debug_label_path = NodePath("../UI/DebugPanel/DebugLabel")
+slip_text_path = NodePath("../UI/SlipText")
+teleport_text_path = NodePath("../UI/TeleportText")
+wind_notice_path = NodePath("../UI/WindNotice")
+wind_timer_path = NodePath("../UI/WindTimer")
+shrine_ui_path = NodePath("../UI/ShrineUI")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_main")
@@ -247,33 +270,20 @@ debug_label_path = NodePath("../UI/ItemsLabel")
 [node name="SectionOne" type="Node3D" parent="."]
 script = ExtResource("9_section")
 main_path = NodePath("..")
-stairs_path = NodePath("../Stairs")
-upgrades_path = NodePath("../Upgrades")
-right_arrow_path = NodePath("../UI/WarningCurves")
-top_arrow_path = NodePath("../UI/WarningCurves")
+refs_path = NodePath("../GameRefs")
 
 [node name="Shrine" type="Node3D" parent="."]
 script = ExtResource("10_shrine")
 main_path = NodePath("..")
-stairs_path = NodePath("../Stairs")
-player_path = NodePath("../Player")
-camera_bob_path = NodePath("../Player/Head/CameraBob")
-head_path = NodePath("../Player/Head")
-stamina_path = NodePath("../Stamina")
-darkness_path = NodePath("../DarknessLayer")
-upgrades_path = NodePath("../Upgrades")
-shrine_ui_path = NodePath("../UI/ShrineUI")
+refs_path = NodePath("../GameRefs")
 
 [node name="ObstacleSpawner" type="Node" parent="."]
 script = ExtResource("11_spawner")
 enabled = true
 main_path = NodePath("..")
-stairs_path = NodePath("../Stairs")
-upgrades_path = NodePath("../Upgrades")
-right_arrow_path = NodePath("../UI/WarningCurves")
-top_arrow_path = NodePath("../UI/WarningCurves")
+refs_path = NodePath("../GameRefs")
+section_path = NodePath("../SectionOne")
 shrine_path = NodePath("../Shrine")
-darkness_path = NodePath("../DarknessLayer")
 
 [node name="UI" type="CanvasLayer" parent="."]
 layer = 2

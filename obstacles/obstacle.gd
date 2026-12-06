@@ -29,13 +29,6 @@ static var _beep_samples: Dictionary = {}
 ## The random spawner will not place this obstacle before this step.
 @export var min_spawn_step := 1
 
-@export_group("References")
-@export var main_path: NodePath
-@export var stairs_path: NodePath
-@export var upgrades_path: NodePath
-@export var right_arrow_path: NodePath
-@export var top_arrow_path: NodePath
-
 @export_group("Silhouette")
 @export_range(0.0, 1.0, 0.01) var silhouette_strength := 0.16
 @export_range(0, 12, 1) var silhouette_distance_steps := 6
@@ -44,12 +37,12 @@ static var _beep_samples: Dictionary = {}
 @export var beep_hz := 880.0
 @export var beep_duration := 0.12
 
+var _context: HazardContext
 var _main: GameHost
 var _stairs: Stairs
 var _upgrades: Upgrades
 var _right_arrow: WarningCurves
 var _top_arrow: WarningCurves
-var _configured := false
 var _spotlight: SpotLight3D
 
 var _silhouettes: Array[MeshInstance3D] = []
@@ -64,28 +57,20 @@ var _last_clock := 0.0
 var _sleep_clock := 0.0
 var _pending_wake := false
 
-func configure(p_step: int, p_main: GameHost, p_stairs: Stairs,
-		p_upgrades: Upgrades, p_right: WarningCurves, p_top: WarningCurves,
-		p_strength: float, p_distance: int) -> void:
+func configure(p_step: int, p_context: HazardContext, p_strength: float,
+		p_distance: int) -> void:
 	step_number = p_step
-	_main = p_main
-	_stairs = p_stairs
-	_upgrades = p_upgrades
-	_right_arrow = p_right
-	_top_arrow = p_top
+	_context = p_context
+	_main = p_context.main
+	_stairs = p_context.stairs
+	_upgrades = p_context.upgrades
+	_right_arrow = p_context.warning_curves
+	_top_arrow = p_context.warning_curves
+	_spotlight = p_context.spotlight
 	silhouette_strength = p_strength
 	silhouette_distance_steps = p_distance
-	_configured = true
 
 func _ready() -> void:
-	if not _configured:
-		_main = get_node_or_null(main_path) as GameHost
-		_stairs = get_node_or_null(stairs_path) as Stairs
-		_upgrades = get_node_or_null(upgrades_path) as Upgrades
-		_right_arrow = get_node_or_null(right_arrow_path) as WarningCurves
-		_top_arrow = get_node_or_null(top_arrow_path) as WarningCurves
-	if _main:
-		_spotlight = _main.get_node_or_null("Lighting/Spotlight") as SpotLight3D
 	_last_clock = _clock()
 	_build_beep()
 	_build()

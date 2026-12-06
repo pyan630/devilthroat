@@ -81,8 +81,8 @@ func _build_beep() -> void:
 
 func _build() -> void:
 	_next_gust = gust_period
-	_notice = _main.get_node_or_null("UI/WindNotice") as Label
-	_timer_bar = _main.get_node_or_null("UI/WindTimer") as ProgressBar
+	_notice = _context.wind_notice
+	_timer_bar = _context.wind_timer
 	if _timer_bar:
 		_timer_bar.visible = false
 		var timer_bg := StyleBoxFlat.new()

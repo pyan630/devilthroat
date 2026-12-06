@@ -19,7 +19,7 @@ func _build() -> void:
 
 	# The spawner's wet list is authoritative; never add a visual for a step
 	# that is not registered as wet.
-	if _main == null or not _main.is_step_wet(step_number):
+	if _context == null or not _context.is_step_wet.call(step_number):
 		return
 
 	var step_top := _step_top(step)
