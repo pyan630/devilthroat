@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless regression harness (not part of the game).
 ##
 ## Loads main.tscn, forces the spawner onto a fixed seed, then plays a scripted
@@ -26,6 +26,9 @@ var _shrine: Shrine
 var _stamina: Stamina
 var _darkness: Darkness
 var _upgrades: Upgrades
+var _fork: ForkManager
+var _lanes: Lanes
+var _events: GameEvents
 
 var _lines: PackedStringArray = []
 var _frame := 0
@@ -50,6 +53,16 @@ var _best_step := 0
 var _stall := 0
 var _teleports := 0
 
+var _fork_entries: Array[String] = []
+var _fork_exits := 0
+var _fork_sides: Dictionary = {}
+var _treasures: Array[String] = []
+var _fork_left_ok := false
+var _fork_right_ok := false
+var _fork_treasure_ok := false
+var _fork_failed := false
+var _fork_look_active := false
+
 func _ready() -> void:
 	seed(SEED)
 	_main = load("res://main.tscn").instantiate() as MainGame
@@ -61,6 +74,12 @@ func _ready() -> void:
 	_stamina = _main.get_node("Stamina") as Stamina
 	_darkness = _main.get_node("DarknessLayer") as Darkness
 	_upgrades = _main.get_node("Upgrades") as Upgrades
+	_fork = _main.get_node("ForkManager") as ForkManager
+	_lanes = _main.get_node("Lanes") as Lanes
+	_events = _main.get_node("GameEvents") as GameEvents
+	_events.fork_entered.connect(_on_fork_entered)
+	_events.fork_exited.connect(_on_fork_exited)
+	_events.treasure_collected.connect(_on_treasure_collected)
 	# Run after main.gd's own _process so the harness sees the same frame clock
 	# the game's deferred spawn does.
 	process_priority = 100
@@ -69,6 +88,15 @@ func _ready() -> void:
 	_upgrades.item_pool.sort_custom(func(a: ItemData, b: ItemData) -> bool:
 		return str(a.id) < str(b.id))
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+	# Let the deferred spawn plan land, then force the deterministic seed and
+	# exercise both fork sides plus the risky-path treasure before the main
+	# climb. The climb itself starts from a clean restart.
+	await _wait_frames(4)
+	_reseed()
+	_dump_plan()
+	await _run_fork_probes()
+	_restart_for_main_climb()
+	_phase = 1
 
 func _process(_delta: float) -> void:
 	_frame += 1
@@ -77,10 +105,6 @@ func _process(_delta: float) -> void:
 		return
 
 	if _phase == 0:
-		if _frame >= 4:
-			_reseed()
-			_dump_plan()
-			_phase = 1
 		return
 
 	_drive()
@@ -130,6 +154,11 @@ func _drive() -> void:
 		_release_in -= 1
 		if _release_in == 0:
 			_main.release_foot(_press_foot)
+			# The step resolution already consumed the look; straighten up so
+			# the normal climb is identical outside forks.
+			if _fork_look_active:
+				_lanes.set_look_yaw_degrees(0.0)
+				_fork_look_active = false
 		return
 
 	var caught := _main.is_caught()
@@ -175,6 +204,10 @@ func _drive() -> void:
 	if _stamina.get_time_since_step() < STEP_INTERVAL:
 		return
 
+	# Look to the safe side on the step that enters a fork. The safe side keeps
+	# the scripted climb sustainable; the focused probe above exercises the
+	# risky side and the treasure.
+	_prepare_fork_look(step)
 	# Alternate feet so the controller never trips its own stumble rule.
 	var last_foot := _main.get_last_foot()
 	_press_foot = 0 if last_foot != 0 else 1
@@ -191,6 +224,112 @@ func _break_stall() -> void:
 	_main.debug_teleport(target, 0)
 	_best_step = maxi(_best_step, target)
 	_stall = 0
+
+# --- Fork coverage --------------------------------------------------------
+
+## Focused pre-climb coverage: enter the left and right sides of the first fork
+## and collect its risky-path treasure. The climb itself then starts from a
+## clean restart, so this also covers fork flow across runs.
+func _run_fork_probes() -> void:
+	var forks := _fork.get_forks()
+	if forks.is_empty():
+		_fork_failed = true
+		_lines.append("FORK_PROBE no forks generated")
+		return
+	var fork: Dictionary = forks[0]
+	var start := int(fork["start"])
+	var end := int(fork["end"])
+	var risky := int(fork["risky_side"])
+
+	_main.debug_teleport(start - 1, 0)
+	await _wait_frames(4)
+	_lanes.set_look_yaw_degrees(35.0)
+	await _probe_step(0)
+	_fork_left_ok = _main.get_step_count() == start \
+		and _fork.get_active_side() == 0
+	_lines.append("FORK_PROBE left_ok=%s step=%d side=%d" % [
+		str(_fork_left_ok), _main.get_step_count(), _fork.get_active_side()])
+
+	_main.debug_teleport(start - 1, 0)
+	await _wait_frames(4)
+	_lanes.set_look_yaw_degrees(-35.0)
+	await _probe_step(1)
+	_fork_right_ok = _main.get_step_count() == start \
+		and _fork.get_active_side() == 1
+	_lines.append("FORK_PROBE right_ok=%s step=%d side=%d" % [
+		str(_fork_right_ok), _main.get_step_count(), _fork.get_active_side()])
+
+	var items_before := _upgrades.active_items.size()
+	_main.debug_teleport(end - 1, 0)
+	await _wait_frames(4)
+	_fork.debug_force_active_side(0, risky)
+	_lanes.set_look_yaw_degrees(35.0 if risky == 0 else -35.0)
+	await _probe_step(0)
+	await _wait_frames(4)
+	_fork_treasure_ok = _upgrades.active_items.size() == items_before + 1 \
+		and not _treasures.is_empty()
+	_lines.append("FORK_PROBE treasure_ok=%s items=%d->%d events=%s" % [
+		str(_fork_treasure_ok), items_before,
+		_upgrades.active_items.size(), str(_treasures)])
+	_fork_failed = _fork_failed \
+		or not (_fork_left_ok and _fork_right_ok and _fork_treasure_ok)
+
+func _probe_step(foot: int) -> void:
+	_main.press_foot(foot)
+	await _wait_frames(4)
+	_main.release_foot(foot)
+	# Wait for the real step tween to land so step_taken (and fork/treasure
+	# handling) has fired.
+	for i in 600:
+		await get_tree().process_frame
+		if _main.get_state() == 0:
+			break
+	await _wait_frames(3)
+
+func _restart_for_main_climb() -> void:
+	_main.restart_after_caught()
+	await _wait_frames(6)
+	_spawner.debug_prepare_run(SEED, _spawner.first_step)
+	seed(SEED)
+	_lanes.set_look_yaw_degrees(0.0)
+	_best_step = 0
+	_stall = 0
+	_last_sig = ""
+	_lines.append("FORK_PROBE_DONE failed=%s" % str(_fork_failed))
+
+## Aim at the safe side on the step that enters the next fork. The prior steps
+## stay perfectly straight, so non-fork motion is unchanged.
+func _prepare_fork_look(step: int) -> void:
+	if _fork == null or _fork.is_path_locked():
+		return
+	var next := _fork.get_next_fork(step + 1)
+	if next.is_empty():
+		return
+	if step != int(next["start"]) - 1:
+		return
+	var side := int(next["safe_side"])
+	_lanes.set_look_yaw_degrees(35.0 if side == 0 else -35.0)
+	_fork_look_active = true
+
+func _on_fork_entered(side: String) -> void:
+	var entry := "step=%d side=%s" % [_main.get_step_count(), side]
+	_fork_entries.append(entry)
+	_fork_sides[side] = true
+	_lines.append("f%06d EVENT fork_entered %s" % [_frame, entry])
+
+func _on_fork_exited() -> void:
+	_fork_exits += 1
+	_lines.append("f%06d EVENT fork_exited step=%d" % [_frame,
+		_main.get_step_count()])
+
+func _on_treasure_collected(step: int, item_id: String) -> void:
+	_treasures.append("%d:%s" % [step, item_id])
+	_lines.append("f%06d EVENT treasure step=%d item=%s" % [_frame, step,
+		item_id])
+
+func _wait_frames(frames: int) -> void:
+	for i in frames:
+		await get_tree().process_frame
 
 func _reseed() -> void:
 	# The spawner randomises its seed in _ready and plans on the next idle frame;
@@ -214,6 +353,7 @@ func _dump_plan() -> void:
 		_lines.append("SPAWN %s step=%d lane=%s range=%s" % [
 			path, obstacle.step_number, lane_text,
 			str(obstacle.get_reserved_range())])
+	_dump_forks()
 	_lines.append("SHRINES %s" % str(_shrine.get_shrine_steps()))
 	_lines.append("CHECKPOINT_STEP %d" % _shrine.checkpoint_step())
 	var pool_ids: Array[String] = []
@@ -224,6 +364,92 @@ func _dump_plan() -> void:
 	_lines.append("METRIC visible_at_start=%d" % _count_visible_steps())
 	_lines.append("METRIC processing_at_start=%d beep=%s"
 		% [_count_processing(), _beep_report()])
+
+## Fork frequency, path length, safe/risky sides and per-path obstacle counts.
+func _dump_forks() -> void:
+	var metrics := _fork.get_metrics()
+	_lines.append("FORK_FREQUENCY %d" % int(metrics["fork_frequency"]))
+	_lines.append("FORK_PATH_LENGTH %d" % int(metrics["path_length"]))
+	_lines.append("FORK_COUNT %d" % int(metrics["fork_count"]))
+	for fork in _fork.get_forks():
+		_lines.append("FORK %d start=%d end=%d safe=%s risky=%s" % [
+			int(fork["index"]), int(fork["start"]), int(fork["end"]),
+			_fork.get_side_name(int(fork["safe_side"])),
+			_fork.get_side_name(int(fork["risky_side"]))])
+	var report := _spawner.get_fork_obstacle_report()
+	_lines.append("FORK_OBSTACLES total=%d safe=%d risky=%d per_fork=%s" % [
+		int(report["total"]), int(report["safe"]), int(report["risky"]),
+		str(report["per_fork"])])
+	_lines.append("FORK_RULES safe_spacing=%s safe_types=%s" % [
+		str(report["safe_spacing"]), str(report["safe_types"])])
+	_lines.append("FORK_RULES risky_spacing=%s risky_types=%s" % [
+		str(report["risky_spacing"]), str(report["risky_types"])])
+	for obstacle in _spawner.get_spawned():
+		if obstacle.path_side < 0:
+			continue
+		var lane_text := "<null>"
+		if obstacle is SmallSlidingRock:
+			lane_text = str((obstacle as SmallSlidingRock).target_lane)
+		_lines.append("FORK_SPAWN %s step=%d side=%s lane=%s range=%s" % [
+			str(obstacle.scene_file_path).get_file(), obstacle.step_number,
+			_fork.get_side_name(obstacle.path_side), lane_text,
+			str(obstacle.get_reserved_range())])
+	var check := _validate_fork_rules()
+	_lines.append("FORK_VALIDATION safe_only=%s pool_ok=%s lanes_ok=%s "
+		% [str(check["safe_only"]), str(check["pool_ok"]),
+		str(check["lanes_ok"])]
+		+ "confined=%s surfaces_ok=%s" % [str(check["confined"]),
+		str(check["surfaces_ok"])])
+	if not (bool(check["safe_only"]) and bool(check["pool_ok"])
+			and bool(check["lanes_ok"]) and bool(check["confined"])
+			and bool(check["surfaces_ok"])):
+		_fork_failed = true
+
+## Verify the exported path rules against what actually spawned.
+func _validate_fork_rules() -> Dictionary:
+	var safe_only := true
+	var pool_ok := true
+	var lanes_ok := true
+	var confined := true
+	var surfaces_ok := true
+	for obstacle in _spawner.get_spawned():
+		var reserved := obstacle.get_reserved_range()
+		if obstacle.path_side < 0:
+			if _fork.range_overlaps_fork(reserved, 0):
+				confined = false
+			continue
+		var index := _fork.get_fork_index_at(obstacle.step_number)
+		if index < 0:
+			confined = false
+			continue
+		var fork: Dictionary = _fork.get_fork(index)
+		var type_name := str(obstacle.scene_file_path).get_file().get_basename()
+		if obstacle.path_side == int(fork["safe_side"]) \
+				and not _fork.safe_obstacle_types.has(type_name):
+			safe_only = false
+		if not _fork.risky_obstacle_types.has(type_name):
+			pool_ok = false
+		if obstacle is SmallSlidingRock:
+			var want_lane := 0 if obstacle.path_side == 0 else 2
+			if int((obstacle as SmallSlidingRock).target_lane) != want_lane:
+				lanes_ok = false
+		if reserved.x < int(fork["start"]) + 1 \
+				or reserved.y > int(fork["end"]) - 1:
+			# A near-end collapse intentionally runs past the rejoin.
+			if type_name != "collapsing_stairs":
+				confined = false
+	for fork in _fork.get_forks():
+		for step in range(int(fork["start"]), int(fork["end"]) + 1):
+			for side in 2:
+				if _fork.get_path_surface(step, side) == null:
+					surfaces_ok = false
+	return {
+		"safe_only": safe_only,
+		"pool_ok": pool_ok,
+		"lanes_ok": lanes_ok,
+		"confined": confined,
+		"surfaces_ok": surfaces_ok,
+	}
 
 ## The walkable/visible upper surface of every step must not move.
 func _dump_stairs() -> void:
@@ -319,6 +545,18 @@ func _finish() -> void:
 	_lines.append("SUMMARY checkpoint=%d has_checkpoint=%s" % [
 		_shrine.checkpoint_step(),
 		str(_shrine.has_checkpoint())])
+	_lines.append("SUMMARY fork_entries=%d fork_exits=%d treasures=%d" % [
+		_fork_entries.size(), _fork_exits, _treasures.size()])
+	var metrics := _fork.get_metrics()
+	_lines.append("FORK_SUMMARY frequency=%d path_length=%d count=%d" % [
+		int(metrics["fork_frequency"]), int(metrics["path_length"]),
+		int(metrics["fork_count"])])
+	_lines.append("FORK_SUMMARY sides_entered=%s left_ok=%s right_ok=%s "
+		% [str(_fork_sides.keys()), str(_fork_left_ok), str(_fork_right_ok)]
+		+ "treasure_ok=%s failed=%s" % [str(_fork_treasure_ok),
+		str(_fork_failed)])
+	_lines.append("FORK_SUMMARY entries=%s" % str(_fork_entries))
+	_lines.append("FORK_SUMMARY treasures=%s" % str(_treasures))
 	var path := OS.get_environment("VERIFY_OUT")
 	if path.is_empty():
 		path = "user://verify_out.txt"
@@ -329,4 +567,4 @@ func _finish() -> void:
 		file.store_string("\n".join(_lines) + "\n")
 		file.close()
 		print("verify_run: wrote %d lines to %s" % [_lines.size(), path])
-	get_tree().quit()
+	get_tree().quit(1 if _fork_failed else 0)
