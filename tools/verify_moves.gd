@@ -55,9 +55,9 @@ func _process(_delta: float) -> void:
 				_phase_label = "hold_left"
 				_hold_frames = 0
 		1:
-			_record(_phase_label)
 			_hold_frames += 1
 			if _hold_frames >= HOLD_FRAMES:
+				_record("release_left")
 				_release(0)
 				_phase = 2
 				_phase_label = "after_left"
@@ -71,9 +71,9 @@ func _process(_delta: float) -> void:
 				_phase_label = "hold_right"
 				_hold_frames = 0
 		3:
-			_record(_phase_label)
 			_hold_frames += 1
 			if _hold_frames >= HOLD_FRAMES:
+				_record("release_right")
 				_release(1)
 				_phase = 4
 				_phase_label = "after_right"
@@ -95,7 +95,6 @@ func _process(_delta: float) -> void:
 				_phase_label = "hold_stumble"
 				_hold_frames = 0
 		6:
-			_record(_phase_label)
 			_hold_frames += 1
 			if _hold_frames >= 6:
 				_release(1)

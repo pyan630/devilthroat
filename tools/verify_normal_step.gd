@@ -23,8 +23,10 @@ var _lines: PackedStringArray = []
 var _frame := 0
 var _phase := 0
 var _trail_world_z_start := 0.0
+var _lead_world_z_start := 0.0
 var _lead_local_z_start := 0.0
 var _diagnosed := false
+var _visual_fail := false
 var _hold := 0
 var _settle := 0
 var _finished := false
@@ -66,6 +68,7 @@ func _process(_delta: float) -> void:
 		2:
 			if _settle == 0:
 				_trail_world_z_start = _right_foot.global_position.z
+				_lead_world_z_start = _left_foot.global_position.z
 				_lead_local_z_start = _left_foot.position.z
 			_record("step_left")
 			_settle += 1
@@ -139,21 +142,27 @@ func _record(label: String) -> void:
 	]
 	_lines.append(text)
 
-## Flags the two symptoms of a non-planted normal step: the trailing boot
-## travels with the body instead of staying on the old stair, and the stepping
-## boot slides a long way backwards in local space instead of arcing forward.
+## Flags the two visible symptoms of a non-planted normal step:
+##  - the trailing boot travels with the body instead of staying on the old stair
+##  - the stepping boot does not travel forward in world space
 func _diagnose_normal_step() -> void:
 	if _diagnosed:
 		return
 	_diagnosed = true
 	var trail_slide := absf(_right_foot.global_position.z - _trail_world_z_start)
+	var lead_forward := -(_left_foot.global_position.z - _lead_world_z_start)
 	var lead_local_back := _left_foot.position.z - _lead_local_z_start
 	if trail_slide > 0.05:
-		push_warning("normal step: trailing foot slid %.3f m by mid-step"
+		_visual_fail = true
+		push_error("normal step: trailing foot slid %.3f m by mid-step"
 			% trail_slide)
-	if lead_local_back > 0.10:
-		push_warning("normal step: stepping foot moved %.3f m backwards locally"
-			% lead_local_back)
+	if lead_forward < 0.08:
+		_visual_fail = true
+		push_error("normal step: stepping foot moved only %.3f m forward"
+			% lead_forward)
+	print("normal step metrics: trail_slide=%.3f lead_forward=%.3f "
+		% [trail_slide, lead_forward] + "lead_local_back=%.3f"
+		% lead_local_back)
 
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")
@@ -167,4 +176,4 @@ func _finish() -> void:
 		file.close()
 		print("verify_normal_step: wrote %d lines to %s"
 			% [_lines.size(), path])
-	get_tree().quit()
+	get_tree().quit(1 if _visual_fail else 0)

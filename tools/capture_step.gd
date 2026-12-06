@@ -20,6 +20,8 @@ func _ready() -> void:
 	_main.get_node("UI/DebugPanel").visible = false
 	DisplayServer.window_set_size(Vector2i(960, 540))
 	await get_tree().process_frame
+	# Look down so the boots are on screen, matching how the bug is inspected.
+	_main.get_node("Player/Head").rotation.x = deg_to_rad(-55.0)
 	while _frame <= LAST_FRAME:
 		_frame += 1
 		if _frame == PRESS_FRAME:

@@ -47,6 +47,8 @@ var _charge_foot := -1
 var _charge_active := false
 var _charge_rest := Vector3.ZERO
 var _charge_hover := Vector3.ZERO
+var _charge_height := 0.0
+var _charge_target_x := 0.0
 
 func _ready() -> void:
 	left_foot.scale = Vector3.ONE * feet_scale
@@ -76,16 +78,18 @@ func begin_charge(foot: int, hover_height: float) -> void:
 	_charge_foot = foot
 	_charge_active = true
 	_charge_rest = _rest_position(foot)
-	_charge_hover = _charge_rest + Vector3(
-		0.0,
-		2.0 * Stairs.STEP_HEIGHT + hover_height,
-		-2.0 * Stairs.STEP_DEPTH)
+	_charge_height = hover_height
+	_charge_target_x = _charge_rest.x
+	_update_charge_hover(1.0)
 	_foot(foot).position = _charge_rest
 
-## progress 0..1 over the hold. Ease-out so the leg slows near full stretch.
-func update_charge(progress: float, ease_strength: float) -> void:
+## progress 0..1 over the hold. `span` grows from one stair for a quick tap to
+## two stairs as the hold approaches the big-step threshold.
+func update_charge(progress: float, ease_strength: float,
+		span: float = 1.0) -> void:
 	if not _charge_active or _charge_foot < 0:
 		return
+	_update_charge_hover(span)
 	var t := clampf(progress, 0.0, 1.0)
 	var eased := 1.0 - pow(1.0 - t, maxf(0.1, ease_strength))
 	var boot := _foot(_charge_foot)
@@ -93,10 +97,18 @@ func update_charge(progress: float, ease_strength: float) -> void:
 	boot.position = _charge_rest.lerp(_charge_hover, eased)
 	boot.rotation.x = rotation.x + deg_to_rad(TOE_UP_DEG * 0.6) * eased
 
+func _update_charge_hover(span: float) -> void:
+	var clamped_span := maxf(1.0, span)
+	_charge_hover = Vector3(
+		_charge_target_x,
+		_charge_rest.y + clamped_span * Stairs.STEP_HEIGHT + _charge_height,
+		_charge_rest.z - clamped_span * Stairs.STEP_DEPTH)
+
 ## Aim the hovering boot at a lane offset while the stride is charged.
 func set_charge_target_x(local_x: float) -> void:
 	if not _charge_active:
 		return
+	_charge_target_x = local_x
 	_charge_hover.x = local_x
 
 ## Cancel the charge: smoothly lower the boot back to its original stair.
@@ -122,12 +134,45 @@ func _release_charge_normal(foot: int, duration: float) -> void:
 	var boot := _foot(foot)
 	var rest := _rest_position(foot)
 	var rest_rotation := _rest_rotation(foot)
+	var trail := _foot(1 - foot)
+	var trail_rest := _rest_position(1 - foot)
+	var trail_rest_rotation := _rest_rotation(1 - foot)
+	# Start the lead boot from wherever the charge left it and land it with a
+	# visible lift instead of a flat slide back to the body.
+	var lead_lift := maxf(STEP_LIFT, boot.position.y - rest.y) + 0.08
+	var over_target := Vector3(rest.x, rest.y + lead_lift, rest.z)
 	_charge_active = false
 	_charge_foot = -1
+
+	if _tween and _tween.is_valid():
+		_tween.kill()
 	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	_tween.tween_property(boot, "position", rest, duration)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, duration)
+	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_tween.tween_property(boot, "position", over_target, duration * 0.55)
+	_tween.parallel().tween_property(boot, "rotation:x",
+		rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5), duration * 0.55)
+	_tween.tween_property(boot, "position", rest, duration * 0.45)
+	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x,
+		duration * 0.45)
+
+	# The trailing boot stays on the old stair while the body moves, then drags
+	# up to the new stair. Normal steps move one stair, so it catches up to the
+	# rest pose rather than one step behind it (that is the big-step case).
+	var body_offset := Vector3(
+		0.0, Stairs.STEP_HEIGHT, -Stairs.STEP_DEPTH)
+	var planted := trail_rest - body_offset
+	if _trailing_tween and _trailing_tween.is_valid():
+		_trailing_tween.kill()
+	_trailing_tween = create_tween()
+	_trailing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_trailing_tween.tween_property(trail, "position", planted, duration)
+	_trailing_tween.tween_property(trail, "position", trail_rest,
+		big_step_trailing_drag_time)
+	_trailing_tween.parallel().tween_property(trail, "rotation:x",
+		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5),
+		big_step_trailing_drag_time * 0.45)
+	_trailing_tween.tween_property(trail, "rotation:x",
+		trail_rest_rotation.x, big_step_trailing_drag_time * 0.55)
 
 func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
 	var boot := _foot(foot)

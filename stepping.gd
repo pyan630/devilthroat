@@ -114,7 +114,13 @@ func update_hold_charge(foot: int, hold_time: float) -> void:
 	var hold_needed := get_hold_needed()
 	var max_progress := 1.0 if _can_start_big_charge(foot) else 0.22
 	var progress := minf(hold_time / maxf(0.01, hold_needed), max_progress)
-	_refs.feet.update_charge(progress, big_step_charge_ease)
+	# Keep an ordinary tap over the next stair. Only extend to the two-stair
+	# hover as the hold approaches the big-step threshold.
+	var ramp_start := hold_needed * 0.6
+	var span := lerpf(1.0, 2.0, clampf(
+		(hold_time - ramp_start) / maxf(0.01, hold_needed - ramp_start),
+		0.0, 1.0))
+	_refs.feet.update_charge(progress, big_step_charge_ease, span)
 	if not _big_charge_active and hold_time >= hold_needed \
 			and _can_start_big_charge(foot):
 		_begin_big_charge(foot)
