@@ -7,6 +7,7 @@ const SEED := 9131947461605326967
 var _main: Node
 var _shrine: Shrine
 var _segments: SegmentManager
+var _spawner: ObstacleSpawner
 var _events: GameEvents
 var _stepping: Stepping
 
@@ -22,8 +23,13 @@ func _ready() -> void:
 	await _wait(6)
 	_shrine = _main.get_node("Shrine") as Shrine
 	_segments = _main.get_node("SegmentManager") as SegmentManager
+	_spawner = _main.get_node("ObstacleSpawner") as ObstacleSpawner
 	_events = _main.get_node("GameEvents") as GameEvents
 	_stepping = _main.get_node("Stepping") as Stepping
+	# Deterministic layout: the run has both straight and turned shrine
+	# segments even when the biome/segment random seed changes.
+	_spawner.debug_prepare_run(SEED, _spawner.first_step)
+	await _wait(4)
 	_segments.stream_all_content_for_debug = true
 	_segments.call("_update_loaded", true)
 	await _wait(2)

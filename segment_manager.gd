@@ -757,8 +757,13 @@ func _build_segments() -> void:
 	_plan_geometry()
 	_relocate_obstacles_for_landings()
 	if has_split and _spawner and _spawner.has_method("remove_obstacles_in_range"):
-		_spawner.remove_obstacles_in_range(int(_split_plan["landing"]),
-			int(_split_plan["rejoin"]))
+		# Also clear the landing clearance at both ends of the split: the normal
+		# obstacle planner did not know these landings existed.
+		var remove_from := maxi(1, int(_split_plan["landing"]) \
+			- segment_end_clear_steps)
+		var remove_to := mini(Stairs.STEP_COUNT, int(_split_plan["rejoin"]) \
+			+ segment_start_clear_steps)
+		_spawner.remove_obstacles_in_range(remove_from, remove_to)
 	if _spawner:
 		_spawner.capture_plan_entries()
 		if _spawner.has_method("assign_plan_segments"):
@@ -1836,6 +1841,12 @@ func _update_split_reward(step: int) -> void:
 	if not _split_committed or _split_reward.is_empty():
 		return
 	var end := int(_split_reward.get("step", 0))
+	# Only the end of the chosen path (and the shared rejoin just after it) can
+	# collect the reward. A teleport that skips the whole split must not pop the
+	# rest/treasure notice much later on the shared route.
+	var last_chance := int(_split_plan.get("rejoin", end + 1)) + 1
+	if step > last_chance:
+		return
 	if not _split_reward_used and not _split_reward_revealed \
 			and step >= end - split_reward_reveal_steps:
 		_set_split_reward_visible(true)
@@ -1920,7 +1931,9 @@ func _rebuild_after_checkpoint() -> void:
 	var landing := int(_split_plan["landing"])
 	var rejoin := int(_split_plan["rejoin"])
 	if _spawner.has_method("remove_obstacles_in_range"):
-		_spawner.remove_obstacles_in_range(landing, rejoin)
+		_spawner.remove_obstacles_in_range(
+			maxi(1, landing - segment_end_clear_steps),
+			mini(Stairs.STEP_COUNT, rejoin + segment_start_clear_steps))
 	_spawner.capture_plan_entries()
 	if _spawner.has_method("assign_plan_segments"):
 		_spawner.assign_plan_segments(_segments)

@@ -635,7 +635,7 @@ func _plan_split_path(landing: int, rejoin: int, turn: int, side: int,
 				spacing = mini(4, spacing)
 				preferred = "small_sliding_rock"
 		var pick := _pick_split_scene(side, step, types, last_name, first,
-			last, turn, entries, min_gap, preferred)
+			last, landing, turn, rejoin, entries, min_gap, preferred)
 		if pick.is_empty():
 			step += 1
 			continue
@@ -658,8 +658,8 @@ func _plan_split_path(landing: int, rejoin: int, turn: int, side: int,
 	return entries
 
 func _pick_split_scene(side: int, step: int, types: Array[String],
-		last_name: String, first: int, last: int, turn: int,
-		entries: Array[Dictionary], min_gap: int,
+		last_name: String, first: int, last: int, landing: int, turn: int,
+		rejoin: int, entries: Array[Dictionary], min_gap: int,
 		preferred := "") -> Dictionary:
 	var candidates: Array[Dictionary] = []
 	for type_name in types:
@@ -679,6 +679,18 @@ func _pick_split_scene(side: int, step: int, types: Array[String],
 		if reserved.x < first or reserved.y > last:
 			continue
 		if reserved.x <= turn + 1 and reserved.y >= turn - 1:
+			continue
+		# The split landing, the turn landing and the rejoin landing behave like
+		# every other landing: no obstacle may sit on or against them.
+		var too_close := false
+		for landing_step in [landing, turn, rejoin]:
+			if reserved.y >= landing_step \
+					- _segments.segment_end_clear_steps \
+					and reserved.x <= landing_step \
+					+ _segments.segment_start_clear_steps:
+				too_close = true
+				break
+		if too_close:
 			continue
 		if _segments.is_range_near_landing(reserved):
 			continue
