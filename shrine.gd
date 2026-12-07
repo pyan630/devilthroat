@@ -21,6 +21,9 @@ const Stairs := preload("res://stairs.gd")
 @export var darkness_fade_time := 1.0
 @export var camera_turn_time := 0.8
 @export var confirmation_time := 1.4
+## Shrine dressing stays hidden until the player is this many steps away.
+@export var shrine_reveal_steps := 4
+@export var shrine_reveal_fade := 0.3
 
 @export_group("Hidden alcove")
 @export var wall_width := 3.4
@@ -97,6 +100,7 @@ func _ready() -> void:
 	_build_sites()
 
 func _process(delta: float) -> void:
+	_update_site_reveals()
 	if not _active or not _locked:
 		return
 	_lock_left = maxf(0.0, _lock_left - delta)
@@ -163,6 +167,8 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 		"wall": null,
 		"used": false,
 		"save": is_save,
+		"revealed": false,
+		"reveal_tween": null,
 	})
 
 func _build_site_nodes(index: int, parent_root: Node3D) -> void:
@@ -253,6 +259,17 @@ func _build_site_nodes(index: int, parent_root: Node3D) -> void:
 	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	site_root.add_child(wall)
 
+	var base_energies: Array[float] = []
+	for entry_light in lights:
+		base_energies.append(entry_light.light_energy)
+		entry_light.visible = false
+		entry_light.light_energy = 0.0
+	platform.visible = false
+	cube.visible = false
+	platform.transparency = 1.0
+	cube.transparency = 1.0
+	site["base_energies"] = base_energies
+	site["revealed"] = false
 	site["root"] = site_root
 	site["cube"] = cube
 	site["landing"] = landing
@@ -287,6 +304,69 @@ func detach_sites_in_range(from_step: int, to_step: int) -> void:
 
 func detach_all_sites() -> void:
 	detach_sites_in_range(1, Stairs.STEP_COUNT)
+
+func _update_site_reveals() -> void:
+	if _player == null:
+		return
+	var player_step := roundi(_player.global_position.y / Stairs.STEP_HEIGHT)
+	for site in _sites:
+		var root = site.get("root")
+		if not (root is Node3D) or not is_instance_valid(root) \
+				or not root.is_inside_tree():
+			continue
+		var reveal := absi(player_step - int(site["step"])) \
+			<= shrine_reveal_steps
+		if reveal != bool(site.get("revealed", false)):
+			_set_site_reveal(site, reveal)
+
+func _set_site_reveal(site: Dictionary, reveal: bool) -> void:
+	var tween = site.get("reveal_tween")
+	if tween is Tween and tween.is_valid():
+		tween.kill()
+	site["revealed"] = reveal
+	var cube = site.get("cube")
+	var platform = site.get("platform")
+	var lights: Array = site.get("lights", [])
+	if not reveal:
+		if cube is GeometryInstance3D and is_instance_valid(cube):
+			cube.visible = false
+			cube.transparency = 1.0
+		if platform is GeometryInstance3D and is_instance_valid(platform):
+			platform.visible = false
+			platform.transparency = 1.0
+		for light in lights:
+			if light is OmniLight3D and is_instance_valid(light):
+				light.visible = false
+				light.light_energy = 0.0
+		return
+	if cube is GeometryInstance3D and is_instance_valid(cube):
+		cube.visible = true
+		cube.transparency = 1.0
+	if platform is GeometryInstance3D and is_instance_valid(platform):
+		platform.visible = true
+		platform.transparency = 1.0
+	for light in lights:
+		if light is OmniLight3D and is_instance_valid(light):
+			light.visible = true
+			light.light_energy = 0.0
+	var fade := create_tween()
+	site["reveal_tween"] = fade
+	fade.tween_method(_apply_site_reveal_fade.bind(site), 0.0, 1.0,
+		maxf(0.01, shrine_reveal_fade))
+
+func _apply_site_reveal_fade(t: float, site: Dictionary) -> void:
+	var cube = site.get("cube")
+	var platform = site.get("platform")
+	if cube is GeometryInstance3D and is_instance_valid(cube):
+		cube.transparency = 1.0 - t
+	if platform is GeometryInstance3D and is_instance_valid(platform):
+		platform.transparency = 1.0 - t
+	var lights: Array = site.get("lights", [])
+	var base: Array = site.get("base_energies", [])
+	for i in mini(lights.size(), base.size()):
+		var light = lights[i]
+		if light is OmniLight3D and is_instance_valid(light):
+			light.light_energy = float(base[i]) * t
 
 func _site_index_at(step: int) -> int:
 	for i in _sites.size():

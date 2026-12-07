@@ -53,6 +53,7 @@ func _ready() -> void:
 	await _check_checkpoint_loading()
 	_check_knockback_floor()
 	await _check_bottom_restart_loading()
+	await _check_shrine_reveal()
 	_check_plan_unchanged()
 	_finish()
 
@@ -527,6 +528,32 @@ func _check_knockback_floor() -> void:
 		_expect(int(_main.call("get_step_count")) == start,
 			"knockback from %d crossed landing %d (landed %d)" % [
 				test_step, start, int(_main.call("get_step_count"))])
+
+func _check_shrine_reveal() -> void:
+	var reveal := _shrine.shrine_reveal_steps
+	_segments.stream_all_content_for_debug = true
+	_segments.call("_update_loaded", true)
+	await _wait(3)
+	for site in _shrine.get_sites():
+		var root = site.get("root")
+		if not (root is Node3D) or not is_instance_valid(root):
+			continue
+		var step := int(site["step"])
+		_place_step(maxi(0, step - reveal - 1))
+		await _wait(3)
+		for part in [site.get("cube"), site.get("platform")] + site.get("lights", []):
+			if part is Node3D and is_instance_valid(part):
+				_expect(not part.is_visible_in_tree(),
+					"shrine %d part visible from far away" % step)
+		_place_step(step)
+		await _wait(ceili(_shrine.shrine_reveal_fade * 60.0) + 4)
+		for part in [site.get("cube"), site.get("platform")] + site.get("lights", []):
+			if part is Node3D and is_instance_valid(part):
+				_expect(part.is_visible_in_tree(),
+					"shrine %d part not visible within reveal range" % step)
+	_segments.stream_all_content_for_debug = false
+	_segments.call("_update_loaded", true)
+	await _wait(2)
 
 func _check_plan_unchanged() -> void:
 	# Only obstacles reported by SegmentManager may differ from the plain plan.
