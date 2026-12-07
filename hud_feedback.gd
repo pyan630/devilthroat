@@ -128,6 +128,21 @@ func _hide_treasure_notice() -> void:
 	if _refs.treasure_desc:
 		_refs.treasure_desc.modulate = Color.WHITE
 
+## True while any real centre/bottom notice is visible. Whispers use this to
+## avoid sharing the screen with gameplay text.
+func has_blocking_notice() -> bool:
+	if _refs == null:
+		return false
+	if _refs.treasure_notice and _refs.treasure_notice.visible:
+		return true
+	if _refs.slip_text and _refs.slip_text.visible:
+		return true
+	if _refs.wind_notice and _refs.wind_notice.visible:
+		return true
+	if _refs.note_text and _refs.note_text.visible:
+		return true
+	return false
+
 func hide_all() -> void:
 	if _refs.slip_text:
 		_refs.slip_text.visible = false

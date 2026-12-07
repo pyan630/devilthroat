@@ -369,6 +369,7 @@ func _stumble(foot: int) -> void:
 	_refs.events.debug_refresh_requested.emit()
 	_camera_fx.play_stumble_wobble(foot)
 	_refs.feet.play_stumble(foot)
+	_refs.events.stumbled.emit()
 
 	# Ignore all step input for the lockout period.
 	await get_tree().create_timer(STUMBLE_LOCKOUT).timeout
@@ -389,6 +390,7 @@ func _slip(foot: int) -> void:
 	_state = State.STUMBLING
 	_refs.events.debug_refresh_requested.emit()
 	_hud.show_slip()
+	_refs.events.stumbled.emit()
 	_camera_fx.play_slip_camera(foot)
 	_refs.feet.play_slip(foot)
 
@@ -435,10 +437,10 @@ func apply_hit(steps_back: int, stamina_loss: float,
 	# fall passes ignore_iron_shell and therefore always adds darkness.
 	if not blocked:
 		_refs.darkness.add_hit_penalty(hit_darkness_gain)
-	_refs.events.player_hit.emit(steps_back, stamina_loss)
 	_refs.events.debug_refresh_requested.emit()
 	if _refs.trinkets and not source.is_empty():
 		_refs.trinkets.try_crack(source)
+	_refs.events.player_hit.emit(steps_back, stamina_loss)
 
 ## Missing-stair fall. A gap trinket can ignore it or push the player farther
 ## back before the normal unavoidable-hit path runs.

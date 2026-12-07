@@ -1,4 +1,4 @@
-[gd_scene load_steps=42 format=3]
+[gd_scene load_steps=43 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -29,6 +29,7 @@
 [ext_resource type="Script" path="res://trinket_manager.gd" id="27_trinket_manager"]
 [ext_resource type="Script" path="res://remains_manager.gd" id="28_remains"]
 [ext_resource type="Script" path="res://trinket_ui.gd" id="29_trinket_ui"]
+[ext_resource type="Script" path="res://whisper_manager.gd" id="30_whispers"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -478,6 +479,25 @@ horizontal_alignment = 2
 vertical_alignment = 1
 autowrap_mode = 2
 
+[node name="WhisperText" type="Label" parent="UI"]
+visible = false
+anchor_left = 0.5
+anchor_top = 0.42
+anchor_right = 0.5
+anchor_bottom = 0.6
+offset_left = -480.0
+offset_right = 480.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.72, 0.38, 1, 0.78)
+theme_override_colors/font_outline_color = Color(0.05, 0.02, 0.08, 0.9)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 28
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
 [node name="ClimberNote" type="Label" parent="UI"]
 visible = false
 anchor_left = 0.5
@@ -845,6 +865,21 @@ theme_override_font_sizes/font_size = 18
 autowrap_mode = 3
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="WhisperManager" type="Node" parent="."]
+script = ExtResource("30_whispers")
+refs_path = NodePath("../GameRefs")
+spawner_path = NodePath("../ObstacleSpawner")
+section_path = NodePath("../SectionOne")
+fork_path = NodePath("../ForkManager")
+shrine_path = NodePath("../Shrine")
+stamina_path = NodePath("../Stamina")
+darkness_path = NodePath("../DarknessLayer")
+main_path = NodePath("..")
+start_screen_path = NodePath("../StartScreen")
+biome_complete_path = NodePath("../BiomeComplete")
+hud_path = NodePath("../HudFeedback")
+text_path = NodePath("../UI/WhisperText")
 
 [node name="BiomeComplete" type="CanvasLayer" parent="."]
 layer = 3

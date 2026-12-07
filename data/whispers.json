@@ -1,0 +1,196 @@
+{
+  "fork": [
+    {
+      "id": "fork_truth_1",
+      "text": "Take the {side} path. It is safe.",
+      "truthful": true,
+      "audio": ""
+    },
+    {
+      "id": "fork_truth_2",
+      "text": "The {side} side. Trust the light.",
+      "truthful": true,
+      "audio": ""
+    },
+    {
+      "id": "fork_lie_1",
+      "text": "The {side} path is safe. Go {side}.",
+      "truthful": false,
+      "audio": ""
+    },
+    {
+      "id": "fork_lie_2",
+      "text": "Not the other side. {Side} is safe.",
+      "truthful": false,
+      "audio": ""
+    },
+    {
+      "id": "fork_lie_3",
+      "text": "{Side}... yes, {side} is the way.",
+      "truthful": false,
+      "audio": ""
+    }
+  ],
+  "obstacle": [
+    {
+      "id": "rock_truth",
+      "text": "It will fall. Keep moving.",
+      "truthful": true,
+      "obstacle_type": "falling_rock",
+      "audio": ""
+    },
+    {
+      "id": "rock_lie",
+      "text": "It won't fall. Wait here.",
+      "truthful": false,
+      "obstacle_type": "falling_rock",
+      "audio": ""
+    },
+    {
+      "id": "boulder_truth",
+      "text": "Time the swing. Go when it passes.",
+      "truthful": true,
+      "obstacle_type": "swinging_boulder",
+      "audio": ""
+    },
+    {
+      "id": "boulder_lie",
+      "text": "It never reaches you. Keep still.",
+      "truthful": false,
+      "obstacle_type": "swinging_boulder",
+      "audio": ""
+    },
+    {
+      "id": "break_truth",
+      "text": "It's breaking. Hurry.",
+      "truthful": true,
+      "obstacle_type": "breaking_step",
+      "audio": ""
+    },
+    {
+      "id": "break_lie",
+      "text": "It will hold. Stop and wait.",
+      "truthful": false,
+      "obstacle_type": "breaking_step",
+      "audio": ""
+    },
+    {
+      "id": "collapse_truth",
+      "text": "The stairs are falling. Run.",
+      "truthful": true,
+      "obstacle_type": "collapsing_stairs",
+      "audio": ""
+    },
+    {
+      "id": "collapse_lie",
+      "text": "The rumble is harmless. Slow down.",
+      "truthful": false,
+      "obstacle_type": "collapsing_stairs",
+      "audio": ""
+    },
+    {
+      "id": "wind_truth",
+      "text": "Brace. The wind is coming.",
+      "truthful": true,
+      "obstacle_type": "wind_gust",
+      "audio": ""
+    },
+    {
+      "id": "wind_lie",
+      "text": "Don't brace. It will pass.",
+      "truthful": false,
+      "obstacle_type": "wind_gust",
+      "audio": ""
+    },
+    {
+      "id": "gap_truth",
+      "text": "Mind the gap.",
+      "truthful": true,
+      "obstacle_type": "gap",
+      "audio": ""
+    },
+    {
+      "id": "gap_lie",
+      "text": "There is no gap. Keep going.",
+      "truthful": false,
+      "obstacle_type": "gap",
+      "audio": ""
+    },
+    {
+      "id": "wet_truth",
+      "text": "Wet stone. Slow steps.",
+      "truthful": true,
+      "obstacle_type": "wet_step",
+      "audio": ""
+    },
+    {
+      "id": "wet_lie",
+      "text": "The wet stone is safe. Hurry.",
+      "truthful": false,
+      "obstacle_type": "wet_step",
+      "audio": ""
+    },
+    {
+      "id": "slide_truth",
+      "text": "A rock is sliding. Move.",
+      "truthful": true,
+      "obstacle_type": "small_sliding_rock",
+      "audio": ""
+    },
+    {
+      "id": "slide_lie",
+      "text": "The rock will miss you. Stay.",
+      "truthful": false,
+      "obstacle_type": "small_sliding_rock",
+      "audio": ""
+    }
+  ],
+  "low_stamina": [
+    {
+      "id": "low_1",
+      "text": "Rest. Just for a moment.",
+      "truthful": false,
+      "audio": ""
+    },
+    {
+      "id": "low_2",
+      "text": "You can stop. The dark can wait.",
+      "truthful": false,
+      "audio": ""
+    }
+  ],
+  "darkness": [
+    {
+      "id": "dark_1",
+      "text": "You're too slow.",
+      "truthful": false,
+      "audio": ""
+    },
+    {
+      "id": "dark_2",
+      "text": "It's over.",
+      "truthful": false,
+      "audio": ""
+    },
+    {
+      "id": "dark_3",
+      "text": "Stay with me.",
+      "truthful": false,
+      "audio": ""
+    }
+  ],
+  "stumble": [
+    {
+      "id": "stumble_1",
+      "text": "You're tired.",
+      "truthful": false,
+      "audio": ""
+    },
+    {
+      "id": "stumble_2",
+      "text": "Give up.",
+      "truthful": false,
+      "audio": ""
+    }
+  ]
+}
