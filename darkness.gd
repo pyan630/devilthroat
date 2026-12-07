@@ -53,9 +53,11 @@ signal caught
 @export var debug_label_path: NodePath
 ## The debug widgets only need refreshing while the debug panel is on screen.
 @export var debug_panel_path: NodePath
+## Kept on its own CanvasLayer above the HUD dim overlay.
+@export var caught_ui_path: NodePath
 
 @onready var vignette: ColorRect = $Vignette
-@onready var caught_ui: Control = $CaughtUI
+var caught_ui: Control
 
 var _darkness := 0.0
 var _time_since_step := 0.0
@@ -80,6 +82,9 @@ var _reading_audio_db := -5.0
 
 func _ready() -> void:
 	_material = vignette.material as ShaderMaterial
+	caught_ui = get_node_or_null(caught_ui_path) as Control
+	if caught_ui == null:
+		caught_ui = get_node_or_null("CaughtUI") as Control
 	_debug_label = get_node_or_null(debug_label_path) as Label
 	_debug_panel = get_node_or_null(debug_panel_path) as Control
 	if _debug_panel:

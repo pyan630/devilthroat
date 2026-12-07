@@ -46,7 +46,7 @@ func _ready() -> void:
 	_feet = get_node_or_null(feet_path) as Feet
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_remains = get_node_or_null(remains_path) as RemainsManager
-	_refs.debug_panel.visible = OS.is_debug_build()
+	_refs.debug_panel.visible = false
 	_refs.debug_panel.visibility_changed.connect(refresh)
 	refresh()
 
