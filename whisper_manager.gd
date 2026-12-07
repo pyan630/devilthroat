@@ -36,11 +36,11 @@ const FALLBACK_GROUPS := {
 }
 
 @export_group("Trigger chances")
-@export_range(0.0, 1.0, 0.01) var fork_chance := 0.55
-@export_range(0.0, 1.0, 0.01) var obstacle_chance := 0.45
-@export_range(0.0, 1.0, 0.01) var low_stamina_chance := 0.35
-@export_range(0.0, 1.0, 0.01) var darkness_chance := 0.35
-@export_range(0.0, 1.0, 0.01) var stumble_chance := 0.5
+@export_range(0.0, 1.0, 0.01) var fork_chance := 0.50
+@export_range(0.0, 1.0, 0.01) var obstacle_chance := 0.40
+@export_range(0.0, 1.0, 0.01) var low_stamina_chance := 0.32
+@export_range(0.0, 1.0, 0.01) var darkness_chance := 0.32
+@export_range(0.0, 1.0, 0.01) var stumble_chance := 0.45
 ## Fork/obstacle whispers tell the truth this often; the rest are lies.
 @export_range(0.0, 1.0, 0.01) var fork_truth_chance := 0.25
 @export_range(0.0, 1.0, 0.01) var obstacle_truth_chance := 0.25

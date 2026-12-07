@@ -30,6 +30,16 @@ func _ready() -> void:
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	await _wait(3)
 	_check_data()
+	_expect(is_equal_approx(_whispers.fork_chance, 0.50),
+		"fork whisper chance is not 0.50")
+	_expect(is_equal_approx(_whispers.obstacle_chance, 0.40),
+		"obstacle whisper chance is not 0.40")
+	_expect(is_equal_approx(_whispers.low_stamina_chance, 0.32),
+		"low-stamina whisper chance is not 0.32")
+	_expect(is_equal_approx(_whispers.darkness_chance, 0.32),
+		"darkness whisper chance is not 0.32")
+	_expect(is_equal_approx(_whispers.stumble_chance, 0.45),
+		"stumble whisper chance is not 0.45")
 	_expect(_whispers.global_min_interval >= 12.0,
 		"default whisper interval is below 12 s")
 	_check_fork_ratio()
