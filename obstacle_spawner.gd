@@ -92,6 +92,7 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 @export_node_path("Node") var refs_path: NodePath
 @export_node_path("Node") var section_path: NodePath
 @export_node_path("Node") var shrine_path: NodePath
+@export_node_path("Node") var segments_path: NodePath
 
 @export_group("Obstacle silhouettes")
 @export_range(0.0, 1.0, 0.01) var silhouette_strength := 0.16
@@ -109,6 +110,7 @@ var _upgrades: Upgrades
 var _right_arrow: WarningCurves
 var _top_arrow: WarningCurves
 var _shrine: Shrine
+var _segments: Node
 var _darkness: Darkness
 var _spawned: Array[Obstacle] = []
 var _scenes: Array[PackedScene] = []
@@ -136,6 +138,7 @@ func _ready() -> void:
 	_right_arrow = _refs.warning_curves
 	_top_arrow = _refs.warning_curves
 	_shrine = get_node_or_null(shrine_path) as Shrine
+	_segments = get_node_or_null(segments_path)
 	_darkness = _refs.darkness
 	_context = HazardContext.new()
 	_context.main = _main
@@ -225,6 +228,8 @@ func _spawn_from(from_step: int) -> void:
 		_refs.events.obstacles_planned.emit(run_seed, from_step)
 
 func _place_plan_step(step: int, parent: Node) -> void:
+	if _near_landing(step):
+		return
 	if step <= _covered_until or _in_reserved(step):
 		return
 	var scene := _pick_scene(step)
@@ -267,6 +272,9 @@ func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 	var steps: Array[int] = []
 	var step := maxi(from_step, first_step)
 	while step <= to_step:
+		if _near_landing(step):
+			step += 1
+			continue
 		if _near_shrine(step):
 			step += 1
 			continue
@@ -326,7 +334,14 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 func _scene_range_at(instance: Obstacle, step: int) -> Vector2i:
 	return instance.get_reserved_range()
 
+func _near_landing(step: int) -> bool:
+	return _segments != null and _segments.has_method("is_step_near_landing") \
+		and bool(_segments.call("is_step_near_landing", step))
+
 func _range_blocked(reserved: Vector2i) -> bool:
+	if _segments and _segments.has_method("is_range_near_landing") \
+			and bool(_segments.call("is_range_near_landing", reserved)):
+		return true
 	for existing in _reserved_ranges:
 		if reserved.x <= existing.y and existing.x <= reserved.y:
 			return true
@@ -385,7 +400,8 @@ func _wet_fit_length(start_step: int) -> int:
 		else last_step
 	for offset in wet_run_max:
 		var step := start_step + offset
-		if step > limit_step or _near_shrine(step) or _in_reserved(step) \
+		if step > limit_step or _near_landing(step) \
+				or _near_shrine(step) or _in_reserved(step) \
 				or _step_in_gap_clearance(step):
 			break
 		if _fork and _fork.is_near_fork(step, fork_clearance):
@@ -397,8 +413,9 @@ func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: No
 	var placed := 0
 	for offset in length:
 		var step := start_step + offset
-		var step_node := _stairs.get_child(step - 1) as MeshInstance3D \
-			if _stairs and step >= 1 else null
+		if _near_landing(step):
+			break
+		var step_node := _stairs.get_step_node(step) if _stairs else null
 		if step_node == null or step_node.mesh == null:
 			continue
 		if _section:
@@ -574,6 +591,9 @@ func _wind_boulder_blocked(scene_name: String, step: int, side: int) -> bool:
 	return false
 
 func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
+	if _segments and _segments.has_method("is_range_near_landing") \
+			and bool(_segments.call("is_range_near_landing", reserved)):
+		return true
 	var min_gap := maxi(0, fork_path_min_gap)
 	for obstacle in _spawned:
 		if not is_instance_valid(obstacle) or obstacle.path_side != side:
@@ -657,6 +677,8 @@ func get_fork_obstacle_report() -> Dictionary:
 
 ## Full new run: remove everything and use a fresh seed.
 func reseed_run() -> void:
+	if _segments and _segments.has_method("clear_for_run"):
+		_segments.call("clear_for_run")
 	_clear_all()
 	_rng.randomize()
 	run_seed = _rng.seed
@@ -741,8 +763,34 @@ func _apply_frozen() -> void:
 
 # --- Deterministic test hooks (tools/verify_run.gd) -----------------------
 
+## Rebuild one simple obstacle at a landing-safe step without touching the RNG
+## or any other planned obstacle. Used by SegmentManager after landings exist.
+func relocate_obstacle(old: Obstacle, new_step: int) -> Obstacle:
+	if old == null or not is_instance_valid(old):
+		return null
+	var scene := load(old.scene_file_path) as PackedScene
+	if scene == null:
+		return null
+	var parent := old.get_parent()
+	if parent == null:
+		return null
+	var old_range := old.get_reserved_range()
+	var replacement := scene.instantiate() as Obstacle
+	replacement.configure(new_step, _context, silhouette_strength,
+		silhouette_distance_steps)
+	parent.add_child(replacement)
+	_spawned.erase(old)
+	_reserved_ranges.erase(old_range)
+	_reserved_ranges.append(replacement.get_reserved_range())
+	_spawned.append(replacement)
+	parent.remove_child(old)
+	old.queue_free()
+	return replacement
+
 ## Rebuild the whole plan from a known seed without touching gameplay code.
 func debug_prepare_run(seed_value: int, from_step: int) -> void:
+	if _segments and _segments.has_method("clear_for_run"):
+		_segments.call("clear_for_run")
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = seed_value
 	run_seed = seed_value

@@ -28,6 +28,9 @@ const VIEW_BEHIND := 10
 @export_node_path("Node3D") var player_path: NodePath
 
 var _step_material: StandardMaterial3D
+var _steps: Array[MeshInstance3D] = []
+var _loaded_from := 1
+var _loaded_to := STEP_COUNT
 var _gap_refs: Dictionary = {}
 var _gap_original_meshes: Dictionary = {}
 var _player: Node3D
@@ -42,13 +45,36 @@ func _ready() -> void:
 	_build_stairs()
 	_refresh_window()
 
+func get_player_step() -> int:
+	return _player_step()
+
+func get_step_count() -> int:
+	return _steps.size()
+
+func get_step_node(step: int) -> MeshInstance3D:
+	if step < 1 or step > _steps.size():
+		return null
+	return _steps[step - 1]
+
+## Restrict the drawn stair window to the segment range currently in memory.
+func set_loaded_step_range(from_step: int, to_step: int) -> void:
+	_loaded_from = clampi(from_step, 1, STEP_COUNT)
+	_loaded_to = clampi(to_step, _loaded_from, STEP_COUNT)
+	refresh_window()
+
+func get_loaded_step_range() -> Vector2i:
+	return Vector2i(_loaded_from, _loaded_to)
+
+func refresh_window() -> void:
+	_refresh_window()
+
 func _process(_delta: float) -> void:
 	_refresh_window()
 
 ## A gap removes its stair mesh. Reference counting keeps the step missing while
 ## any gap instance owns it (including during reroll queue-free ordering).
 func remove_gap_step(step: int) -> void:
-	var node := get_child(step - 1) as MeshInstance3D
+	var node := get_step_node(step)
 	if node == null:
 		return
 	var refs := int(_gap_refs.get(step, 0))
@@ -65,7 +91,7 @@ func restore_gap_step(step: int) -> void:
 	refs -= 1
 	if refs <= 0:
 		_gap_refs.erase(step)
-		var node := get_child(step - 1) as MeshInstance3D
+		var node := get_step_node(step)
 		if node and _gap_original_meshes.has(step):
 			node.mesh = _gap_original_meshes[step]
 		show_step(step)
@@ -132,26 +158,28 @@ func _create_step(index: int) -> void:
 		-index * STEP_DEPTH - STEP_DEPTH * 0.5
 	)
 	add_child(step)
+	_steps.append(step)
 
 # --- Distance culling -----------------------------------------------------
 
 func _refresh_window() -> void:
 	var step := _player_step()
-	var from := maxi(1, step - VIEW_BEHIND)
-	var to := mini(STEP_COUNT, step + VIEW_AHEAD)
+	var from := maxi(1, maxi(step - VIEW_BEHIND, _loaded_from))
+	var to := mini(STEP_COUNT, mini(step + VIEW_AHEAD, _loaded_to))
 	if from == _window_from and to == _window_to:
 		return
 	_window_from = from
 	_window_to = to
-	for index in get_child_count():
+	for index in _steps.size():
 		_apply_visibility(index + 1)
 
 func _apply_visibility(step: int) -> void:
-	var node := get_child(step - 1) as MeshInstance3D
+	var node := get_step_node(step)
 	if node == null:
 		return
 	node.visible = not _hidden.has(step) \
-		and step >= _window_from and step <= _window_to
+		and step >= _window_from and step <= _window_to \
+		and step >= _loaded_from and step <= _loaded_to
 
 func _player_step() -> int:
 	if _player == null:

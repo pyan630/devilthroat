@@ -417,7 +417,11 @@ func apply_hit(steps_back: int, stamina_loss: float,
 	if steps_back > 0 and not blocked:
 		if _step_tween and _step_tween.is_valid():
 			_step_tween.kill()
-		_step_count = maxi(0, _step_count - steps_back)
+		var floor_step := 0
+		if _refs.segments and _refs.segments.has_method("get_knockback_floor"):
+			floor_step = int(_refs.segments.call(
+				"get_knockback_floor", _step_count))
+		_step_count = maxi(floor_step, _step_count - steps_back)
 		_refs.player.position = _lanes.get_start_position() + Vector3(
 			_lanes.lane_offset(_lanes.get_current_lane()),
 			_step_count * Stairs.STEP_HEIGHT,

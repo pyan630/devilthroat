@@ -800,7 +800,7 @@ func _build_geometry() -> void:
 				_add_step_wings(after, width, wing_material)
 
 		for step in range(start, end + 1):
-			var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+			var step_node := _stairs.get_step_node(step)
 			if step_node == null or not (step_node.mesh is BoxMesh):
 				continue
 			var step_box := step_node.mesh as BoxMesh
@@ -844,7 +844,7 @@ func _add_step_wings(step: int, width: float,
 		material: StandardMaterial3D) -> void:
 	if width <= Stairs.STEP_WIDTH + 0.001:
 		return
-	var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(step)
 	if step_node == null or not (step_node.mesh is BoxMesh):
 		return
 	var step_box := step_node.mesh as BoxMesh
@@ -871,7 +871,7 @@ func _build_reward(fork: Dictionary) -> void:
 
 func _build_rest_spot(fork: Dictionary) -> void:
 	var end := int(fork["end"])
-	var step_node := _stairs.get_child(end - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(end)
 	if step_node == null:
 		return
 	var top := _step_top(step_node)
@@ -912,7 +912,7 @@ func _build_rest_spot(fork: Dictionary) -> void:
 
 func _build_treasure(fork: Dictionary) -> void:
 	var end := int(fork["end"])
-	var step_node := _stairs.get_child(end - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(end)
 	if step_node == null:
 		return
 	var top := _step_top(step_node)

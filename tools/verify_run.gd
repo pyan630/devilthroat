@@ -753,9 +753,9 @@ func _validate_wind_footprints() -> Dictionary:
 ## The walkable/visible upper surface of every step must not move.
 func _dump_stairs() -> void:
 	var stairs := _main.get_node("Stairs") as Stairs
-	_lines.append("STEP_COUNT %d" % stairs.get_child_count())
-	for index in stairs.get_child_count():
-		var node := stairs.get_child(index) as MeshInstance3D
+	_lines.append("STEP_COUNT %d" % stairs.get_step_count())
+	for index in stairs.get_step_count():
+		var node := stairs.get_step_node(index + 1)
 		var box := node.mesh as BoxMesh
 		if box == null:
 			_lines.append("STEP %d mesh=null" % (index + 1))
@@ -770,8 +770,8 @@ func _dump_stairs() -> void:
 func _count_visible_steps() -> int:
 	var stairs := _main.get_node("Stairs") as Stairs
 	var count := 0
-	for index in stairs.get_child_count():
-		var node := stairs.get_child(index) as MeshInstance3D
+	for index in stairs.get_step_count():
+		var node := stairs.get_step_node(index + 1)
 		if node.visible:
 			count += 1
 	return count

@@ -41,8 +41,8 @@ func _ready() -> void:
 
 func _check_stairs() -> void:
 	var stairs := _main.get_node("Stairs")
-	_expect(stairs.get_child_count() == 1000,
-		"stairs count %d" % stairs.get_child_count())
+	_expect(stairs.get_step_count() == 1000,
+		"stairs count %d" % stairs.get_step_count())
 
 func _check_shrines() -> void:
 	var steps: Array = _shrine.call("get_shrine_steps")

@@ -1,4 +1,4 @@
-[gd_scene load_steps=43 format=3]
+[gd_scene load_steps=44 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -30,6 +30,7 @@
 [ext_resource type="Script" path="res://remains_manager.gd" id="28_remains"]
 [ext_resource type="Script" path="res://trinket_ui.gd" id="29_trinket_ui"]
 [ext_resource type="Script" path="res://whisper_manager.gd" id="30_whispers"]
+[ext_resource type="Script" path="res://segment_manager.gd" id="31_segments"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -135,6 +136,7 @@ events_path = NodePath("../GameEvents")
 fork_path = NodePath("../ForkManager")
 trinkets_path = NodePath("../TrinketManager")
 note_text_path = NodePath("../UI/ClimberNote")
+segments_path = NodePath("../SegmentManager")
 
 [node name="GameEvents" type="Node" parent="."]
 script = ExtResource("23_game_events")
@@ -380,6 +382,7 @@ main_path = NodePath("..")
 refs_path = NodePath("../GameRefs")
 section_path = NodePath("../SectionOne")
 shrine_path = NodePath("../Shrine")
+segments_path = NodePath("../SegmentManager")
 
 [node name="RemainsManager" type="Node3D" parent="."]
 script = ExtResource("28_remains")
@@ -391,6 +394,17 @@ fork_path = NodePath("../ForkManager")
 shrine_path = NodePath("../Shrine")
 trinkets_path = NodePath("../TrinketManager")
 hud_path = NodePath("../HudFeedback")
+segments_path = NodePath("../SegmentManager")
+
+[node name="SegmentManager" type="Node3D" parent="."]
+script = ExtResource("31_segments")
+refs_path = NodePath("../GameRefs")
+stairs_path = NodePath("../Stairs")
+spawner_path = NodePath("../ObstacleSpawner")
+section_path = NodePath("../SectionOne")
+fork_path = NodePath("../ForkManager")
+shrine_path = NodePath("../Shrine")
+remains_path = NodePath("../RemainsManager")
 
 [node name="UI" type="CanvasLayer" parent="."]
 layer = 2

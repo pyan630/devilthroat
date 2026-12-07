@@ -149,9 +149,9 @@ func _save_site_indices(steps: Array[int]) -> Array[int]:
 	return indices
 
 func _build_site(index: int, step: int, is_save: bool) -> void:
-	if _stairs == null or step < 1 or step > _stairs.get_child_count():
+	if _stairs == null or step < 1 or step > _stairs.get_step_count():
 		return
-	var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(step)
 	if step_node == null:
 		return
 	var box := step_node.mesh as BoxMesh

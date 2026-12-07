@@ -35,6 +35,7 @@ const FALLBACK_NOTES: Array[String] = [
 @export_node_path("Node") var shrine_path: NodePath
 @export_node_path("Node") var trinkets_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
+@export_node_path("Node") var segments_path: NodePath
 
 var _main: Node
 var _refs: GameRefs
@@ -44,6 +45,7 @@ var _fork: ForkManager
 var _shrine: Shrine
 var _trinkets: TrinketManager
 var _hud: HudFeedback
+var _segments: Node
 
 var _rng := RandomNumberGenerator.new()
 ## Trinket-site choice has its own stream so remain placement cannot change it.
@@ -67,6 +69,7 @@ func _ready() -> void:
 	_shrine = get_node_or_null(shrine_path) as Shrine
 	_trinkets = get_node_or_null(trinkets_path) as TrinketManager
 	_hud = get_node_or_null(hud_path) as HudFeedback
+	_segments = get_node_or_null(segments_path)
 	_load_notes()
 	if _refs and _refs.events:
 		_refs.events.obstacles_planned.connect(_on_obstacles_planned)
@@ -189,6 +192,9 @@ func _site_step_needs_move(step: int) -> bool:
 		return true
 	if _shrine and _near_shrine(step):
 		return true
+	if _segments and _segments.has_method("is_step_near_landing") \
+			and bool(_segments.call("is_step_near_landing", step)):
+		return true
 	return step < 1 or step > Stairs.STEP_COUNT
 
 func _find_site_step(target: int, used: Array[int]) -> int:
@@ -215,6 +221,9 @@ func _valid_site_step(step: int, used: Array[int],
 	if _near_shrine(step):
 		return false
 	if _spawner and _spawner.is_step_reserved(step):
+		return false
+	if _segments and _segments.has_method("is_step_near_landing") \
+			and bool(_segments.call("is_step_near_landing", step)):
 		return false
 	for other in used:
 		if absi(step - int(other)) < remain_min_spacing:
@@ -259,9 +268,9 @@ func _build_all_site_nodes() -> void:
 func _build_site_node(index: int) -> void:
 	var site: Dictionary = _sites[index]
 	var step := int(site["step"])
-	if step < 1 or step > _stairs.get_child_count():
+	if step < 1 or step > _stairs.get_step_count():
 		return
-	var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(step)
 	if step_node == null or not (step_node.mesh is BoxMesh):
 		return
 	var step_box := step_node.mesh as BoxMesh

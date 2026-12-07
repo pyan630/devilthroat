@@ -70,7 +70,7 @@ func _show_step_target(target_step: int, target_lane: int) -> void:
 	if target_step > Stairs.STEP_COUNT or _refs.stairs == null:
 		_fade_target_out()
 		return
-	var step_node := _refs.stairs.get_child(target_step - 1) as MeshInstance3D
+	var step_node := _refs.stairs.get_step_node(target_step)
 	if step_node == null or not (step_node.mesh is BoxMesh):
 		_fade_target_out()
 		return
