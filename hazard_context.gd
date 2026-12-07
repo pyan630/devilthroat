@@ -16,6 +16,9 @@ var wind_timer: ProgressBar
 ## Callable(GameRefs, is_notice_priority_active) or similar: true while a
 ## reading note / trinket reveal owns the notice area.
 var notices_blocked: Callable
+## Called when a wind warning becomes visible to the player, and when it ends.
+var safety_warning: Callable
+var safety_clear: Callable
 ## Fork layout and the active path side. Null before the fork manager is ready.
 var fork: ForkManager
 ## Callable(self, is_step_wet) from SectionOne; kept as data so Obstacle does

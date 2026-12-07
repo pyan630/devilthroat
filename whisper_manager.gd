@@ -452,6 +452,8 @@ func _notice_blocked() -> bool:
 func _show_line(line: Dictionary) -> void:
 	if _label == null:
 		return
+	if _hud and _hud.has_method("dismiss_trinket_reveal"):
+		_hud.call("dismiss_trinket_reveal")
 	_active = true
 	_active_line = line
 	_last_whisper_time = _elapsed

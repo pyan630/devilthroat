@@ -138,6 +138,7 @@ trinkets_path = NodePath("../TrinketManager")
 note_text_path = NodePath("../UI/ClimberNote")
 reading_panel_path = NodePath("../UI/ReadingPanel")
 reading_text_path = NodePath("../UI/ReadingPanel/Panel/Margin/Body")
+hud_path = NodePath("../HudFeedback")
 segments_path = NodePath("../SegmentManager")
 
 [node name="GameEvents" type="Node" parent="."]

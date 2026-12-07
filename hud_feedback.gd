@@ -13,6 +13,7 @@ var _treasure_tween: Tween
 var _note_tween: Tween
 var _note_hiding := false
 var _trinket_reveal_active := false
+var _safety_warning_active := false
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -23,10 +24,38 @@ func _reading_panel_open() -> bool:
 
 func _priority_notice_open() -> bool:
 	return _reading_panel_open() or (_refs != null \
-		and _refs.treasure_notice != null and _refs.treasure_notice.visible)
+		and _refs.treasure_notice != null and _refs.treasure_notice.visible
+		and not _trinket_reveal_active)
+
+## A visible hazard warning wins immediately over the trinket reveal.
+func notify_safety_warning() -> void:
+	_safety_warning_active = true
+	dismiss_trinket_reveal()
+
+func clear_safety_warning() -> void:
+	_safety_warning_active = false
+
+## Safety warnings own the screen. Cut the trinket reveal short so the BRACE
+## notice/timer can appear while the player is walking.
+func dismiss_trinket_reveal() -> void:
+	if not _trinket_reveal_active:
+		return
+	if _treasure_tween and _treasure_tween.is_valid():
+		_treasure_tween.kill()
+	_trinket_reveal_active = false
+	if _refs and _refs.treasure_notice:
+		_refs.treasure_notice.visible = false
+	if _refs and _refs.treasure_title:
+		_refs.treasure_title.modulate = Color.WHITE
+	if _refs and _refs.treasure_desc:
+		_refs.treasure_desc.modulate = Color.WHITE
 
 func show_slip() -> void:
-	if _refs.slip_text == null or _priority_notice_open():
+	if _refs.slip_text == null:
+		return
+	if _trinket_reveal_active:
+		dismiss_trinket_reveal()
+	if _reading_panel_open():
 		return
 	if _slip_tween and _slip_tween.is_valid():
 		_slip_tween.kill()
@@ -69,6 +98,8 @@ func show_rest() -> void:
 ## Trinket found by searching a body: name plus its current effect text.
 func show_trinket_found(trinket_name: String, description: String,
 		effect_text: String) -> void:
+	if _safety_warning_active or _reading_panel_open():
+		return
 	_trinket_reveal_active = true
 	_show_notice("Found trinket: %s" % trinket_name,
 		"%s\n%s" % [effect_text, description], 3.0)
@@ -80,8 +111,10 @@ func show_trinket_state(title_text: String, effect_text: String,
 
 ## Bottom-centre climber note. Fades in and stays until RemainsManager hides it.
 func show_note(text: String) -> void:
-	if _refs == null or _refs.note_text == null or _priority_notice_open() \
+	if _refs == null or _refs.note_text == null or _reading_panel_open() \
 			or _trinket_reveal_active:
+		return
+	if _refs.treasure_notice and _refs.treasure_notice.visible:
 		return
 	if _refs.note_text.visible and _refs.note_text.text == text \
 			and not _note_hiding:
@@ -125,7 +158,7 @@ func _show_notice(title_text: String, description: String,
 	if _refs.treasure_notice == null or _reading_panel_open():
 		return
 	if _trinket_reveal_active and not title_text.begins_with("Found trinket:"):
-		return
+		dismiss_trinket_reveal()
 	if _treasure_tween and _treasure_tween.is_valid():
 		_treasure_tween.kill()
 	if _refs.treasure_title:
@@ -158,7 +191,8 @@ func has_blocking_notice() -> bool:
 		return false
 	if _refs.reading_panel and _refs.reading_panel.visible:
 		return true
-	if _refs.treasure_notice and _refs.treasure_notice.visible:
+	if _refs.treasure_notice and _refs.treasure_notice.visible \
+			and not _trinket_reveal_active:
 		return true
 	if _refs.slip_text and _refs.slip_text.visible:
 		return true
@@ -170,6 +204,7 @@ func has_blocking_notice() -> bool:
 
 func hide_all() -> void:
 	_trinket_reveal_active = false
+	_safety_warning_active = false
 	if _refs.slip_text:
 		_refs.slip_text.visible = false
 	if _refs.teleport_text:

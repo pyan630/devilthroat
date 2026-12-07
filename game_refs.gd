@@ -34,6 +34,7 @@ extends Node
 @export_node_path("Node") var note_text_path: NodePath
 @export_node_path("Node") var reading_panel_path: NodePath
 @export_node_path("Node") var reading_text_path: NodePath
+@export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var segments_path: NodePath
 
 var player: Node3D
@@ -65,6 +66,7 @@ var trinkets: TrinketManager
 var note_text: Label
 var reading_panel: Control
 var reading_text: Label
+var hud: Node
 ## Kept as Node to avoid GameRefs <-> SegmentManager class-reference cycles.
 var segments: Node
 
@@ -97,11 +99,21 @@ func _ready() -> void:
 	note_text = get_node_or_null(note_text_path) as Label
 	reading_panel = get_node_or_null(reading_panel_path) as Control
 	reading_text = get_node_or_null(reading_text_path) as Label
+	hud = get_node_or_null(hud_path)
 	segments = get_node_or_null(segments_path)
 
-## A reading note or a trinket reveal owns the notice area; transient obstacle
-## notices (wind) must stay out of it.
+## Only an open reading note may keep wind safety notices out. A trinket reveal
+## yields to a hazard warning.
 func is_notice_priority_active() -> bool:
-	if reading_panel and reading_panel.visible:
-		return true
-	return treasure_notice != null and treasure_notice.visible
+	return reading_panel != null and reading_panel.visible
+
+## Called by a wind gust only when its warning is visible to the player.
+func on_safety_warning() -> void:
+	if events:
+		events.safety_warning.emit()
+	if hud and hud.has_method("notify_safety_warning"):
+		hud.call("notify_safety_warning")
+
+func on_safety_clear() -> void:
+	if hud and hud.has_method("clear_safety_warning"):
+		hud.call("clear_safety_warning")

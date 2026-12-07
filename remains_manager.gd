@@ -44,9 +44,8 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 @export var teaser_steps := 3
 
 @export_group("Reading")
-## How close the player must be to read: level with the body, within this many
-## steps.
-@export var read_level_steps := 1
+## How many steps before the body a note may be opened.
+@export var read_distance_steps := 4
 ## Camera forward dot needed to count as "clearly facing" the body.
 @export_range(0.0, 1.0, 0.01) var read_look_dot := 0.85
 ## Seconds of looking + standing still before the note opens.
@@ -125,6 +124,7 @@ func _ready() -> void:
 		_refs.events.restarted.connect(_on_restarted)
 		_refs.events.caught.connect(_on_caught)
 		_refs.events.shrine_entered.connect(_on_shrine_entered)
+		_refs.events.safety_warning.connect(_on_safety_warning)
 	var stepping := _main.get_node_or_null("Stepping") if _main else null
 	if stepping and stepping.has_signal("step_started"):
 		stepping.connect("step_started", _on_step_started)
@@ -574,8 +574,9 @@ func _update_teaser(player_step: int) -> void:
 	var best_distance := 1 << 30
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
-		var distance := absi(player_step - int(site["step"]))
-		if distance > teaser_steps:
+		var before := int(site["step"]) - player_step
+		var distance := absi(before)
+		if distance > teaser_steps and (before < 0 or before > read_distance_steps):
 			continue
 		if not _site_side_visible(site):
 			continue
@@ -589,11 +590,17 @@ func _update_teaser(player_step: int) -> void:
 		return
 	var site: Dictionary = _sites[best]
 	_active_note_index = best
-	if absi(player_step - int(site["step"])) <= read_level_steps \
+	var before := int(site["step"]) - player_step
+	if before >= 0 and before <= read_distance_steps \
 			and _looks_toward_site(site) and _looking_at_site(site):
 		_active_note_text = read_hint_text
-	else:
+	elif absi(before) <= teaser_steps:
 		_active_note_text = str(site.get("teaser", ""))
+	else:
+		_active_note_index = -1
+		_active_note_text = ""
+		_hud.hide_note()
+		return
 	_hud.show_note(_active_note_text)
 
 func _update_reading_candidate(delta: float, player_step: int) -> void:
@@ -628,13 +635,13 @@ func _read_candidate(player_step: int) -> int:
 	var best_distance := 1 << 30
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
-		var distance := absi(player_step - int(site["step"]))
-		if distance > read_level_steps:
+		var before := int(site["step"]) - player_step
+		if before < 0 or before > read_distance_steps:
 			continue
 		if not _site_side_visible(site):
 			continue
-		if distance < best_distance:
-			best_distance = distance
+		if before < best_distance:
+			best_distance = before
 			best = i
 	return best
 
@@ -766,6 +773,9 @@ func _on_caught() -> void:
 	_close_reading_for_event(false)
 
 func _on_shrine_entered(_step: int, _cube_x: float) -> void:
+	_close_reading_for_event(false)
+
+func _on_safety_warning() -> void:
 	_close_reading_for_event(false)
 
 func _close_reading_for_event(show_pending_notice := true) -> void:
