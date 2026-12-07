@@ -390,6 +390,17 @@ func get_split_plan() -> Dictionary:
 func get_split_landing_step() -> int:
 	return int(_split_plan.get("landing", 0))
 
+## Every split landing in the current run's plan, ascending. There is one split
+## per run today, but the debug teleports use this list so more can be added
+## without changing the input code.
+func get_split_landing_steps() -> Array[int]:
+	var result: Array[int] = []
+	if split_enabled and not _split_plan.is_empty():
+		var landing := int(_split_plan.get("landing", 0))
+		if landing > 0:
+			result.append(landing)
+	return result
+
 func get_split_rejoin_step() -> int:
 	return int(_split_plan.get("rejoin", 0))
 
@@ -2098,3 +2109,15 @@ func debug_choose_split_side(side: int) -> void:
 	_split_pending = true
 	_split_pending_side = clampi(side, 0, 1)
 	_commit_split(_split_pending_side)
+
+## Debug teleport support: if this landing's split was already chosen, put it
+## back into the visual-only state so both archways can be chosen again.
+func debug_reset_split_for_landing(landing: int) -> bool:
+	if not _split_layout_active():
+		return false
+	if landing != int(_split_plan.get("landing", 0)):
+		return false
+	if not _split_committed:
+		return false
+	_reset_split_to_uncommitted()
+	return true

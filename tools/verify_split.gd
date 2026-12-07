@@ -42,6 +42,7 @@ func _ready() -> void:
 		return
 	_check_plan()
 	_check_choice_rules()
+	await _check_debug_teleports()
 	_check_visuals_before_choice()
 	await _check_stepping_entry()
 	await _check_side(0, 0, 0.0)
@@ -196,6 +197,119 @@ func _check_choice_rules() -> void:
 		"looking right from centre does not choose right")
 	_expect(int(_segments.call("_choice_from_lane_look", 1, 0.0)) == 0,
 		"centre + straight does not default to left")
+
+func _key_event(keycode: int) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = keycode
+	event.physical_keycode = keycode
+	event.pressed = true
+	return event
+
+## Arrow Left/Right jump to the previous/next split, three steps before its
+## landing, and re-open a chosen split so both archways can be picked again.
+func _check_debug_teleports() -> void:
+	await _reset_run()
+	if not _segments.has_split():
+		return
+	var landing := _segments.get_split_landing_step()
+	var target := maxi(0, landing - 3)
+	var debug := _main.get_node("DebugTools")
+	var label := _main.get_node("UI/TeleportText") as Label
+	var right := _key_event(KEY_RIGHT)
+	var left := _key_event(KEY_LEFT)
+	_expect(bool(debug.call("_handle_teleport", right)),
+		"Arrow Right split teleport was not handled")
+	await _wait(2)
+	_expect(int(_main.call("get_step_count")) == target,
+		"Arrow Right landed at %d instead of split target %d"
+		% [int(_main.call("get_step_count")), target])
+	_expect(label.text == "Teleported to split 1 (step %d)" % target,
+		"split teleport message is wrong: %s" % label.text)
+	# At the only split's target, Right stays and Left stays on the first split.
+	debug.call("_handle_teleport", right)
+	await _wait(1)
+	_expect(int(_main.call("get_step_count")) == target,
+		"Arrow Right moved past the last split")
+	debug.call("_handle_teleport", left)
+	await _wait(1)
+	_expect(int(_main.call("get_step_count")) == target,
+		"Arrow Left moved before the first split")
+	debug.call("refresh")
+	var panel_node := _main.get_node("UI/DebugPanel") as Control
+	panel_node.visible = true
+	debug.call("refresh")
+	var panel := _main.get_node("UI/DebugPanel/DebugLabel") as Label
+	_expect(panel.text.contains(
+		"Arrow Left/Right: previous/next split (-3)"),
+		"debug panel is missing the split teleport row")
+	# Choose a side, walk past the split, then go back: the split must reset.
+	_place(landing)
+	_lanes.set_current_lane(0)
+	_lanes.set_aim_lane(0)
+	_lanes.set_look_yaw_degrees(0.0)
+	_segments.call("_on_step_taken", landing)
+	_segments.resolve_split_step(landing, landing + 1, 0, 0.0)
+	_expect(_segments.is_split_committed(),
+		"split did not commit before the debug reset test")
+	_segments.stream_all_content_for_debug = true
+	_segments.call("_update_loaded", true)
+	await _wait(2)
+	_place(_segments.get_split_rejoin_step() + 5)
+	await _wait(1)
+	var stamina := _main.get_node("Stamina") as Stamina
+	var darkness := _main.get_node("DarknessLayer") as Darkness
+	var upgrades := _main.get_node("Upgrades") as Upgrades
+	var trinkets := _main.get_node("TrinketManager") as TrinketManager
+	stamina.set("_stamina", 12.0)
+	darkness.set("_darkness", 0.5)
+	var items_before := upgrades.active_items.size()
+	_expect(trinkets.debug_equip("old_compass"),
+		"could not equip a trinket for the teleport test")
+	var trinket_before := trinkets.get_trinket(0)
+	debug.call("_handle_teleport", left)
+	await _wait(3)
+	_expect(int(_main.call("get_step_count")) == target,
+		"Arrow Left did not return to split target %d" % target)
+	_expect(not _segments.is_split_committed(),
+		"split stayed committed after the debug teleport")
+	_expect(_segments.get_split_choice() == -1,
+		"split choice survived the debug teleport")
+	_expect(_segments.get_split_preview_count() > 0,
+		"split previews were not restored after the debug teleport")
+	for side: int in [0, 1]:
+		for stretch in 2:
+			_expect(_segments.get_split_path_root(side, stretch) != null,
+				"split path %d/%d missing after reset" % [side, stretch])
+	var loaded := _segments.get_loaded_segment_indices()
+	for side: int in [0, 1]:
+		var ids := _segments.get_split_path_segment_ids(side)
+		for stretch in mini(ids.size(), 2):
+			var index := int(_segments.get_segment_by_id(
+				ids[stretch])["index"])
+			_expect(loaded.has(index),
+				"split path %d/%d is not loaded after reset" % [side, stretch])
+			_expect(_segments.get_split_path_root(side, stretch)
+				.is_inside_tree(),
+				"split path %d/%d is not shown after reset" % [side, stretch])
+	var first_step := landing + 1
+	var step_node := _stairs.get_step_node(first_step)
+	_expect(step_node != null and step_node.get_parent() == _stairs \
+		and _stairs.is_step_hidden(first_step),
+		"chosen split steps stayed installed after reset")
+	_expect(_spawner.get_committed_split_entries().is_empty(),
+		"old split obstacles survived the debug reset")
+	_expect(absf(stamina.get_stamina_value() \
+		- stamina.get_effective_max_stamina()) < 0.01,
+		"split teleport did not reset stamina")
+	_expect(absf(darkness.get_darkness_level()) < 0.001,
+		"split teleport did not reset darkness")
+	_expect(upgrades.active_items.size() == items_before,
+		"split teleport lost items")
+	_expect(trinkets.get_trinket(0) == trinket_before,
+		"split teleport lost the trinket")
+	trinkets.reset_run()
+	_segments.stream_all_content_for_debug = false
+	await _reset_run()
 
 func _check_visuals_before_choice() -> void:
 	var plan := _segments.get_split_plan()
