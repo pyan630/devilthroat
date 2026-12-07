@@ -40,8 +40,11 @@ func _ready() -> void:
 	_expect(not _fork.is_processing(), "fork manager still processes while disabled")
 	_check_segments()
 	_check_landing_clearance()
+	_check_ownership()
+	_check_landing_platforms()
 	_check_loaded_initial()
 	_check_full_run_loading()
+	await _check_reload_consistency()
 	_check_teleport_loading()
 	await _check_checkpoint_loading()
 	_check_knockback_floor()
@@ -115,6 +118,85 @@ func _check_landing_clearance() -> void:
 	for moved in _segments.get_moved_obstacles():
 		_lines.append("INFO moved %s for landing clearance" % moved)
 
+func _check_ownership() -> void:
+	var roots := []
+	for i in _segments.get_segment_count():
+		roots.append(_segments.get_segment_root(i))
+	for i in _segments.get_segment_count():
+		var segment: Dictionary = _segments.get_segments()[i]
+		for step in range(int(segment["start"]), int(segment["end"]) + 1):
+			var node := _stairs.get_step_node(step)
+			_expect(node != null and node.get_parent() == roots[i],
+				"step %d is not owned by segment %d" % [step, i])
+	for obstacle in _spawner.get_spawned():
+		var index := _segment_index_for_step(obstacle.step_number)
+		var root: Node3D = roots[index] if index >= 0 else null
+		_expect(root != null and obstacle.get_parent() == root,
+			"obstacle step %d is not owned by its segment root"
+			% obstacle.step_number)
+	_check_streamed_sites(roots)
+	for index in _segments.get_loaded_segment_indices():
+		var segment: Dictionary = _segments.get_segments()[index]
+		for entry in _spawner.get_plan_entries():
+			var obstacle_step := int(entry["step"])
+			if obstacle_step < int(segment["start"]) \
+					or obstacle_step > int(segment["end"]):
+				continue
+			var found := false
+			for obstacle in _spawner.get_spawned():
+				if obstacle.step_number == obstacle_step \
+						and str(obstacle.scene_file_path) \
+						== str(entry["scene_path"]):
+					found = true
+					break
+			_expect(found, "loaded segment %d missing obstacle %d" % [
+				index, obstacle_step])
+
+func _check_streamed_sites(roots: Array) -> void:
+	var loaded := _segments.get_loaded_segment_indices()
+	for site in _shrine.get_sites():
+		var index := _segment_index_for_step(int(site["step"]))
+		var root = site.get("root")
+		if loaded.has(index):
+			_expect(root is Node3D and is_instance_valid(root) \
+				and root.get_parent() == roots[index],
+				"loaded shrine %d is not owned by its segment" % int(site["step"]))
+		else:
+			_expect(root == null, "unloaded shrine %d still has nodes"
+				% int(site["step"]))
+	for site in _remains.get_sites():
+		var index := _segment_index_for_step(int(site["step"]))
+		var root = site.get("root")
+		if loaded.has(index):
+			_expect(root is Node3D and is_instance_valid(root) \
+				and root.get_parent() == roots[index],
+				"loaded remain %d is not owned by its segment" % int(site["step"]))
+		else:
+			_expect(root == null, "unloaded remain %d still has nodes"
+				% int(site["step"]))
+
+func _check_landing_platforms() -> void:
+	_expect(_segments.landing_depth_steps >= 2.0,
+		"landing platform is under two step depths")
+	for segment in _segments.get_segments():
+		var landing := int(segment["landing"])
+		if landing <= 0:
+			continue
+		var root := _segments.get_segment_root(int(segment["index"]))
+		var platform := root.get_node_or_null("LandingPlatform") as MeshInstance3D
+		_expect(platform != null, "landing %d platform present" % landing)
+		if platform and platform.mesh is BoxMesh:
+			_expect((platform.mesh as BoxMesh).size.z \
+				>= Stairs.STEP_DEPTH * 2.0 - 0.001,
+				"landing %d platform has two step depths" % landing)
+		_expect(_stairs.is_step_hidden(landing),
+			"landing %d uses flat platform instead of step" % landing)
+		_place_step(landing)
+		var player := _main.get_node("Player") as Node3D
+		var platform_top := root.position.y + 0.30
+		_expect(absf(player.global_position.y - platform_top) < 0.01,
+			"player stands on landing %d platform" % landing)
+
 func _check_loaded_initial() -> void:
 	_place_step(0)
 	_assert_loaded(0)
@@ -125,11 +207,51 @@ func _check_full_run_loading() -> void:
 		_segments.call("_update_loaded", true)
 		_assert_loaded(step)
 
+func _check_reload_consistency() -> void:
+	_lines.append("INFO streamed=%d planned=%d loaded=%s" % [
+		_spawner.get_spawned().size(), _spawner.get_plan_entries().size(),
+		str(_segments.get_loaded_segment_indices())])
+	_expect(_spawner.get_spawned().size() < _spawner.get_plan_entries().size(),
+		"streaming did not reduce instantiated obstacles")
+	var segment: Dictionary = _segments.get_segments()[5]
+	var from_step := int(segment["start"])
+	var to_step := int(segment["end"])
+	var middle := (from_step + to_step) / 2
+	_place_step(middle)
+	_segments.call("_update_loaded", true)
+	await _wait(2)
+	var before := _spawn_signature(from_step, to_step)
+	_expect(not before.is_empty(), "no obstacles instantiated in loaded segment")
+	_place_step(0)
+	_segments.call("_update_loaded", true)
+	await _wait(2)
+	_expect(_spawn_signature(from_step, to_step).is_empty(),
+		"unloaded segment still has live obstacles")
+	_place_step(middle)
+	_segments.call("_update_loaded", true)
+	await _wait(2)
+	var after := _spawn_signature(from_step, to_step)
+	_expect(str(before) == str(after),
+		"reloaded segment did not recreate the same obstacles")
+
+func _spawn_signature(from_step: int, to_step: int) -> Array[String]:
+	var result: Array[String] = []
+	for obstacle in _spawner.get_spawned():
+		if obstacle.step_number >= from_step and obstacle.step_number <= to_step:
+			result.append("%s:%d" % [
+				str(obstacle.scene_file_path).get_file(), obstacle.step_number])
+	result.sort()
+	return result
+
 func _check_teleport_loading() -> void:
 	for step in [250, 470, 750, 1000]:
 		_place_step(step)
 		_segments.call("_update_loaded", true)
 		_assert_loaded(step)
+		var roots := []
+		for i in _segments.get_segment_count():
+			roots.append(_segments.get_segment_root(i))
+		_check_streamed_sites(roots)
 
 func _check_checkpoint_loading() -> void:
 	_place_step(470)
@@ -207,6 +329,13 @@ func _assert_loaded(step: int) -> void:
 		_expect(after != null and not after.visible,
 			"step %d after loaded range is visible at step %d" % [
 				to_step + 1, step])
+
+func _segment_index_for_step(step: int) -> int:
+	for i in _segments.get_segment_count():
+		var segment: Dictionary = _segments.get_segments()[i]
+		if step >= int(segment["start"]) and step <= int(segment["end"]):
+			return i
+	return -1
 
 func _expected_loaded(step: int) -> Array[int]:
 	var segments := _segments.get_segments()

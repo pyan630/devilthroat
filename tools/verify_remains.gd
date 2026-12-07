@@ -33,6 +33,8 @@ func _ready() -> void:
 	add_child(_main)
 	_main.call("start_for_probes")
 	_spawner = _main.get_node("ObstacleSpawner") as ObstacleSpawner
+	(_main.get_node("SegmentManager") as SegmentManager) \
+		.stream_all_content_for_debug = true
 	_remains = _main.get_node("RemainsManager") as RemainsManager
 	_trinkets = _main.get_node("TrinketManager") as TrinketManager
 	_shrine = _main.get_node("Shrine") as Shrine

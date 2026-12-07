@@ -31,6 +31,7 @@ var _lanes: Lanes
 var _events: GameEvents
 var _trinkets: TrinketManager
 var _remains: RemainsManager
+var _segments: SegmentManager
 
 var _lines: PackedStringArray = []
 var _frame := 0
@@ -85,6 +86,9 @@ func _ready() -> void:
 	_darkness = _main.get_node("DarknessLayer") as Darkness
 	_upgrades = _main.get_node("Upgrades") as Upgrades
 	_fork = _main.get_node("ForkManager") as ForkManager
+	_segments = _main.get_node("SegmentManager") as SegmentManager
+	# Whole-plan validation needs every obstacle node available.
+	_segments.stream_all_content_for_debug = true
 	# This is the legacy-fork regression; normal runs keep the toggle off.
 	_fork.set_old_forks_enabled(true)
 	_fork.debug_prepare_run(SEED)
