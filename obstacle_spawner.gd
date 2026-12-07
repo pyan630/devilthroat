@@ -832,6 +832,44 @@ func capture_plan_entries() -> void:
 func get_plan_entries() -> Array[Dictionary]:
 	return _plan_entries
 
+func assign_plan_segments(segments: Array[Dictionary]) -> void:
+	for entry in _plan_entries:
+		var step := int(entry["step"])
+		entry["segment_id"] = ""
+		for segment in segments:
+			if step >= int(segment["start"]) and step <= int(segment["end"]):
+				entry["segment_id"] = str(segment["id"])
+				break
+
+func get_plan_entries_for_segment(segment_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in _plan_entries:
+		if str(entry.get("segment_id", "")) == segment_id:
+			result.append(entry)
+	return result
+
+func get_plan_entries_for_step(segment_id: String,
+		step: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in get_plan_entries_for_segment(segment_id):
+		if int(entry["step"]) == step:
+			result.append(entry)
+	return result
+
+func is_step_reserved_for_segment(segment_id: String, step: int) -> bool:
+	for entry in get_plan_entries_for_segment(segment_id):
+		var reserved: Vector2i = entry["reserved"]
+		if step >= reserved.x and step <= reserved.y:
+			return true
+	return false
+
+func get_spawned_for_segment(segment_id: String) -> Array[Obstacle]:
+	var result: Array[Obstacle] = []
+	for obstacle in _spawned:
+		if str(obstacle.get_meta("segment_id", "")) == segment_id:
+			result.append(obstacle)
+	return result
+
 ## Free every instantiated obstacle while keeping the captured plan.
 func release_all_spawned() -> void:
 	for obstacle in _spawned.duplicate():
@@ -854,6 +892,7 @@ func instantiate_plan_entry(entry: Dictionary, parent: Node) -> Obstacle:
 	if scene == null or parent == null:
 		return null
 	var obstacle := scene.instantiate() as Obstacle
+	obstacle.set_meta("segment_id", str(entry.get("segment_id", "")))
 	obstacle.configure(int(entry["step"]), _context, silhouette_strength,
 		silhouette_distance_steps)
 	if int(entry["path_side"]) >= 0:

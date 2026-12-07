@@ -57,6 +57,9 @@ var _remains: Node
 
 var _world: Node3D
 var _segments: Array[Dictionary] = []
+var _segment_by_id: Dictionary = {}
+var _route: Array[String] = []
+var _current_segment_id := ""
 var _roots: Array[Node3D] = []
 var _segment_angles: Array[float] = []
 var _segment_origins: Array[Vector3] = []
@@ -116,6 +119,8 @@ func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 		for index in _loaded_indices:
 			_unload_segment_content(index)
 		_spawner.capture_plan_entries()
+		if _spawner.has_method("assign_plan_segments"):
+			_spawner.assign_plan_segments(_segments)
 		_spawner.release_all_spawned()
 		if _remains:
 			_remains.detach_all_sites()
@@ -264,6 +269,9 @@ func clear_for_run() -> void:
 	_roots.clear()
 	_loaded.clear()
 	_loaded_indices.clear()
+	_route.clear()
+	_segment_by_id.clear()
+	_current_segment_id = ""
 	_current_index = -1
 	_built = false
 	_moved_obstacles.clear()
@@ -294,16 +302,30 @@ func _build_segments() -> void:
 		var seg_start := boundaries[i]
 		var seg_end := boundaries[i + 1] - 1
 		var landing := seg_start if i > 0 else 0
+		var segment_id := "seg_%02d" % i
 		_segments.append({
+			"id": segment_id,
 			"index": i,
 			"start": seg_start,
 			"end": seg_end,
 			"landing": landing,
+			"parent_landing": landing,
+			"next": [],
+			"split_path": false,
 		})
+	_segment_by_id.clear()
+	_route.clear()
+	for i in count:
+		var segment_id := str(_segments[i]["id"])
+		_segment_by_id[segment_id] = i
+		if i + 1 < count:
+			_segments[i]["next"] = [str(_segments[i + 1]["id"])]
 	_plan_turns(count)
 	_relocate_obstacles_for_landings()
 	if _spawner:
 		_spawner.capture_plan_entries()
+		if _spawner.has_method("assign_plan_segments"):
+			_spawner.assign_plan_segments(_segments)
 		_spawner.release_all_spawned()
 	for i in count:
 		var seg_start := int(_segments[i]["start"])
@@ -592,6 +614,7 @@ func _update_loaded(force := false) -> void:
 	elif not _segments.is_empty():
 		desired.append(0)
 	_current_index = current if current >= 0 else 0
+	_ensure_route(_current_index)
 	desired.sort()
 	var changed := force or str(desired) != str(_loaded_indices)
 	if changed:
@@ -631,16 +654,17 @@ func _load_segment_content(index: int) -> void:
 	if index == 0 and _section:
 		_section.rebuild_fixed_obstacles(root)
 		_section.set_segment_loaded(true)
+	var segment_id := str(_segments[index]["id"])
 	for entry in _spawner.get_plan_entries():
-		var step := int(entry["step"])
-		if step < start or step > end:
+		if str(entry.get("segment_id", "")) != segment_id:
 			continue
 		_spawner.instantiate_plan_entry(entry, root)
 	_spawner.rebuild_loaded_fork_counts()
-	if _shrine:
-		_shrine.attach_sites_in_range(start, end, root)
-	if _remains:
-		_remains.attach_sites_in_range(start, end, root)
+	if is_segment_shared(segment_id):
+		if _shrine:
+			_shrine.attach_sites_in_range(start, end, root)
+		if _remains:
+			_remains.attach_sites_in_range(start, end, root)
 
 func _unload_segment_content(index: int) -> void:
 	if index < 0 or index >= _segments.size() or _spawner == null:
@@ -656,15 +680,86 @@ func _unload_segment_content(index: int) -> void:
 	if _remains:
 		_remains.detach_sites_in_range(start, end)
 
+func _ensure_route(current: int) -> void:
+	if current < 0 or _segments.is_empty():
+		return
+	if _route.is_empty():
+		for i in range(0, mini(current + 1, _segments.size())):
+			_route.append(str(_segments[i]["id"]))
+	elif current < _route.size():
+		_route.resize(current + 1)
+	elif current >= _route.size():
+		for i in range(_route.size(), mini(current + 1, _segments.size())):
+			_route.append(str(_segments[i]["id"]))
+	if not _route.is_empty():
+		_current_segment_id = _route[_route.size() - 1]
+
 func _segment_index_for_step(step: int) -> int:
 	if _segments.is_empty():
 		return -1
 	if step < 1:
 		return 0
+	for id in _route:
+		var route_index := int(_segment_by_id.get(id, -1))
+		if route_index >= 0:
+			var route_segment: Dictionary = _segments[route_index]
+			if step >= int(route_segment["start"]) \
+					and step <= int(route_segment["end"]):
+				return route_index
 	for i in _segments.size():
 		if step >= int(_segments[i]["start"]) and step <= int(_segments[i]["end"]):
 			return i
 	return _segments.size() - 1
+
+func get_current_route() -> Array[String]:
+	return _route
+
+func get_current_segment_id() -> String:
+	return _current_segment_id
+
+func get_segment_by_id(segment_id: String) -> Dictionary:
+	var index := int(_segment_by_id.get(segment_id, -1))
+	if index < 0 or index >= _segments.size():
+		return {}
+	return _segments[index]
+
+func get_step_segment_id(step: int) -> String:
+	var index := _segment_index_for_step(step)
+	if index < 0 or index >= _segments.size():
+		return ""
+	return str(_segments[index]["id"])
+
+func resolve_step(segment_id: String, step: int) -> Dictionary:
+	var segment := get_segment_by_id(segment_id)
+	if segment.is_empty():
+		return {}
+	if step < int(segment["start"]) or step > int(segment["end"]):
+		return {}
+	return {
+		"segment": segment,
+		"step": step,
+		"node": _stairs.get_step_node(step) if _stairs else null,
+	}
+
+func get_step_node(segment_id: String, step: int) -> MeshInstance3D:
+	var resolved := resolve_step(segment_id, step)
+	return resolved.get("node") as MeshInstance3D
+
+func get_step_position(segment_id: String, step: int) -> Vector3:
+	var node := get_step_node(segment_id, step)
+	return node.position if node else Vector3.ZERO
+
+func is_segment_shared(segment_id: String) -> bool:
+	var segment := get_segment_by_id(segment_id)
+	return not bool(segment.get("split_path", false))
+
+func get_route_ranges() -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	for id in _route:
+		var segment := get_segment_by_id(id)
+		if not segment.is_empty():
+			result.append(Vector2i(int(segment["start"]), int(segment["end"])))
+	return result
 
 # --- Gameplay rules ------------------------------------------------------
 

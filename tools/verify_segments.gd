@@ -41,6 +41,7 @@ func _ready() -> void:
 	_expect(_fork.get_forks().is_empty(), "old forks generated while disabled")
 	_expect(not _fork.is_processing(), "fork manager still processes while disabled")
 	_check_segments()
+	_check_route_graph()
 	_check_landing_clearance()
 	_check_ownership()
 	_check_landing_platforms()
@@ -77,6 +78,54 @@ func _check_segments() -> void:
 	for i in range(1, landings.size()):
 		_expect(int(landings[i]) > int(landings[i - 1]),
 			"landing steps are not ascending")
+
+func _check_route_graph() -> void:
+	var segments := _segments.get_segments()
+	var ids: Dictionary = {}
+	for i in segments.size():
+		var segment: Dictionary = segments[i]
+		var segment_id := str(segment["id"])
+		_expect(not segment_id.is_empty(), "segment %d has no id" % i)
+		_expect(not ids.has(segment_id), "duplicate segment id %s" % segment_id)
+		ids[segment_id] = true
+		_expect(int(segment["parent_landing"]) == int(segment["landing"]),
+			"segment %s parent landing mismatch" % segment_id)
+		_expect(not bool(segment["split_path"]),
+			"shared segment %s is marked as a split path" % segment_id)
+		var next_segments: Array = segment["next"]
+		if i + 1 < segments.size():
+			_expect(next_segments == [str(segments[i + 1]["id"])],
+				"segment %s next link is wrong" % segment_id)
+		else:
+			_expect(next_segments.is_empty(),
+				"last segment has a next link")
+		var middle := (int(segment["start"]) + int(segment["end"])) / 2
+		var resolved := _segments.resolve_step(segment_id, middle)
+		_expect(not resolved.is_empty(),
+			"route step resolution failed for %s:%d" % [segment_id, middle])
+		_expect(_segments.get_step_node(segment_id, middle) \
+			== _stairs.get_step_node(middle),
+			"route stair lookup disagrees for %s:%d" % [segment_id, middle])
+	var route := _segments.get_current_route()
+	_expect(not route.is_empty(), "current route is empty")
+	_expect(route[0] == str(segments[0]["id"]),
+		"current route does not start at the first segment")
+	for i in route.size():
+		_expect(route[i] == str(segments[i]["id"]),
+			"current route is not contiguous at %d" % i)
+	var plan_entries := _spawner.get_plan_entries()
+	for entry in plan_entries:
+		var segment_id := str(entry.get("segment_id", ""))
+		_expect(not segment_id.is_empty(),
+			"plan entry step %d has no segment id" % int(entry["step"]))
+		var segment := _segments.get_segment_by_id(segment_id)
+		_expect(not segment.is_empty(),
+			"plan entry references unknown segment %s" % segment_id)
+		if not segment.is_empty():
+			_expect(int(entry["step"]) >= int(segment["start"]) \
+				and int(entry["step"]) <= int(segment["end"]),
+				"plan entry step %d is outside segment %s" % [
+					int(entry["step"]), segment_id])
 
 func _check_landing_clearance() -> void:
 	var start_clear := _segments.segment_start_clear_steps
