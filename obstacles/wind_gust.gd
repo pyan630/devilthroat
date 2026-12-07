@@ -318,6 +318,13 @@ func _gust() -> void:
 	apply_hit(push, gust_stamina_loss)
 
 func _update_notice(in_zone: bool, bracing: bool) -> void:
+	if _context.notices_blocked.is_valid() \
+			and bool(_context.notices_blocked.call()):
+		if _notice:
+			_notice.visible = false
+		if _timer_bar:
+			_timer_bar.visible = false
+		return
 	if _notice == null:
 		return
 	if _state == WindState.WARNING:

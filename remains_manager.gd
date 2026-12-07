@@ -44,14 +44,17 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 @export var teaser_steps := 3
 
 @export_group("Reading")
-## How close the player must be to read.
-@export var read_steps := 3
-## Camera forward dot needed to count as "roughly facing" the body.
-@export_range(0.0, 1.0, 0.01) var read_look_dot := 0.55
+## How close the player must be to read: level with the body, within this many
+## steps.
+@export var read_level_steps := 1
+## Camera forward dot needed to count as "clearly facing" the body.
+@export_range(0.0, 1.0, 0.01) var read_look_dot := 0.85
 ## Seconds of looking + standing still before the note opens.
 @export var read_stand_time := 1.0
+## Shown while level with a body and looking toward it.
+@export var read_hint_text := "Hold still to read"
 ## Darkness keeps rising at this fraction of its normal speed while reading.
-@export_range(0.0, 1.0, 0.01) var reading_darkness_scale := 0.3
+@export_range(0.0, 1.0, 0.01) var reading_darkness_scale := 0.15
 ## The vignette pulse runs at this fraction of its normal speed.
 @export_range(0.0, 1.0, 0.01) var reading_pulse_scale := 0.3
 ## Stamina regeneration while reading. 0 = stopped; set higher to slow it down.
@@ -62,6 +65,8 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 @export_group("References")
 @export_node_path("Node") var main_path: NodePath
 @export_node_path("Node") var refs_path: NodePath
+@export_node_path("Node") var lanes_path: NodePath
+@export_node_path("Node") var whispers_path: NodePath
 @export_node_path("Node") var stairs_path: NodePath
 @export_node_path("Node") var spawner_path: NodePath
 @export_node_path("Node") var fork_path: NodePath
@@ -72,6 +77,8 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 
 var _main: Node
 var _refs: GameRefs
+var _lanes: Lanes
+var _whispers: Node
 var _stairs: Stairs
 var _spawner: ObstacleSpawner
 var _fork: ForkManager
@@ -98,10 +105,13 @@ var _candidate_index := -1
 var _reading := false
 var _reading_index := -1
 var _read_cooldown := 0.0
+var _pending_trinket_notice: Dictionary = {}
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path)
 	_refs = get_node_or_null(refs_path) as GameRefs
+	_lanes = get_node_or_null(lanes_path) as Lanes
+	_whispers = get_node_or_null(whispers_path)
 	_stairs = get_node_or_null(stairs_path) as Stairs
 	_spawner = get_node_or_null(spawner_path) as ObstacleSpawner
 	_fork = get_node_or_null(fork_path) as ForkManager
@@ -115,6 +125,9 @@ func _ready() -> void:
 		_refs.events.restarted.connect(_on_restarted)
 		_refs.events.caught.connect(_on_caught)
 		_refs.events.shrine_entered.connect(_on_shrine_entered)
+	var stepping := _main.get_node_or_null("Stepping") if _main else null
+	if stepping and stepping.has_signal("step_started"):
+		stepping.connect("step_started", _on_step_started)
 
 func _load_notes() -> void:
 	_notes.clear()
@@ -390,7 +403,7 @@ func detach_sites_in_range(from_step: int, to_step: int) -> void:
 		if step < from_step or step > to_step:
 			continue
 		if _reading and _reading_index == i:
-			close_reading()
+			close_reading(false)
 		var root = site.get("root")
 		if is_instance_valid(root) and root is Node3D:
 			root.queue_free()
@@ -514,7 +527,7 @@ func _material(color: Color, roughness: float) -> StandardMaterial3D:
 	return material
 
 func _clear_site_nodes() -> void:
-	close_reading()
+	close_reading(false)
 	for site in _sites:
 		var root = site.get("root")
 		if is_instance_valid(root):
@@ -576,7 +589,11 @@ func _update_teaser(player_step: int) -> void:
 		return
 	var site: Dictionary = _sites[best]
 	_active_note_index = best
-	_active_note_text = str(site.get("teaser", ""))
+	if absi(player_step - int(site["step"])) <= read_level_steps \
+			and _looks_toward_site(site) and _looking_at_site(site):
+		_active_note_text = read_hint_text
+	else:
+		_active_note_text = str(site.get("teaser", ""))
 	_hud.show_note(_active_note_text)
 
 func _update_reading_candidate(delta: float, player_step: int) -> void:
@@ -596,6 +613,9 @@ func _update_reading_candidate(delta: float, player_step: int) -> void:
 	if int(_main.get_state()) != 0:
 		_still_time = 0.0
 		return
+	if not _looks_toward_site(site):
+		_still_time = 0.0
+		return
 	if not _looking_at_site(site):
 		_still_time = 0.0
 		return
@@ -609,7 +629,7 @@ func _read_candidate(player_step: int) -> int:
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
 		var distance := absi(player_step - int(site["step"]))
-		if distance > read_steps:
+		if distance > read_level_steps:
 			continue
 		if not _site_side_visible(site):
 			continue
@@ -617,6 +637,19 @@ func _read_candidate(player_step: int) -> int:
 			best_distance = distance
 			best = i
 	return best
+
+## The player must deliberately turn past the lane deadzone toward the side
+## the body sits on. Straight ahead and the opposite side never qualify.
+func _looks_toward_site(site: Dictionary) -> bool:
+	if _refs == null or _refs.player == null:
+		return false
+	var deadzone := 15.0
+	if _lanes:
+		deadzone = _lanes.lane_look_deadzone_deg
+	var yaw_deg := rad_to_deg(_refs.player.rotation.y)
+	if int(site["side"]) == 0:
+		return yaw_deg > deadzone
+	return yaw_deg < -deadzone
 
 func _looking_at_site(site: Dictionary) -> bool:
 	var root = site.get("root")
@@ -640,21 +673,47 @@ func _open_reading(index: int) -> void:
 	_reading_index = index
 	_still_time = 0.0
 	_candidate_index = index
+	_pending_trinket_notice.clear()
 	site["searched"] = true
 	if _refs and _refs.reading_panel:
 		_refs.reading_panel.visible = true
 	if _refs and _refs.reading_text:
 		_refs.reading_text.text = str(site.get("note", ""))
-	if _hud:
-		_hud.hide_note_immediately()
+	_hide_other_notices()
 	_active_note_index = index
 	_active_note_text = str(site.get("note", ""))
 	_set_reading_effects(true)
 	if _trinkets and has_trinket_site(index) and not bool(site["trinket_taken"]):
-		_trinkets.equip_random()
+		var gained := _trinkets.equip_random(-1, false)
 		site["trinket_taken"] = true
+		if gained:
+			var trinket := _trinkets.get_active_trinket()
+			if trinket:
+				_pending_trinket_notice = {
+					"name": trinket.display_name,
+					"description": trinket.description,
+					"effect": trinket.get_effect_text(
+						_trinkets.get_active_state()),
+				}
 
-func close_reading() -> void:
+func _hide_other_notices() -> void:
+	if _hud:
+		_hud.hide_note_immediately()
+	if _refs:
+		if _refs.slip_text:
+			_refs.slip_text.visible = false
+		if _refs.teleport_text:
+			_refs.teleport_text.visible = false
+		if _refs.treasure_notice:
+			_refs.treasure_notice.visible = false
+		if _refs.wind_notice:
+			_refs.wind_notice.visible = false
+		if _refs.wind_timer:
+			_refs.wind_timer.visible = false
+	if _whispers and _whispers.has_method("_hide_active"):
+		_whispers.call("_hide_active")
+
+func close_reading(show_pending_notice := true) -> void:
 	if not _reading:
 		return
 	_reading = false
@@ -665,6 +724,11 @@ func close_reading() -> void:
 	if _refs and _refs.reading_panel:
 		_refs.reading_panel.visible = false
 	_set_reading_effects(false)
+	var pending := _pending_trinket_notice.duplicate()
+	_pending_trinket_notice.clear()
+	if show_pending_notice and not pending.is_empty() and _hud:
+		_hud.show_trinket_found(str(pending["name"]),
+			str(pending["description"]), str(pending["effect"]))
 
 ## Probe hook: open this body's note as if the player had looked and waited.
 func debug_open_reading(index: int) -> bool:
@@ -683,25 +747,30 @@ func _set_reading_effects(enabled: bool) -> void:
 		_refs.stamina.set_reading_mode(enabled, reading_stamina_regen_scale,
 			reading_audio_pitch)
 
+func _on_step_started(step_count: int) -> void:
+	_close_reading_for_event()
+	_last_player_step = step_count
+	_still_time = 0.0
+
 func _on_step_taken(step_count: int) -> void:
 	_close_reading_for_event()
 	_last_player_step = step_count
 	_still_time = 0.0
 
 func _on_restarted(_at_checkpoint: bool, _step: int) -> void:
-	_close_reading_for_event()
+	_close_reading_for_event(false)
 	_last_player_step = -1
 	_still_time = 0.0
 
 func _on_caught() -> void:
-	_close_reading_for_event()
+	_close_reading_for_event(false)
 
 func _on_shrine_entered(_step: int, _cube_x: float) -> void:
-	_close_reading_for_event()
+	_close_reading_for_event(false)
 
-func _close_reading_for_event() -> void:
+func _close_reading_for_event(show_pending_notice := true) -> void:
 	if _reading:
-		close_reading()
+		close_reading(show_pending_notice)
 
 func _site_side_visible(site: Dictionary) -> bool:
 	var fork_index := int(site["fork_index"])

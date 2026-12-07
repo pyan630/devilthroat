@@ -98,3 +98,10 @@ func _ready() -> void:
 	reading_panel = get_node_or_null(reading_panel_path) as Control
 	reading_text = get_node_or_null(reading_text_path) as Label
 	segments = get_node_or_null(segments_path)
+
+## A reading note or a trinket reveal owns the notice area; transient obstacle
+## notices (wind) must stay out of it.
+func is_notice_priority_active() -> bool:
+	if reading_panel and reading_panel.visible:
+		return true
+	return treasure_notice != null and treasure_notice.visible

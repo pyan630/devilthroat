@@ -44,7 +44,7 @@ signal caught
 
 @export_group("Reading")
 ## Darkness rise and vignette-pulse scales while a note is open.
-@export_range(0.0, 1.0, 0.01) var reading_rise_scale := 0.3
+@export_range(0.0, 1.0, 0.01) var reading_rise_scale := 0.15
 @export_range(0.0, 1.0, 0.01) var reading_pulse_scale := 0.3
 @export_range(0.25, 1.0, 0.01) var reading_audio_pitch := 0.72
 @export_range(-24.0, 0.0, 0.5) var reading_audio_db := -5.0
@@ -73,7 +73,7 @@ var _debug_label: Label
 var _debug_panel: Control
 var _dread_player: AudioStreamPlayer
 var _reading := false
-var _reading_rise_scale := 0.3
+var _reading_rise_scale := 0.15
 var _reading_pulse_scale := 0.3
 var _reading_audio_pitch := 0.72
 var _reading_audio_db := -5.0

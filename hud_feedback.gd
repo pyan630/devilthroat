@@ -12,12 +12,21 @@ var _teleport_tween: Tween
 var _treasure_tween: Tween
 var _note_tween: Tween
 var _note_hiding := false
+var _trinket_reveal_active := false
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
 
+func _reading_panel_open() -> bool:
+	return _refs != null and _refs.reading_panel != null \
+		and _refs.reading_panel.visible
+
+func _priority_notice_open() -> bool:
+	return _reading_panel_open() or (_refs != null \
+		and _refs.treasure_notice != null and _refs.treasure_notice.visible)
+
 func show_slip() -> void:
-	if _refs.slip_text == null:
+	if _refs.slip_text == null or _priority_notice_open():
 		return
 	if _slip_tween and _slip_tween.is_valid():
 		_slip_tween.kill()
@@ -33,7 +42,7 @@ func _hide_slip_text() -> void:
 		_refs.slip_text.visible = false
 
 func show_teleport(text: String) -> void:
-	if _refs.teleport_text == null:
+	if _refs.teleport_text == null or _priority_notice_open():
 		return
 	if _teleport_tween and _teleport_tween.is_valid():
 		_teleport_tween.kill()
@@ -60,8 +69,9 @@ func show_rest() -> void:
 ## Trinket found by searching a body: name plus its current effect text.
 func show_trinket_found(trinket_name: String, description: String,
 		effect_text: String) -> void:
+	_trinket_reveal_active = true
 	_show_notice("Found trinket: %s" % trinket_name,
-		"%s\n%s" % [effect_text, description], 2.8)
+		"%s\n%s" % [effect_text, description], 3.0)
 
 ## Crack / leak / break message: state line plus its current effect text.
 func show_trinket_state(title_text: String, effect_text: String,
@@ -70,7 +80,8 @@ func show_trinket_state(title_text: String, effect_text: String,
 
 ## Bottom-centre climber note. Fades in and stays until RemainsManager hides it.
 func show_note(text: String) -> void:
-	if _refs == null or _refs.note_text == null:
+	if _refs == null or _refs.note_text == null or _priority_notice_open() \
+			or _trinket_reveal_active:
 		return
 	if _refs.note_text.visible and _refs.note_text.text == text \
 			and not _note_hiding:
@@ -111,7 +122,9 @@ func hide_note_immediately() -> void:
 
 func _show_notice(title_text: String, description: String,
 		hold_time: float, tint := Color.WHITE) -> void:
-	if _refs.treasure_notice == null:
+	if _refs.treasure_notice == null or _reading_panel_open():
+		return
+	if _trinket_reveal_active and not title_text.begins_with("Found trinket:"):
 		return
 	if _treasure_tween and _treasure_tween.is_valid():
 		_treasure_tween.kill()
@@ -130,6 +143,7 @@ func _show_notice(title_text: String, description: String,
 	_treasure_tween.tween_callback(_hide_treasure_notice)
 
 func _hide_treasure_notice() -> void:
+	_trinket_reveal_active = false
 	if _refs.treasure_notice:
 		_refs.treasure_notice.visible = false
 	if _refs.treasure_title:
@@ -142,6 +156,8 @@ func _hide_treasure_notice() -> void:
 func has_blocking_notice() -> bool:
 	if _refs == null:
 		return false
+	if _refs.reading_panel and _refs.reading_panel.visible:
+		return true
 	if _refs.treasure_notice and _refs.treasure_notice.visible:
 		return true
 	if _refs.slip_text and _refs.slip_text.visible:
@@ -153,6 +169,7 @@ func has_blocking_notice() -> bool:
 	return false
 
 func hide_all() -> void:
+	_trinket_reveal_active = false
 	if _refs.slip_text:
 		_refs.slip_text.visible = false
 	if _refs.teleport_text:
