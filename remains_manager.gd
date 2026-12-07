@@ -160,7 +160,8 @@ func _rebuild_sites(seed_value: int) -> void:
 			"trinket_node": null,
 		})
 	_assign_trinket_site()
-	_build_all_site_nodes()
+	if _segments and _segments.is_built():
+		_segments.refresh_remains_content()
 
 func _revalidate_sites() -> void:
 	if _sites.is_empty():
@@ -258,10 +259,6 @@ func _assign_trinket_site() -> void:
 
 # --- Site visuals ---------------------------------------------------------
 
-func _build_all_site_nodes() -> void:
-	for i in _sites.size():
-		_build_site_node(i)
-
 ## Segment streaming: build visual nodes only while their segment is loaded.
 func attach_sites_in_range(from_step: int, to_step: int,
 		segment_root: Node3D) -> void:
@@ -270,12 +267,7 @@ func attach_sites_in_range(from_step: int, to_step: int,
 		var step := int(site["step"])
 		if step < from_step or step > to_step:
 			continue
-		if site.get("root") == null:
-			_build_site_node(i)
-		var root = site.get("root")
-		if root is Node3D and is_instance_valid(root) \
-				and root.get_parent() != segment_root:
-			root.reparent(segment_root, true)
+		_build_site_node(i, segment_root)
 
 func detach_sites_in_range(from_step: int, to_step: int) -> void:
 	for site in _sites:
@@ -291,9 +283,11 @@ func detach_sites_in_range(from_step: int, to_step: int) -> void:
 func detach_all_sites() -> void:
 	_clear_site_nodes()
 
-func _build_site_node(index: int) -> void:
+func _build_site_node(index: int, parent_root: Node3D) -> void:
 	var site: Dictionary = _sites[index]
 	var step := int(site["step"])
+	if parent_root == null:
+		return
 	if step < 1 or step > _stairs.get_step_count():
 		return
 	var step_node := _stairs.get_step_node(step)
@@ -301,8 +295,8 @@ func _build_site_node(index: int) -> void:
 			or not (step_node.mesh is BoxMesh):
 		return
 	var step_box := step_node.mesh as BoxMesh
-	var top := step_node.global_position.y + step_box.size.y * 0.5
-	var z := step_node.global_position.z
+	var top := step_node.position.y + step_box.size.y * 0.5
+	var z := step_node.position.z
 	var side := int(site["side"])
 	var side_sign := -1.0 if side == 0 else 1.0
 	var fork_index := int(site["fork_index"])
@@ -313,7 +307,7 @@ func _build_site_node(index: int) -> void:
 
 	var root := Node3D.new()
 	root.name = "Remain%02d" % index
-	add_child(root)
+	parent_root.add_child(root)
 	root.position = Vector3(ledge_x, top, z)
 	root.visible = false
 

@@ -69,6 +69,7 @@ var _turn_start_angle := 0.0
 var _turn_target_angle := 0.0
 var _turn_pivot_local := Vector3.ZERO
 var _turn_pivot_world := Vector3.ZERO
+var _turn_target_transform := Transform3D()
 var _loaded: Dictionary = {}
 var _loaded_indices: Array[int] = []
 var _current_index := -1
@@ -221,9 +222,12 @@ func _begin_turn(target: Transform3D, index: int) -> void:
 	if _turn_tween and _turn_tween.is_valid():
 		_turn_tween.kill()
 	var start := _world.transform
-	var player := _refs.player if _refs else null
-	_turn_pivot_world = player.global_position if player else Vector3.ZERO
+	var segment: Dictionary = _segments[index]
+	_turn_pivot_world = Vector3(0.0,
+		(float(segment["start"]) - 1.0) * Stairs.STEP_HEIGHT,
+		-(float(segment["start"]) - 1.0) * Stairs.STEP_DEPTH)
 	_turn_pivot_local = start.affine_inverse() * _turn_pivot_world
+	_turn_target_transform = target
 	_turn_start_angle = start.basis.get_euler().y
 	var target_angle := target.basis.get_euler().y
 	_turn_target_angle = _turn_start_angle + wrapf(
@@ -241,6 +245,7 @@ func _set_turn_pose(t: float) -> void:
 		_turn_pivot_world - basis * _turn_pivot_local)
 
 func _finish_turn() -> void:
+	_world.transform = _turn_target_transform
 	_turning = false
 
 func _set_world_transform(target: Transform3D) -> void:
@@ -727,6 +732,20 @@ func get_current_segment_index() -> int:
 func get_moved_obstacles() -> Array[String]:
 	return _moved_obstacles
 
+func is_built() -> bool:
+	return _built
+
+func refresh_remains_content() -> void:
+	if not _built or _remains == null:
+		return
+	_remains.detach_all_sites()
+	for index in _loaded_indices:
+		var segment: Dictionary = _segments[index]
+		var root := _roots[index]
+		if root and root.is_inside_tree():
+			_remains.attach_sites_in_range(int(segment["start"]),
+				int(segment["end"]), root)
+
 func get_turn_landing_indices() -> Array[int]:
 	var result: Array[int] = []
 	for i in _turn_deltas.size():
@@ -749,3 +768,16 @@ func is_turning() -> bool:
 
 func get_world() -> Node3D:
 	return _world
+
+func get_world_target(index: int) -> Transform3D:
+	if index < 0 or index >= _segments.size():
+		return Transform3D()
+	return _world_target_for(index)
+
+func get_landing_center(index: int) -> Vector3:
+	if index < 0 or index >= _segments.size():
+		return Vector3.ZERO
+	var segment: Dictionary = _segments[index]
+	return Vector3(0.0,
+		(float(segment["start"]) - 1.0) * Stairs.STEP_HEIGHT,
+		-(float(segment["start"]) - 1.0) * Stairs.STEP_DEPTH)

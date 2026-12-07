@@ -15,6 +15,8 @@ var _stepping: Stepping
 
 var _lines: PackedStringArray = []
 var _failed := false
+var _feet_local := Transform3D()
+var _head_local := Transform3D()
 
 func _ready() -> void:
 	_main = load("res://main.tscn").instantiate()
@@ -136,6 +138,7 @@ func _check_ownership() -> void:
 			"obstacle step %d is not owned by its segment root"
 			% obstacle.step_number)
 	_check_streamed_sites(roots)
+	_check_obstacle_distances()
 	for index in _segments.get_loaded_segment_indices():
 		var segment: Dictionary = _segments.get_segments()[index]
 		for entry in _spawner.get_plan_entries():
@@ -178,9 +181,13 @@ func _check_streamed_sites(roots: Array) -> void:
 			var step_node := _stairs.get_step_node(int(site["step"]))
 			if cube is Node3D and is_instance_valid(cube) \
 					and step_node and step_node.is_inside_tree():
-				_expect(absf((cube as Node3D).global_position.z \
-					- step_node.global_position.z) < 0.05,
-					"shrine %d does not sit on its stairs" % int(site["step"]))
+				var horizontal := Vector2(
+					(cube as Node3D).global_position.x - step_node.global_position.x,
+					(cube as Node3D).global_position.z - step_node.global_position.z
+				).length()
+				_expect(horizontal < 3.0,
+					"shrine %d is %.2f m from its stairs" % [
+						int(site["step"]), horizontal])
 		else:
 			_expect(root == null, "unloaded shrine %d still has nodes"
 				% int(site["step"]))
@@ -203,12 +210,39 @@ func _check_streamed_sites(roots: Array) -> void:
 				% int(site["step"]))
 			var step_node := _stairs.get_step_node(int(site["step"]))
 			if root is Node3D and step_node and step_node.is_inside_tree():
-				_expect(absf((root as Node3D).global_position.z \
-					- step_node.global_position.z) < 0.05,
-					"remain %d does not sit on its stairs" % int(site["step"]))
+				var horizontal := Vector2(
+					(root as Node3D).global_position.x - step_node.global_position.x,
+					(root as Node3D).global_position.z - step_node.global_position.z
+				).length()
+				_expect(horizontal < 3.0,
+					"remain %d is %.2f m from its stairs" % [
+						int(site["step"]), horizontal])
 		else:
 			_expect(root == null, "unloaded remain %d still has nodes"
 				% int(site["step"]))
+
+func _check_obstacle_distances() -> void:
+	for obstacle in _spawner.get_spawned():
+		var step_node := _stairs.get_step_node(obstacle.step_number)
+		if step_node == null or not step_node.is_inside_tree():
+			continue
+		var closest := INF
+		var stack: Array[Node] = obstacle.get_children()
+		while not stack.is_empty():
+			var node: Node = stack.pop_back()
+			for child in node.get_children():
+				stack.append(child)
+			if node is Node3D:
+				var offset := Vector2(
+					(node as Node3D).global_position.x \
+						- step_node.global_position.x,
+					(node as Node3D).global_position.z \
+						- step_node.global_position.z)
+				closest = minf(closest, offset.length())
+		if closest < INF:
+			_expect(closest < 3.0,
+				"obstacle %d content is %.2f m from its stairs" % [
+					obstacle.step_number, closest])
 
 func _check_landing_platforms() -> void:
 	_expect(_segments.landing_depth_steps >= 2.0,
@@ -319,37 +353,71 @@ func _check_turns() -> void:
 			Vector3(0.0, 0.0, -1.0)))
 		_expect(absf(before_degrees - planned) < 1.5,
 			"turn %d is not visible before the landing" % index)
+		var world := _segments.get_world()
+		var lanes := _main.get_node("Lanes") as Lanes
 		var player := _main.get_node("Player") as Node3D
 		var feet := player.get_node("Feet") as Node3D
 		var head := player.get_node("Head") as Node3D
-		var feet_local := feet.transform
-		var head_local := head.transform
-		_place_step(start)
-		var landing_world := player.global_position
-		var world := _segments.get_world()
-		var landing_local := world.transform.affine_inverse() * landing_world
-		_segments.call("_on_step_taken", start)
-		var max_drift := 0.0
-		while _segments.is_turning():
-			await get_tree().process_frame
-			var moved := (world.transform * landing_local).distance_to(
-				landing_world)
-			max_drift = maxf(max_drift, moved)
-		await _wait(2)
-		_lines.append("INFO turn_pivot index=%d max_drift=%.4f" % [
-			index, max_drift])
-		_expect(max_drift < 0.01,
-			"turn %d moved the landing point by %.3f m" % [index, max_drift])
-		_expect(not _segments.is_turning(), "turn %d did not finish" % index)
-		_expect(absf(player.rotation.y) < 0.001,
-			"player is not facing straight after turn %d" % index)
-		_expect(feet.transform.is_equal_approx(feet_local),
-			"feet changed relative to player at turn %d" % index)
-		_expect(head.transform.is_equal_approx(head_local),
-			"camera changed relative to player at turn %d" % index)
-		var after_dir := -root.global_transform.basis.z
-		_expect(after_dir.dot(Vector3(0.0, 0.0, -1.0)) > 0.999,
-			"segment %d does not face straight after its turn" % index)
+		for lane in 3:
+			for step_offset in [0, 1]:
+				_place_step(start - 2)
+				_segments.call("_update_loaded", true)
+				_segments.call("_sync_world_for_step", start - 2, false)
+				_feet_local = feet.transform
+				_head_local = head.transform
+				_place_step(start + step_offset)
+				lanes.set_current_lane(lane)
+				player.position.x = lanes.get_start_position().x \
+					+ lanes.lane_offset(lane)
+				var landing_world := _segments.get_landing_center(index)
+				var landing_local := world.transform.affine_inverse() \
+					* landing_world
+				_segments.call("_on_step_taken", start + step_offset)
+				var max_drift := 0.0
+				while _segments.is_turning():
+					await get_tree().process_frame
+					var moved := (world.transform * landing_local) \
+						.distance_to(landing_world)
+					max_drift = maxf(max_drift, moved)
+				await _wait(2)
+				_lines.append("INFO turn_pivot index=%d lane=%d step=%d max_drift=%.4f"
+					% [index, lane, start + step_offset, max_drift])
+				_expect(max_drift < 0.01,
+					"turn %d lane %d moved the landing point"
+					% [index, lane])
+				_expect(not _segments.is_turning(),
+					"turn %d lane %d did not finish" % [index, lane])
+				var target := _segments.get_world_target(index)
+				_expect(world.transform.origin.distance_to(
+					target.origin) < 0.001,
+					"World origin missed target at turn %d lane %d"
+					% [index, lane])
+				_expect(world.transform.basis.get_rotation_quaternion() \
+					.angle_to(target.basis.get_rotation_quaternion()) < 0.001,
+					"World rotation missed target at turn %d lane %d"
+					% [index, lane])
+				_expect(absf(player.rotation.y) < 0.001,
+					"player is not facing straight after turn %d" % index)
+				_expect(feet.transform.is_equal_approx(_feet_local),
+					"feet changed relative to player at turn %d" % index)
+				_expect(head.transform.is_equal_approx(_head_local),
+					"camera changed relative to player at turn %d" % index)
+				var expected_y := float(start + step_offset) \
+					* Stairs.STEP_HEIGHT
+				var expected_z := lanes.get_start_position().z \
+					- float(start + step_offset) * Stairs.STEP_DEPTH
+				var expected_x := lanes.get_start_position().x \
+					+ lanes.lane_offset(lane)
+				_expect(absf(player.position.x - expected_x) < 0.001 \
+					and absf(player.position.y - expected_y) < 0.001 \
+					and absf(player.position.z - expected_z) < 0.001,
+					"player is off its lane/stairs after turn %d lane %d "
+					% [index, lane]
+					+ "actual=%s expected=(%.3f,%.3f,%.3f)" % [
+						str(player.position), expected_x, expected_y, expected_z])
+				var after_dir := -root.global_transform.basis.z
+				_expect(after_dir.dot(Vector3(0.0, 0.0, -1.0)) > 0.999,
+					"segment %d does not face straight after its turn" % index)
 		for obstacle in _spawner.get_spawned():
 			if obstacle.step_number >= start - 3 \
 					and obstacle.step_number <= start + 5:

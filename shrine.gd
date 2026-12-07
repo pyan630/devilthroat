@@ -165,12 +165,12 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 		"save": is_save,
 	})
 
-func _build_site_nodes(index: int) -> void:
+func _build_site_nodes(index: int, parent_root: Node3D) -> void:
 	var site: Dictionary = _sites[index]
 	var step := int(site["step"])
 	var is_save := bool(site["save"])
 	if site.get("root") != null or _stairs == null \
-			or step < 1 or step > _stairs.get_step_count():
+			or step < 1 or step > _stairs.get_step_count() or parent_root == null:
 		return
 	var step_node := _stairs.get_step_node(step)
 	if step_node == null or not step_node.is_inside_tree():
@@ -178,11 +178,11 @@ func _build_site_nodes(index: int) -> void:
 	var box := step_node.mesh as BoxMesh
 	if box == null:
 		return
-	var top := step_node.global_position.y + box.size.y * 0.5
-	var center_z := step_node.global_position.z
+	var top := step_node.position.y + box.size.y * 0.5
+	var center_z := step_node.position.z
 	var site_root := Node3D.new()
 	site_root.name = "ShrineSite%02d" % index
-	add_child(site_root)
+	parent_root.add_child(site_root)
 
 	var rock_material := StandardMaterial3D.new()
 	rock_material.albedo_color = Color(0.10, 0.095, 0.085)
@@ -268,11 +268,7 @@ func attach_sites_in_range(from_step: int, to_step: int,
 		var step := int(site["step"])
 		if step < from_step or step > to_step:
 			continue
-		_build_site_nodes(i)
-		var site_root = site.get("root")
-		if site_root is Node3D and is_instance_valid(site_root) \
-				and site_root.get_parent() != segment_root:
-			site_root.reparent(segment_root, true)
+		_build_site_nodes(i, segment_root)
 
 func detach_sites_in_range(from_step: int, to_step: int) -> void:
 	for site in _sites:
