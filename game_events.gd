@@ -11,6 +11,9 @@ signal caught
 signal restarted(from_checkpoint: bool, checkpoint_step: int)
 signal shrine_entered(shrine_step: int, cube_x: float)
 signal shrine_finished
+## A hazard warning (wind) has started/will be shown to the player. Safety
+## notices take priority over reading/trinket reveals.
+signal safety_warning
 ## A stumble or wet slip landed. Whispers use this as a trigger.
 signal stumbled
 signal big_step_unaffordable

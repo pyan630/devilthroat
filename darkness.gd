@@ -42,13 +42,22 @@ signal caught
 @export_range(-80.0, 0.0, 0.5) var dread_max_db := -6.0
 @export_range(-80.0, 0.0, 0.5) var dread_quiet_db := -60.0
 
+@export_group("Reading")
+## Darkness rise and vignette-pulse scales while a note is open.
+@export_range(0.0, 1.0, 0.01) var reading_rise_scale := 0.15
+@export_range(0.0, 1.0, 0.01) var reading_pulse_scale := 0.3
+@export_range(0.25, 1.0, 0.01) var reading_audio_pitch := 0.72
+@export_range(-24.0, 0.0, 0.5) var reading_audio_db := -5.0
+
 @export_group("Debug UI")
 @export var debug_label_path: NodePath
 ## The debug widgets only need refreshing while the debug panel is on screen.
 @export var debug_panel_path: NodePath
+## Kept on its own CanvasLayer above the HUD dim overlay.
+@export var caught_ui_path: NodePath
 
 @onready var vignette: ColorRect = $Vignette
-@onready var caught_ui: Control = $CaughtUI
+var caught_ui: Control
 
 var _darkness := 0.0
 var _time_since_step := 0.0
@@ -65,9 +74,17 @@ var _material: ShaderMaterial
 var _debug_label: Label
 var _debug_panel: Control
 var _dread_player: AudioStreamPlayer
+var _reading := false
+var _reading_rise_scale := 0.15
+var _reading_pulse_scale := 0.3
+var _reading_audio_pitch := 0.72
+var _reading_audio_db := -5.0
 
 func _ready() -> void:
 	_material = vignette.material as ShaderMaterial
+	caught_ui = get_node_or_null(caught_ui_path) as Control
+	if caught_ui == null:
+		caught_ui = get_node_or_null("CaughtUI") as Control
 	_debug_label = get_node_or_null(debug_label_path) as Label
 	_debug_panel = get_node_or_null(debug_panel_path) as Control
 	if _debug_panel:
@@ -81,7 +98,7 @@ func _ready() -> void:
 	_update_dread_audio()
 
 func _process(delta: float) -> void:
-	_time += delta
+	_time += delta * (_reading_pulse_scale if _reading else 1.0)
 	if _stumble_pulse > 0.0:
 		_stumble_pulse = maxf(0.0, _stumble_pulse - delta / maxf(0.01, stumble_pulse_time))
 	if _caught or _paused:
@@ -91,6 +108,8 @@ func _process(delta: float) -> void:
 	if _time_since_step >= grace_time:
 		var rise := rise_speed * _rise_speed_multiplier \
 			* _height_speed_multiplier * _trinket_rise_speed_multiplier
+		if _reading:
+			rise *= _reading_rise_scale
 		if _overhold_active:
 			rise *= overhold_rise_multiplier
 		_darkness = minf(catch_threshold, _darkness + rise * delta)
@@ -167,7 +186,29 @@ func set_height_speed_multiplier(value: float) -> void:
 func set_trinket_rise_speed_multiplier(value: float) -> void:
 	_trinket_rise_speed_multiplier = maxf(0.0, value)
 
+## Reading hook: darkness creeps at `rise_scale`, the vignette pulse slows, and
+## the dread drone drops in pitch. The world clock is otherwise untouched.
+func set_reading_mode(enabled: bool, rise_scale: float, pulse_scale: float,
+		audio_pitch: float) -> void:
+	_reading = enabled
+	_reading_rise_scale = clampf(rise_scale, 0.0, 1.0)
+	_reading_pulse_scale = clampf(pulse_scale, 0.0, 1.0)
+	_reading_audio_pitch = clampf(audio_pitch, 0.25, 1.0)
+	_reading_audio_db = reading_audio_db if enabled else 0.0
+	_update_dread_audio()
+
+func is_reading_mode() -> bool:
+	return _reading
+
+func get_reading_pulse_scale() -> float:
+	return _reading_pulse_scale if _reading else 1.0
+
 func get_effective_rise_speed() -> float:
+	var reading := _reading_rise_scale if _reading else 1.0
+	return get_base_rise_speed() * reading
+
+## Rise speed from items/height/trinket, without the reading multiplier.
+func get_base_rise_speed() -> float:
 	return rise_speed * _rise_speed_multiplier * _height_speed_multiplier \
 		* _trinket_rise_speed_multiplier
 
@@ -257,7 +298,9 @@ func _update_dread_audio() -> void:
 	if _dread_player == null:
 		return
 
-	_dread_player.volume_db = lerpf(dread_quiet_db, dread_max_db, _darkness)
+	_dread_player.volume_db = lerpf(dread_quiet_db, dread_max_db, _darkness) \
+		+ _reading_audio_db
+	_dread_player.pitch_scale = _reading_audio_pitch if _reading else 1.0
 	if _dread_player.stream == null:
 		return
 	if _darkness > 0.01 and not _dread_player.playing:

@@ -1,4 +1,4 @@
-[gd_scene load_steps=44 format=3]
+[gd_scene load_steps=45 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
@@ -31,6 +31,7 @@
 [ext_resource type="Script" path="res://trinket_ui.gd" id="29_trinket_ui"]
 [ext_resource type="Script" path="res://whisper_manager.gd" id="30_whispers"]
 [ext_resource type="Script" path="res://segment_manager.gd" id="31_segments"]
+[ext_resource type="Script" path="res://hud_dimmer.gd" id="32_hud_dimmer"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 bg_color = Color(0.02, 0.02, 0.03, 0.64)
@@ -136,6 +137,9 @@ events_path = NodePath("../GameEvents")
 fork_path = NodePath("../ForkManager")
 trinkets_path = NodePath("../TrinketManager")
 note_text_path = NodePath("../UI/ClimberNote")
+reading_panel_path = NodePath("../UI/ReadingPanel")
+reading_text_path = NodePath("../UI/ReadingPanel/Panel/Margin/Body")
+hud_path = NodePath("../HudFeedback")
 segments_path = NodePath("../SegmentManager")
 
 [node name="GameEvents" type="Node" parent="."]
@@ -293,6 +297,7 @@ layer = 1
 script = ExtResource("6_darkness")
 debug_label_path = NodePath("../UI/DarknessLabel")
 debug_panel_path = NodePath("../UI/DebugPanel")
+caught_ui_path = NodePath("../CaughtLayer/CaughtUI")
 dread_player_path = NodePath("DreadPlayer")
 
 [node name="Vignette" type="ColorRect" parent="DarknessLayer"]
@@ -304,7 +309,13 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(1, 1, 1, 1)
 
-[node name="CaughtUI" type="Control" parent="DarknessLayer"]
+[node name="DreadPlayer" type="AudioStreamPlayer" parent="DarknessLayer"]
+volume_db = -80.0
+
+[node name="CaughtLayer" type="CanvasLayer" parent="."]
+layer = 4
+
+[node name="CaughtUI" type="Control" parent="CaughtLayer"]
 visible = false
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -312,7 +323,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="CaughtLabel" type="Label" parent="DarknessLayer/CaughtUI"]
+[node name="CaughtLabel" type="Label" parent="CaughtLayer/CaughtUI"]
 anchor_right = 1.0
 anchor_top = 0.38
 anchor_bottom = 0.5
@@ -326,7 +337,7 @@ text = "CAUGHT"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="CaughtHint" type="Label" parent="DarknessLayer/CaughtUI"]
+[node name="CaughtHint" type="Label" parent="CaughtLayer/CaughtUI"]
 anchor_right = 1.0
 anchor_top = 0.52
 anchor_bottom = 0.6
@@ -339,9 +350,6 @@ theme_override_font_sizes/font_size = 20
 text = "Press any step button to restart"
 horizontal_alignment = 1
 vertical_alignment = 1
-
-[node name="DreadPlayer" type="AudioStreamPlayer" parent="DarknessLayer"]
-volume_db = -80.0
 
 [node name="TrinketManager" type="Node" parent="."]
 script = ExtResource("27_trinket_manager")
@@ -389,6 +397,8 @@ segments_path = NodePath("../SegmentManager")
 script = ExtResource("28_remains")
 main_path = NodePath("..")
 refs_path = NodePath("../GameRefs")
+lanes_path = NodePath("../Lanes")
+whispers_path = NodePath("../WhisperManager")
 stairs_path = NodePath("../Stairs")
 spawner_path = NodePath("../ObstacleSpawner")
 fork_path = NodePath("../ForkManager")
@@ -883,6 +893,60 @@ theme_override_font_sizes/font_size = 18
 autowrap_mode = 3
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="ReadingPanel" type="Control" parent="UI"]
+visible = false
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Panel" type="PanelContainer" parent="UI/ReadingPanel"]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -390.0
+offset_top = -155.0
+offset_right = 390.0
+offset_bottom = 155.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_debug_panel")
+
+[node name="Margin" type="MarginContainer" parent="UI/ReadingPanel/Panel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/margin_left = 30
+theme_override_constants/margin_top = 24
+theme_override_constants/margin_right = 30
+theme_override_constants/margin_bottom = 24
+
+[node name="Body" type="Label" parent="UI/ReadingPanel/Panel/Margin"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.9, 0.86, 0.76, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 3
+theme_override_font_sizes/font_size = 22
+text = ""
+autowrap_mode = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CaughtDim" type="ColorRect" parent="UI"]
+visible = false
+z_index = 20
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0, 0, 0, 0)
+script = ExtResource("32_hud_dimmer")
+refs_path = NodePath("../../GameRefs")
 
 [node name="WhisperManager" type="Node" parent="."]
 script = ExtResource("30_whispers")

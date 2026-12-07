@@ -7,6 +7,7 @@ extends Node
 ## to SectionOne, ObstacleSpawner, Shrine and Upgrades.
 
 signal cancel_hold_requested
+signal step_started(step_count: int)
 signal bottom_restart_requested
 signal checkpoint_restart_requested(checkpoint_step: int)
 
@@ -275,6 +276,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	_last_foot = foot
 	_is_big_step = is_big_step
 	_refs.events.debug_refresh_requested.emit()
+	step_started.emit(_step_count)
 
 	# Spend stamina and push the darkness back. A big step covers two stairs and
 	# therefore recovers darkness twice, but costs 2.5x stamina by default.

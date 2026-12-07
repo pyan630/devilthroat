@@ -50,6 +50,7 @@ var _notice_fade_left := 0.0
 var _box_fade_left := 0.0
 var _braced_during := false
 var _show_passed_notice := false
+var _safety_announced := false
 
 var _zone_box: MeshInstance3D
 var _zone_material: StandardMaterial3D
@@ -233,9 +234,11 @@ func _process_obstacle(delta: float) -> void:
 
 	if (_state == WindState.IDLE or _state == WindState.PASSED) \
 			and until_gust <= warning_window and until_gust > 0.0:
-		_enter_warning()
+		_enter_warning(in_zone)
 	if _time >= _next_gust and (_state == WindState.WARNING or _state == WindState.IDLE):
 		_enter_active(in_zone, bracing)
+	if in_zone and (_state == WindState.WARNING or _state == WindState.ACTIVE):
+		_announce_safety()
 
 	if _state == WindState.WARNING:
 		if in_zone and bracing:
@@ -267,7 +270,7 @@ func _process_obstacle(delta: float) -> void:
 	_update_notice(in_zone, bracing)
 	_update_zone(in_zone)
 
-func _enter_warning() -> void:
+func _enter_warning(in_zone: bool = true) -> void:
 	_state = WindState.WARNING
 	_braced_during = false
 	_active_left = 0.0
@@ -275,9 +278,12 @@ func _enter_warning() -> void:
 	_notice_fade_left = 0.0
 	_box_fade_left = 0.0
 	_show_passed_notice = false
+	_safety_announced = false
 	if _timer_bar:
 		_timer_bar.visible = false
 	_set_debug_state("warning")
+	if in_zone:
+		_announce_safety()
 
 func _enter_active(in_zone: bool, bracing: bool) -> void:
 	_state = WindState.ACTIVE
@@ -288,6 +294,22 @@ func _enter_active(in_zone: bool, bracing: bool) -> void:
 		_timer_bar.visible = true
 		_timer_bar.value = 100.0
 	_set_debug_state("active")
+	if in_zone:
+		_announce_safety()
+
+func _announce_safety() -> void:
+	if _safety_announced:
+		return
+	_safety_announced = true
+	if _context and _context.safety_warning.is_valid():
+		_context.safety_warning.call()
+
+func _clear_safety() -> void:
+	if not _safety_announced:
+		return
+	_safety_announced = false
+	if _context and _context.safety_clear.is_valid():
+		_context.safety_clear.call()
 
 func _end_active(in_zone: bool) -> void:
 	var braced := _braced_during or _main.is_bracing()
@@ -301,6 +323,7 @@ func _end_active(in_zone: bool) -> void:
 	if _timer_bar:
 		_timer_bar.visible = false
 	_set_debug_state("idle")
+	_clear_safety()
 	if _notice:
 		_notice.visible = _show_passed_notice
 		_notice.text = passed_text
@@ -318,6 +341,13 @@ func _gust() -> void:
 	apply_hit(push, gust_stamina_loss)
 
 func _update_notice(in_zone: bool, bracing: bool) -> void:
+	if _context.notices_blocked.is_valid() \
+			and bool(_context.notices_blocked.call()):
+		if _notice:
+			_notice.visible = false
+		if _timer_bar:
+			_timer_bar.visible = false
+		return
 	if _notice == null:
 		return
 	if _state == WindState.WARNING:
@@ -410,6 +440,7 @@ func _reset_obstacle() -> void:
 	if _streak_box:
 		_streak_box.visible = false
 	_set_debug_state("idle")
+	_clear_safety()
 
 ## Keep the gust schedule aligned with the run clock while the zone is asleep.
 func _on_reactivated(away_seconds: float) -> void:

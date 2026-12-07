@@ -16,6 +16,10 @@ const ITEM_GAP := 8.0
 @export_node_path("Node") var effect_label_path: NodePath
 @export_node_path("Node") var upgrades_path: NodePath
 
+@export_group("Visibility")
+## Short fade-in when the trinket diamond or the item boxes first appear.
+@export var fade_in_time := 0.25
+
 var _manager: TrinketManager
 var _effect_label: Label
 var _upgrades: Upgrades
@@ -27,6 +31,10 @@ var _animated_slot := -1
 var _pulse := 0.0
 var _pulse_accum := 0.0
 var _needs_redraw := true
+var _trinket_visible := false
+var _items_visible := false
+var _fade_tween: Tween
+var _effect_tween: Tween
 ## Probe/debug counter: queue_redraw is only called when something changed.
 var redraw_count := 0
 
@@ -45,8 +53,12 @@ func _ready() -> void:
 	if _upgrades:
 		_upgrades.items_changed.connect(_on_items_changed)
 		_upgrades.item_replaced.connect(_on_item_replaced)
+	visible = false
+	modulate.a = 0.0
+	if _effect_label:
+		_effect_label.visible = false
 	_apply_layout()
-	_update_effect_label()
+	_refresh_visibility()
 	_needs_redraw = true
 
 func _apply_layout() -> void:
@@ -67,6 +79,7 @@ func _apply_layout() -> void:
 	offset_bottom = -BOTTOM_INSET
 
 func _process(delta: float) -> void:
+	_refresh_visibility()
 	for i in _item_flash.size():
 		if _item_flash[i] > 0.0:
 			_item_flash[i] = maxf(0.0, _item_flash[i] - delta)
@@ -102,6 +115,7 @@ func _pulse_is_active() -> bool:
 
 func _on_slots_changed() -> void:
 	_apply_layout()
+	_refresh_visibility()
 	_update_effect_label()
 	_needs_redraw = true
 
@@ -116,13 +130,65 @@ func _on_state_changed(slot: int, old_state: int, new_state: int) -> void:
 	_update_effect_label()
 	_needs_redraw = true
 
+func _refresh_visibility() -> void:
+	var show_trinket := _manager != null and _manager.has_trinket()
+	var show_items := false
+	if _upgrades:
+		for slot in _upgrades.get_item_slots():
+			if slot.get("item") != null:
+				show_items = true
+				break
+	if show_trinket == _trinket_visible and show_items == _items_visible:
+		return
+	var appeared := (show_trinket and not _trinket_visible) \
+		or (show_items and not _items_visible)
+	_trinket_visible = show_trinket
+	_items_visible = show_items
+	var any_visible := _trinket_visible or _items_visible
+	if not any_visible:
+		if _fade_tween and _fade_tween.is_valid():
+			_fade_tween.kill()
+		visible = false
+		modulate.a = 0.0
+		if _effect_label:
+			_effect_label.visible = false
+		_needs_redraw = true
+		return
+	visible = true
+	_update_effect_label()
+	if appeared:
+		_fade_in()
+	_needs_redraw = true
+
+func _fade_in() -> void:
+	if _fade_tween and _fade_tween.is_valid():
+		_fade_tween.kill()
+	modulate.a = 0.0
+	_fade_tween = create_tween()
+	_fade_tween.tween_property(self, "modulate:a", 1.0,
+		maxf(0.01, fade_in_time))
+	if _effect_label and _effect_label.visible:
+		if _effect_tween and _effect_tween.is_valid():
+			_effect_tween.kill()
+		_effect_label.modulate.a = 0.0
+		_effect_tween = create_tween()
+		_effect_tween.tween_property(_effect_label, "modulate:a", 1.0,
+			maxf(0.01, fade_in_time))
+
+func is_trinket_visible() -> bool:
+	return _trinket_visible
+
+func is_item_slots_visible() -> bool:
+	return _items_visible
+
 func _update_effect_label() -> void:
 	if _effect_label == null:
 		return
 	if _manager == null or not _manager.has_trinket():
-		_effect_label.text = "No trinket"
-		_effect_label.modulate = Color(0.72, 0.7, 0.64, 0.35)
+		_effect_label.text = ""
+		_effect_label.visible = false
 		return
+	_effect_label.visible = _trinket_visible
 	var trinket := _manager.get_active_trinket()
 	var state := _manager.get_active_state()
 	_effect_label.text = trinket.get_effect_text(state)
@@ -143,6 +209,7 @@ func _effect_color(state: int) -> Color:
 
 func _on_items_changed() -> void:
 	_apply_layout()
+	_refresh_visibility()
 	_needs_redraw = true
 
 func _on_item_replaced(slot_index: int, _lost: ItemData, _gained: ItemData) -> void:
@@ -155,7 +222,10 @@ func get_item_slot_count() -> int:
 	return maxi(0, _upgrades.max_item_slots) if _upgrades else 3
 
 func _draw() -> void:
-	_draw_item_slots()
+	if _items_visible:
+		_draw_item_slots()
+	if not _trinket_visible:
+		return
 	var slots := 1
 	if _manager:
 		slots = maxi(1, _manager.get_slot_count())

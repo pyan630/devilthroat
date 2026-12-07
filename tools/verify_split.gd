@@ -343,6 +343,43 @@ func _check_preview_structure(label: String) -> void:
 					label, landing, side])
 			if root == null:
 				continue
+			_expect(not _segments.get_split_arch_geometry(
+				split_index, side).is_empty(),
+				"%s: split %d side %d has no arch geometry" % [
+					label, landing, side])
+			var geo: Dictionary = _segments.get_split_arch_geometry(
+				split_index, side)
+			var post_width := float(_segments.get("split_post_width"))
+			var old_middle_gap := (
+				float(_segments.get("split_arch_offset_x")) \
+				- (Stairs.STEP_WIDTH * 0.5 + 0.18)) * 2.0 - post_width
+			var old_outer := float(_segments.get("split_arch_offset_x")) \
+				+ Stairs.STEP_WIDTH * 0.5 + 0.18
+			var old_inner := old_middle_gap * 0.5 + post_width * 0.5
+			var old_opening := old_outer - old_inner - post_width
+			_expect(float(geo["middle_gap"]) < old_middle_gap,
+				"%s: split %d middle gap did not shrink" % [label, landing])
+			_expect(float(geo["opening"]) > old_opening,
+				"%s: split %d side %d passage did not widen" % [
+					label, landing, side])
+			_expect(float(geo["opening"]) >= Stairs.STEP_WIDTH \
+				+ float(_segments.get("split_passage_margin")),
+				"%s: split %d side %d passage is too narrow" % [
+					label, landing, side])
+			var center_x := float(geo["center_x"])
+			_expect(absf(root.position.x - center_x) < 0.001,
+				"%s: split %d side %d preview is off the arch center" % [
+					label, landing, side])
+			var inner_x := float(geo["inner_x"])
+			var outer_x := float(geo["outer_x"])
+			var opening_lo := minf(inner_x, outer_x) + post_width * 0.5
+			var opening_hi := maxf(inner_x, outer_x) - post_width * 0.5
+			_expect(root.position.x - Stairs.STEP_WIDTH * 0.5 \
+				>= opening_lo - 0.001 \
+				and root.position.x + Stairs.STEP_WIDTH * 0.5 \
+				<= opening_hi + 0.001,
+				"%s: split %d side %d preview does not fit its passage" % [
+					label, landing, side])
 			_expect(root.get_child_count() == _segments.split_preview_steps,
 				"%s: split %d side %d has %d preview steps instead of %d" % [
 					label, landing, side, root.get_child_count(),

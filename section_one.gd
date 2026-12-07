@@ -79,6 +79,11 @@ func _ready() -> void:
 	_context.spotlight = _refs.spotlight
 	_context.wind_notice = _refs.wind_notice
 	_context.wind_timer = _refs.wind_timer
+	if _refs.has_method("is_notice_priority_active"):
+		_context.notices_blocked = Callable(_refs, "is_notice_priority_active")
+	if _refs.has_method("on_safety_warning"):
+		_context.safety_warning = Callable(_refs, "on_safety_warning")
+		_context.safety_clear = Callable(_refs, "on_safety_clear")
 	_context.fork = _fork
 	_context.is_step_wet = is_step_wet
 	_context.is_step_wet_for_side = is_step_wet_for_side

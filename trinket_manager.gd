@@ -154,7 +154,7 @@ func debug_set_state(slot: int, state: int) -> void:
 
 # --- Pickup / crack -------------------------------------------------------
 
-func equip_random(slot: int = -1) -> bool:
+func equip_random(slot: int = -1, show_notice := true) -> bool:
 	if trinket_pool.is_empty():
 		return false
 	var target_slot := slot
@@ -170,7 +170,7 @@ func equip_random(slot: int = -1) -> bool:
 	_slot_states[target_slot] = State.INTACT
 	_gap_ignored_sections.clear()
 	_apply_darkness_effect()
-	if _hud:
+	if _hud and show_notice:
 		_hud.show_trinket_found(trinket.display_name, trinket.description,
 			trinket.get_effect_text(State.INTACT))
 	slots_changed.emit()

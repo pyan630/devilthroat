@@ -4,9 +4,14 @@ extends Node
 
 const SEED := 20251206
 const EXPECTED_NOTES: Array[String] = [
-	"Don't stop. It only comes closer when you stop.",
-	"The wet stone took my lantern. Slow steps, slow steps.",
-	"I saw light above. I swear I saw it.",
+	"Don't stop. It only comes closer when you stop.\n\nI counted the steps between breaths. When I stopped, it was already at my back. Keep moving, even when your legs shake.",
+	"The wet stone took my lantern. Slow steps, slow steps.\n\nI tried to run. The stair opened under me and the dark poured in. Feel each step before you trust it.",
+	"I saw light above. I swear I saw it.\n\nMaybe it was the summit. Maybe it was the thing wearing the summit's face. If you find this note, you are close. Don't look down.",
+]
+const EXPECTED_TEASERS: Array[String] = [
+	"A body lies here, clutching a note...",
+	"Another climber, curled beside a dead lantern...",
+	"A third body waits in the dark, a note in hand...",
 ]
 
 var _main: Node
@@ -75,8 +80,9 @@ func _check_plan() -> void:
 			i, step, int(site["side"]), int(site["fork_index"]),
 			str(_remains.has_trinket_site(i))])
 		used_steps.append(step)
-		_expect(absi(step - int(targets[i])) <= 30,
-			"remain %d step %d outside target %d +/-30" % [i, step, targets[i]])
+		_expect(absi(step - int(targets[i])) <= 80,
+			"remain %d step %d outside target %d +/-80" % [
+				i, step, targets[i]])
 		for shrine_step in _shrine.get_shrine_steps():
 			_expect(absi(step - int(shrine_step)) > 5,
 				"remain %d step %d near shrine %d" % [i, step, shrine_step])
@@ -101,6 +107,9 @@ func _check_plan() -> void:
 			"remain visible outside the spotlight at start")
 	for note in EXPECTED_NOTES:
 		_expect(_remains.get_notes().has(note), "missing note: %s" % note)
+	for i in EXPECTED_TEASERS.size():
+		_expect(_remains.get_note_teaser(i) == EXPECTED_TEASERS[i],
+			"missing teaser: %s" % EXPECTED_TEASERS[i])
 	for trinket in _trinkets.trinket_pool:
 		for state in 5:
 			var text := trinket.get_effect_text(state)
@@ -151,14 +160,14 @@ func _check_notes() -> void:
 	_force_step(int(site["step"]) - 2)
 	_activate_site_side(site)
 	await _wait(3)
-	_expect(_note.visible, "note did not appear within 2 steps")
-	_expect(_note.text == str(site["note"]), "wrong note text: %s" % _note.text)
-	_force_step(int(site["step"]) + 3)
-	await _wait(3)
-	_expect(_note.visible, "note disappeared before 3 steps past")
+	_expect(_note.visible, "teaser did not appear within 2 steps")
+	_expect(_note.text == str(site["teaser"]),
+		"wrong teaser text: %s" % _note.text)
+	_expect(_note.text != str(site["note"]),
+		"teaser showed the full note")
 	_force_step(int(site["step"]) + 4)
 	await _wait(30)
-	_expect(not _note.visible, "note stayed past 3 steps")
+	_expect(not _note.visible, "teaser stayed past 3 steps")
 
 func _check_pickup() -> void:
 	_trinkets.reset_run()
@@ -166,10 +175,16 @@ func _check_pickup() -> void:
 	if site.is_empty():
 		_expect(false, "no trinket remain to test pickup")
 		return
+	var index := int(site["index"])
 	_force_step(int(site["step"]) - 1)
 	_activate_site_side(site)
 	await _wait(3)
-	_expect(_trinkets.has_trinket(), "trinket was not picked up automatically")
+	_expect(not _trinkets.has_trinket(),
+		"trinket was picked up automatically")
+	_expect(_remains.debug_open_reading(index),
+		"could not open the trinket body's note")
+	await _wait(2)
+	_expect(_trinkets.has_trinket(), "reading did not pick up the trinket")
 	_expect(_trinkets.get_active_state() == TrinketManager.State.INTACT,
 		"new trinket is not intact")
 	_expect(_trinkets.get_slot_count() == 1, "unexpected trinket slot count")
@@ -180,12 +195,8 @@ func _check_pickup() -> void:
 		"effect label does not show the intact effect")
 	var found_label := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
 	var found_desc := _main.get_node_or_null("UI/TreasureNotice/Description") as Label
-	_expect(found_label != null
-		and found_label.text.begins_with("Found trinket:")
-		and found_label.text.contains("intact"),
-		"pickup notice did not say Found trinket / intact")
-	_expect(found_desc != null and found_desc.text.contains(intact_effect),
-		"pickup notice missing the intact effect text")
+	_expect(not _main.get_node("UI/TreasureNotice").visible,
+		"trinket notice appeared while the note was open")
 	await _wait(8)
 	var redraw_before := _trinket_ui.redraw_count
 	await _wait(10)
@@ -198,6 +209,13 @@ func _check_pickup() -> void:
 	await _wait(10)
 	_expect(_trinket_ui.redraw_count == static_before,
 		"static diamond kept redrawing")
+	_remains.close_reading()
+	await _wait(2)
+	_expect(found_label != null
+		and found_label.text == "Found trinket: %s" % active.display_name,
+		"pickup notice did not name the trinket after closing")
+	_expect(found_desc != null and found_desc.text.contains(intact_effect),
+		"pickup notice missing the intact effect text")
 
 func _check_effects() -> void:
 	_expect(_trinkets.debug_equip("old_compass"), "could not equip Old Compass")

@@ -1,18 +1,28 @@
 class_name RemainsManager
 extends Node3D
-## Three climber remains per run, their notes and the single trinket pickup.
+## Three climber remains per run, their notes and the single trinket search.
 ##
 ## Remains are planned after the obstacle plan is built, so the existing
-## obstacle placement for a seed never changes. Each site sits on a side ledge
-## beside the stairs (or beside one fork path), is visible only inside the
-## spotlight, and shows its editable note when the player passes.
+## obstacle placement for a seed never changes. Each site is a simple cube body
+## with a lantern on a side ledge beside the stairs (or beside one fork path).
+## The body is hidden until the player is close; passing shows a teaser, while
+## looking at it and standing still opens the full note and searches the body.
 
 const Stairs := preload("res://stairs.gd")
 const DATA_PATH := "res://data/climber_notes.json"
-const FALLBACK_NOTES: Array[String] = [
-	"Don't stop. It only comes closer when you stop.",
-	"The wet stone took my lantern. Slow steps, slow steps.",
-	"I saw light above. I swear I saw it.",
+const FALLBACK_NOTES: Array[Dictionary] = [
+	{
+		"teaser": "A body lies here, clutching a note...",
+		"text": "Don't stop. It only comes closer when you stop.",
+	},
+	{
+		"teaser": "Another climber, curled beside a dead lantern...",
+		"text": "The wet stone took my lantern. Slow steps, slow steps.",
+	},
+	{
+		"teaser": "A third body waits in the dark, a note in hand...",
+		"text": "I saw light above. I swear I saw it.",
+	},
 ]
 
 @export_group("Remains")
@@ -23,12 +33,39 @@ const FALLBACK_NOTES: Array[String] = [
 ## Keep the side ledge clear of the widened fork transitions.
 @export var fork_clearance := 5
 @export var remain_min_spacing := 8
-@export var note_near_steps := 2
-@export var note_trail_steps := 3
+## Never place a body inside an obstacle's reservation, or within this many
+## steps of one. Bodies belong in calm stretches.
+@export var calm_clearance := 4
+
+@export_group("Body reveal and teaser")
+## Bodies stay completely hidden until the player is this close.
+@export var reveal_steps := 4
+## The teaser line appears at this distance.
+@export var teaser_steps := 3
+
+@export_group("Reading")
+## How many steps before the body a note may be opened.
+@export var read_distance_steps := 4
+## Camera forward dot needed to count as "clearly facing" the body.
+@export_range(0.0, 1.0, 0.01) var read_look_dot := 0.85
+## Seconds of looking + standing still before the note opens.
+@export var read_stand_time := 1.0
+## Shown while level with a body and looking toward it.
+@export var read_hint_text := "Hold still to read"
+## Darkness keeps rising at this fraction of its normal speed while reading.
+@export_range(0.0, 1.0, 0.01) var reading_darkness_scale := 0.15
+## The vignette pulse runs at this fraction of its normal speed.
+@export_range(0.0, 1.0, 0.01) var reading_pulse_scale := 0.3
+## Stamina regeneration while reading. 0 = stopped; set higher to slow it down.
+@export_range(0.0, 1.0, 0.01) var reading_stamina_regen_scale := 0.0
+## Audio pitch while reading (the "slow-mo" drone/breath).
+@export_range(0.25, 1.0, 0.01) var reading_audio_pitch := 0.72
 
 @export_group("References")
 @export_node_path("Node") var main_path: NodePath
 @export_node_path("Node") var refs_path: NodePath
+@export_node_path("Node") var lanes_path: NodePath
+@export_node_path("Node") var whispers_path: NodePath
 @export_node_path("Node") var stairs_path: NodePath
 @export_node_path("Node") var spawner_path: NodePath
 @export_node_path("Node") var fork_path: NodePath
@@ -39,6 +76,8 @@ const FALLBACK_NOTES: Array[String] = [
 
 var _main: Node
 var _refs: GameRefs
+var _lanes: Lanes
+var _whispers: Node
 var _stairs: Stairs
 var _spawner: ObstacleSpawner
 var _fork: ForkManager
@@ -53,16 +92,25 @@ var _trinket_site_rng := RandomNumberGenerator.new()
 var run_seed := 0
 var notes_fallback := false
 var notes_warning := ""
-var _notes: Array[String] = []
+var _notes: Array[Dictionary] = []
 var _sites: Array[Dictionary] = []
 var _planned := false
 var _trinket_site_index := -1
 var _active_note_index := -1
 var _active_note_text := ""
+var _last_player_step := -1
+var _still_time := 0.0
+var _candidate_index := -1
+var _reading := false
+var _reading_index := -1
+var _read_cooldown := 0.0
+var _pending_trinket_notice: Dictionary = {}
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path)
 	_refs = get_node_or_null(refs_path) as GameRefs
+	_lanes = get_node_or_null(lanes_path) as Lanes
+	_whispers = get_node_or_null(whispers_path)
 	_stairs = get_node_or_null(stairs_path) as Stairs
 	_spawner = get_node_or_null(spawner_path) as ObstacleSpawner
 	_fork = get_node_or_null(fork_path) as ForkManager
@@ -71,6 +119,15 @@ func _ready() -> void:
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_segments = get_node_or_null(segments_path) as SegmentManager
 	_load_notes()
+	if _refs and _refs.events:
+		_refs.events.step_taken.connect(_on_step_taken)
+		_refs.events.restarted.connect(_on_restarted)
+		_refs.events.caught.connect(_on_caught)
+		_refs.events.shrine_entered.connect(_on_shrine_entered)
+		_refs.events.safety_warning.connect(_on_safety_warning)
+	var stepping := _main.get_node_or_null("Stepping") if _main else null
+	if stepping and stepping.has_signal("step_started"):
+		stepping.connect("step_started", _on_step_started)
 
 func _load_notes() -> void:
 	_notes.clear()
@@ -94,11 +151,17 @@ func _load_notes() -> void:
 	for entry in data:
 		if entry is Dictionary:
 			var text := str(entry.get("text", ""))
+			var teaser := str(entry.get("teaser", ""))
 			if not text.is_empty():
-				_notes.append(text)
+				if teaser.is_empty():
+					teaser = "A body lies here, clutching a note..."
+				_notes.append({"text": text, "teaser": teaser})
 		elif entry is String:
 			if not entry.is_empty():
-				_notes.append(entry)
+				_notes.append({
+					"text": entry,
+					"teaser": "A body lies here, clutching a note...",
+				})
 	if _notes.is_empty():
 		_use_notes_fallback("climber_notes.json has no valid note entries")
 
@@ -106,7 +169,7 @@ func _use_notes_fallback(reason: String) -> void:
 	notes_fallback = true
 	notes_warning = reason
 	push_warning("[Remains] %s; using built-in fallback notes." % reason)
-	_notes.assign(FALLBACK_NOTES)
+	_notes.assign(FALLBACK_NOTES.duplicate(true))
 
 # --- Planning -------------------------------------------------------------
 
@@ -157,7 +220,9 @@ func _rebuild_sites(seed_value: int) -> void:
 		if fork_index >= 0:
 			fork_side = side
 			side = fork_side
-		var note := _notes[i % _notes.size()]
+		var note_entry: Dictionary = _notes[i % _notes.size()]
+		var note := str(note_entry.get("text", ""))
+		var teaser := str(note_entry.get("teaser", ""))
 		_sites.append({
 			"index": i,
 			"target": target,
@@ -166,6 +231,8 @@ func _rebuild_sites(seed_value: int) -> void:
 			"fork_index": fork_index,
 			"fork_side": fork_side,
 			"note": note,
+			"teaser": teaser,
+			"searched": false,
 			"trinket_taken": false,
 			"root": null,
 			"trinket_node": null,
@@ -205,7 +272,7 @@ func _revalidate_sites() -> void:
 	# SegmentManager rebuilds only the loaded site visuals after the reroll.
 
 func _site_step_needs_move(step: int) -> bool:
-	if _spawner and _spawner.is_step_reserved(step):
+	if _spawner and _spawner.has_obstacle_within(step, calm_clearance):
 		return true
 	if _shrine and _near_shrine(step):
 		return true
@@ -275,6 +342,8 @@ func _valid_site_step(step: int, used: Array[int],
 		return false
 	if _near_shrine(step):
 		return false
+	if _spawner and _spawner.has_obstacle_within(step, calm_clearance):
+		return false
 	if _spawner and _spawner.is_step_reserved(step):
 		return false
 	if _segments and _segments.is_step_near_landing(step):
@@ -328,10 +397,13 @@ func attach_sites_in_range(from_step: int, to_step: int,
 		_build_site_node(i, segment_root)
 
 func detach_sites_in_range(from_step: int, to_step: int) -> void:
-	for site in _sites:
+	for i in _sites.size():
+		var site: Dictionary = _sites[i]
 		var step := int(site["step"])
 		if step < from_step or step > to_step:
 			continue
+		if _reading and _reading_index == i:
+			close_reading(false)
 		var root = site.get("root")
 		if is_instance_valid(root) and root is Node3D:
 			root.queue_free()
@@ -383,82 +455,70 @@ func _build_site_node(index: int, parent_root: Node3D) -> void:
 	ledge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	root.add_child(ledge)
 
-	# Slumped torso and head.
+	# One big cube for the body, one small cube for the head. All three bodies
+	# are deliberately identical; the trinket body has no visible marker.
 	var body_mesh := BoxMesh.new()
-	body_mesh.size = Vector3(0.34, 0.52, 0.28)
+	body_mesh.size = Vector3(0.46, 0.58, 0.34)
 	body_mesh.material = cloth_material
 	var body := MeshInstance3D.new()
+	body.name = "Body"
 	body.mesh = body_mesh
-	body.position = Vector3(-side_sign * 0.04, 0.38, 0.02)
-	body.rotation.z = -side_sign * deg_to_rad(18.0)
+	body.position = Vector3(-side_sign * 0.04, 0.35, 0.02)
+	body.rotation.z = -side_sign * deg_to_rad(16.0)
+	body.rotation.x = deg_to_rad(8.0)
 	root.add_child(body)
 
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.16
-	head_mesh.height = 0.32
+	var head_mesh := BoxMesh.new()
+	head_mesh.size = Vector3(0.24, 0.24, 0.24)
 	head_mesh.material = skin_material
 	var head := MeshInstance3D.new()
+	head.name = "Head"
 	head.mesh = head_mesh
-	head.position = Vector3(-side_sign * 0.08, 0.66, 0.04)
+	head.position = Vector3(-side_sign * 0.09, 0.72, 0.05)
+	head.rotation.z = -side_sign * deg_to_rad(22.0)
+	head.rotation.x = deg_to_rad(7.0)
 	root.add_child(head)
 
-	for leg_side in [-1.0, 1.0]:
-		var leg_mesh := BoxMesh.new()
-		leg_mesh.size = Vector3(0.11, 0.34, 0.15)
-		leg_mesh.material = cloth_material
-		var leg := MeshInstance3D.new()
-		leg.mesh = leg_mesh
-		leg.position = Vector3(leg_side * 0.1, 0.16, 0.12)
-		leg.rotation.x = deg_to_rad(18.0)
-		root.add_child(leg)
-
-	var arm_mesh := BoxMesh.new()
-	arm_mesh.size = Vector3(0.1, 0.32, 0.11)
-	arm_mesh.material = skin_material
-	var arm := MeshInstance3D.new()
-	arm.mesh = arm_mesh
-	arm.position = Vector3(side_sign * 0.22, 0.38, 0.12)
-	arm.rotation.z = side_sign * deg_to_rad(28.0)
-	root.add_child(arm)
-
-	# Broken lantern, with a dim amber glass pane.
+	# A tiny lantern with a very weak, short-range warm light. The body only
+	# becomes visible near the player, so this never reads from far away.
 	var lantern_mesh := BoxMesh.new()
-	lantern_mesh.size = Vector3(0.18, 0.2, 0.18)
+	lantern_mesh.size = Vector3(0.16, 0.18, 0.16)
 	lantern_mesh.material = metal_material
 	var lantern := MeshInstance3D.new()
+	lantern.name = "Lantern"
 	lantern.mesh = lantern_mesh
-	lantern.position = Vector3(side_sign * 0.28, 0.2, 0.22)
-	lantern.rotation.z = side_sign * deg_to_rad(24.0)
+	lantern.position = Vector3(side_sign * 0.3, 0.17, 0.22)
+	lantern.rotation.z = side_sign * deg_to_rad(22.0)
 	root.add_child(lantern)
 	var glass_material := _material(Color(0.42, 0.22, 0.06), 0.6)
 	glass_material.emission_enabled = true
 	glass_material.emission = Color(0.9, 0.45, 0.1)
 	glass_material.emission_energy_multiplier = 0.35
 	var glass_mesh := BoxMesh.new()
-	glass_mesh.size = Vector3(0.1, 0.12, 0.1)
+	glass_mesh.size = Vector3(0.09, 0.11, 0.09)
 	glass_mesh.material = glass_material
 	var glass := MeshInstance3D.new()
+	glass.name = "LanternGlass"
 	glass.mesh = glass_mesh
-	glass.position = Vector3(side_sign * 0.28, 0.2, 0.22)
+	glass.position = lantern.position
 	root.add_child(glass)
 
-	var trinket_node: MeshInstance3D = null
-	if index == _trinket_site_index and not bool(site["trinket_taken"]):
-		var trinket_material := _material(Color(0.95, 0.72, 0.25), 0.35)
-		trinket_material.emission_enabled = true
-		trinket_material.emission = Color(1.0, 0.62, 0.18)
-		trinket_material.emission_energy_multiplier = 1.4
-		var trinket_mesh := BoxMesh.new()
-		trinket_mesh.size = Vector3.ONE * 0.17
-		trinket_mesh.material = trinket_material
-		trinket_node = MeshInstance3D.new()
-		trinket_node.mesh = trinket_mesh
-		trinket_node.position = Vector3(side_sign * 0.16, 0.5, 0.25)
-		trinket_node.rotation = Vector3(deg_to_rad(45.0), deg_to_rad(45.0), 0.0)
-		root.add_child(trinket_node)
+	var lantern_light := OmniLight3D.new()
+	lantern_light.name = "LanternLight"
+	lantern_light.position = lantern.position + Vector3(0.0, 0.08, 0.0)
+	lantern_light.light_color = Color(1.0, 0.55, 0.22)
+	lantern_light.light_energy = 0.28
+	lantern_light.omni_range = 2.4
+	lantern_light.omni_attenuation = 1.8
+	lantern_light.shadow_enabled = false
+	root.add_child(lantern_light)
 
 	site["root"] = root
-	site["trinket_node"] = trinket_node
+	site["trinket_node"] = null
+	site["body"] = body
+	site["head"] = head
+	site["lantern"] = lantern
+	site["lantern_light"] = lantern_light
 
 func _material(color: Color, roughness: float) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
@@ -467,6 +527,7 @@ func _material(color: Color, roughness: float) -> StandardMaterial3D:
 	return material
 
 func _clear_site_nodes() -> void:
+	close_reading(false)
 	for site in _sites:
 		var root = site.get("root")
 		if is_instance_valid(root):
@@ -476,58 +537,250 @@ func _clear_site_nodes() -> void:
 	_active_note_index = -1
 	_active_note_text = ""
 
-# --- Per-frame note / pickup / spotlight ---------------------------------
+# --- Per-frame reveal, teaser and reading --------------------------------
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _sites.is_empty() or _main == null:
 		return
 	var player_step := int(_main.get_step_count())
-	for i in _sites.size():
-		var site: Dictionary = _sites[i]
-		var root = site.get("root")
-		if is_instance_valid(root) and root is Node3D and root.is_inside_tree():
-			root.visible = _site_side_visible(site) \
-				and _is_in_spotlight(root.global_position)
-		if _trinkets and i == _trinket_site_index \
-				and not bool(site["trinket_taken"]) \
-				and is_instance_valid(root) and root is Node3D \
-				and root.is_inside_tree() \
-				and _site_side_visible(site) \
-				and absi(player_step - int(site["step"])) <= note_near_steps:
-			if _trinkets.equip_random():
-				site["trinket_taken"] = true
-				var node = site.get("trinket_node")
-				if is_instance_valid(node) and node is Node3D:
-					node.visible = false
-	_update_note(player_step)
+	_update_site_visibility(player_step)
+	if _read_cooldown > 0.0:
+		_read_cooldown = maxf(0.0, _read_cooldown - delta)
+	if _reading:
+		return
+	if player_step != _last_player_step:
+		_last_player_step = player_step
+		_still_time = 0.0
+		_candidate_index = -1
+	_update_teaser(player_step)
+	_update_reading_candidate(delta, player_step)
 
-func _update_note(player_step: int) -> void:
+func _update_site_visibility(player_step: int) -> void:
+	for site in _sites:
+		var root = site.get("root")
+		if not (root is Node3D) or not is_instance_valid(root) \
+				or not root.is_inside_tree():
+			continue
+		var near := absi(player_step - int(site["step"])) <= reveal_steps
+		root.visible = near and _site_side_visible(site)
+		var light = site.get("lantern_light")
+		if light is OmniLight3D and is_instance_valid(light):
+			(light as OmniLight3D).visible = root.visible
+
+func _update_teaser(player_step: int) -> void:
+	if _hud == null:
+		return
 	var best := -1
 	var best_distance := 1 << 30
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
-		var distance := player_step - int(site["step"])
-		if distance < -note_near_steps or distance > note_trail_steps:
+		var before := int(site["step"]) - player_step
+		var distance := absi(before)
+		if distance > teaser_steps and (before < 0 or before > read_distance_steps):
 			continue
 		if not _site_side_visible(site):
 			continue
-		if absi(distance) < best_distance:
-			best_distance = absi(distance)
+		if distance < best_distance:
+			best_distance = distance
 			best = i
 	if best < 0:
 		_active_note_index = -1
 		_active_note_text = ""
-		if _hud:
-			_hud.hide_note()
+		_hud.hide_note()
 		return
 	var site: Dictionary = _sites[best]
-	var text := str(site["note"])
 	_active_note_index = best
-	_active_note_text = text
-	# show_note is a no-op while the same note is visible, but it restores the
-	# note after a restart/debug teleport hid every HUD element.
+	var before := int(site["step"]) - player_step
+	if before >= 0 and before <= read_distance_steps \
+			and _looks_toward_site(site) and _looking_at_site(site):
+		_active_note_text = read_hint_text
+	elif absi(before) <= teaser_steps:
+		_active_note_text = str(site.get("teaser", ""))
+	else:
+		_active_note_index = -1
+		_active_note_text = ""
+		_hud.hide_note()
+		return
+	_hud.show_note(_active_note_text)
+
+func _update_reading_candidate(delta: float, player_step: int) -> void:
+	if _read_cooldown > 0.0:
+		_still_time = 0.0
+		_candidate_index = -1
+		return
+	var index := _read_candidate(player_step)
+	if index < 0:
+		_still_time = 0.0
+		_candidate_index = -1
+		return
+	var site: Dictionary = _sites[index]
+	if index != _candidate_index:
+		_candidate_index = index
+		_still_time = 0.0
+	if int(_main.get_state()) != 0:
+		_still_time = 0.0
+		return
+	if not _looks_toward_site(site):
+		_still_time = 0.0
+		return
+	if not _looking_at_site(site):
+		_still_time = 0.0
+		return
+	_still_time += delta
+	if _still_time >= read_stand_time:
+		_open_reading(index)
+
+func _read_candidate(player_step: int) -> int:
+	var best := -1
+	var best_distance := 1 << 30
+	for i in _sites.size():
+		var site: Dictionary = _sites[i]
+		var before := int(site["step"]) - player_step
+		if before < 0 or before > read_distance_steps:
+			continue
+		if not _site_side_visible(site):
+			continue
+		if before < best_distance:
+			best_distance = before
+			best = i
+	return best
+
+## The player must deliberately turn past the lane deadzone toward the side
+## the body sits on. Straight ahead and the opposite side never qualify.
+func _looks_toward_site(site: Dictionary) -> bool:
+	if _refs == null or _refs.player == null:
+		return false
+	var deadzone := 15.0
+	if _lanes:
+		deadzone = _lanes.lane_look_deadzone_deg
+	var yaw_deg := rad_to_deg(_refs.player.rotation.y)
+	if int(site["side"]) == 0:
+		return yaw_deg > deadzone
+	return yaw_deg < -deadzone
+
+func _looking_at_site(site: Dictionary) -> bool:
+	var root = site.get("root")
+	var camera: Camera3D = _refs.camera if _refs else null
+	if camera == null or not is_instance_valid(root) or not (root is Node3D):
+		return false
+	var to := (root as Node3D).global_position - camera.global_position
+	if to.length_squared() < 0.0001:
+		return false
+	var forward := -camera.global_transform.basis.z
+	return forward.dot(to.normalized()) >= read_look_dot
+
+func _open_reading(index: int) -> void:
+	if _reading or index < 0 or index >= _sites.size():
+		return
+	var site: Dictionary = _sites[index]
+	var root = site.get("root")
+	if not (root is Node3D) or not is_instance_valid(root):
+		return
+	_reading = true
+	_reading_index = index
+	_still_time = 0.0
+	_candidate_index = index
+	_pending_trinket_notice.clear()
+	site["searched"] = true
+	if _refs and _refs.reading_panel:
+		_refs.reading_panel.visible = true
+	if _refs and _refs.reading_text:
+		_refs.reading_text.text = str(site.get("note", ""))
+	_hide_other_notices()
+	_active_note_index = index
+	_active_note_text = str(site.get("note", ""))
+	_set_reading_effects(true)
+	if _trinkets and has_trinket_site(index) and not bool(site["trinket_taken"]):
+		var gained := _trinkets.equip_random(-1, false)
+		site["trinket_taken"] = true
+		if gained:
+			var trinket := _trinkets.get_active_trinket()
+			if trinket:
+				_pending_trinket_notice = {
+					"name": trinket.display_name,
+					"description": trinket.description,
+					"effect": trinket.get_effect_text(
+						_trinkets.get_active_state()),
+				}
+
+func _hide_other_notices() -> void:
 	if _hud:
-		_hud.show_note(text)
+		_hud.hide_note_immediately()
+	if _refs:
+		if _refs.slip_text:
+			_refs.slip_text.visible = false
+		if _refs.teleport_text:
+			_refs.teleport_text.visible = false
+		if _refs.treasure_notice:
+			_refs.treasure_notice.visible = false
+		if _refs.wind_notice:
+			_refs.wind_notice.visible = false
+		if _refs.wind_timer:
+			_refs.wind_timer.visible = false
+	if _whispers and _whispers.has_method("_hide_active"):
+		_whispers.call("_hide_active")
+
+func close_reading(show_pending_notice := true) -> void:
+	if not _reading:
+		return
+	_reading = false
+	_reading_index = -1
+	_still_time = 0.0
+	_candidate_index = -1
+	_read_cooldown = 0.35
+	if _refs and _refs.reading_panel:
+		_refs.reading_panel.visible = false
+	_set_reading_effects(false)
+	var pending := _pending_trinket_notice.duplicate()
+	_pending_trinket_notice.clear()
+	if show_pending_notice and not pending.is_empty() and _hud:
+		_hud.show_trinket_found(str(pending["name"]),
+			str(pending["description"]), str(pending["effect"]))
+
+## Probe hook: open this body's note as if the player had looked and waited.
+func debug_open_reading(index: int) -> bool:
+	if index < 0 or index >= _sites.size() or _reading:
+		return false
+	_open_reading(index)
+	return _reading
+
+func _set_reading_effects(enabled: bool) -> void:
+	if _refs == null:
+		return
+	if _refs.darkness:
+		_refs.darkness.set_reading_mode(enabled, reading_darkness_scale,
+			reading_pulse_scale, reading_audio_pitch)
+	if _refs.stamina:
+		_refs.stamina.set_reading_mode(enabled, reading_stamina_regen_scale,
+			reading_audio_pitch)
+
+func _on_step_started(step_count: int) -> void:
+	_close_reading_for_event()
+	_last_player_step = step_count
+	_still_time = 0.0
+
+func _on_step_taken(step_count: int) -> void:
+	_close_reading_for_event()
+	_last_player_step = step_count
+	_still_time = 0.0
+
+func _on_restarted(_at_checkpoint: bool, _step: int) -> void:
+	_close_reading_for_event(false)
+	_last_player_step = -1
+	_still_time = 0.0
+
+func _on_caught() -> void:
+	_close_reading_for_event(false)
+
+func _on_shrine_entered(_step: int, _cube_x: float) -> void:
+	_close_reading_for_event(false)
+
+func _on_safety_warning() -> void:
+	_close_reading_for_event(false)
+
+func _close_reading_for_event(show_pending_notice := true) -> void:
+	if _reading:
+		close_reading(show_pending_notice)
 
 func _site_side_visible(site: Dictionary) -> bool:
 	var fork_index := int(site["fork_index"])
@@ -551,11 +804,47 @@ func get_site_count() -> int:
 func get_trinket_site_index() -> int:
 	return _trinket_site_index
 
+func get_note_count() -> int:
+	return _notes.size()
+
+func get_note_text(index: int) -> String:
+	if index < 0 or index >= _notes.size():
+		return ""
+	return str(_notes[index].get("text", ""))
+
+func get_note_teaser(index: int) -> String:
+	if index < 0 or index >= _notes.size():
+		return ""
+	return str(_notes[index].get("teaser", ""))
+
 func get_notes() -> Array[String]:
-	return _notes
+	var texts: Array[String] = []
+	for entry in _notes:
+		texts.append(str(entry.get("text", "")))
+	return texts
 
 func get_active_note_text() -> String:
 	return _active_note_text
+
+func is_reading() -> bool:
+	return _reading
+
+func get_reading_index() -> int:
+	return _reading_index
+
+func get_still_time() -> float:
+	return _still_time
+
+func get_candidate_index() -> int:
+	return _candidate_index
+
+func get_site_world_position(index: int) -> Vector3:
+	if index < 0 or index >= _sites.size():
+		return Vector3.ZERO
+	var root = _sites[index].get("root")
+	if root is Node3D and is_instance_valid(root):
+		return (root as Node3D).global_position
+	return Vector3.ZERO
 
 func has_trinket_site(index: int) -> bool:
 	return index == _trinket_site_index

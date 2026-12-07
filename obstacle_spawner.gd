@@ -154,6 +154,11 @@ func _ready() -> void:
 	_context.spotlight = _refs.spotlight
 	_context.wind_notice = _refs.wind_notice
 	_context.wind_timer = _refs.wind_timer
+	if _refs.has_method("is_notice_priority_active"):
+		_context.notices_blocked = Callable(_refs, "is_notice_priority_active")
+	if _refs.has_method("on_safety_warning"):
+		_context.safety_warning = Callable(_refs, "on_safety_warning")
+		_context.safety_clear = Callable(_refs, "on_safety_clear")
 	_context.fork = _fork
 	_context.is_step_wet = _section.is_step_wet
 	_context.is_step_wet_for_side = _section.is_step_wet_for_side
@@ -1019,5 +1024,17 @@ func rebuild_loaded_fork_counts() -> void:
 func is_step_reserved(step: int) -> bool:
 	for reserved in _reserved_ranges:
 		if step >= reserved.x and step <= reserved.y:
+			return true
+	return false
+
+## Calm-content query: is any obstacle reservation within `radius` steps of
+## this step? Uses the live spawned set, so it includes landing relocations.
+func has_obstacle_within(step: int, radius: int) -> bool:
+	var pad := maxi(0, radius)
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle):
+			continue
+		var reserved := obstacle.get_reserved_range()
+		if step + pad >= reserved.x and step - pad <= reserved.y:
 			return true
 	return false
