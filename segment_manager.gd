@@ -51,7 +51,15 @@ enum SplitSide { LEFT, RIGHT }
 @export var split_min_spacing := 150
 ## Each branch leaves the landing at this angle.
 @export_range(10.0, 45.0, 0.5) var split_angle_degrees := 35.0
+## Nominal outer reference for each arch. The two inner columns move toward
+## each other by `split_middle_gap`; the arch center is derived from both posts.
 @export var split_arch_offset_x := 2.0
+## Clear gap between the two central archway columns. Smaller than before, so
+## both side passages/archway entrances become wider.
+@export var split_middle_gap := 0.24
+## Extra clearance beyond one full stair width inside each archway.
+@export var split_passage_margin := 0.2
+@export var split_post_width := 0.34
 @export var split_landing_width := 7.2
 @export var split_landing_depth_steps := 3.2
 ## Visual-only steps shown through each archway before the choice.
@@ -374,6 +382,34 @@ func get_split_arch_energy(index: int, side: int) -> float:
 		return (material as StandardMaterial3D).emission_energy_multiplier
 	return 0.0
 
+func _split_arch_outer_x() -> float:
+	return split_arch_offset_x + Stairs.STEP_WIDTH * 0.5 + 0.18
+
+func _split_arch_inner_x() -> float:
+	return split_middle_gap * 0.5 + split_post_width * 0.5
+
+func _split_arch_center_x(side: int) -> float:
+	var side_sign := -1.0 if clampi(side, 0, 1) == SplitSide.LEFT else 1.0
+	return side_sign * (_split_arch_outer_x() + _split_arch_inner_x()) * 0.5
+
+## Geometry queried by probes and used to keep previews/branches aligned with
+## the widened archway opening.
+func get_split_arch_geometry(index: int, side: int) -> Dictionary:
+	var side_sign := -1.0 if clampi(side, 0, 1) == SplitSide.LEFT else 1.0
+	var outer := _split_arch_outer_x()
+	var inner := _split_arch_inner_x()
+	var center := (outer + inner) * 0.5
+	var opening := (outer - split_post_width * 0.5) \
+		- (inner + split_post_width * 0.5)
+	return {
+		"outer_x": side_sign * outer,
+		"inner_x": side_sign * inner,
+		"center_x": side_sign * center,
+		"opening": opening,
+		"middle_gap": split_middle_gap,
+		"passage_margin": split_passage_margin,
+	}
+
 ## Planned world target of the segment just after a split's archway.
 func get_split_world_target(index: int, side: int) -> Transform3D:
 	if index < 0 or index >= _split_landings.size():
@@ -389,7 +425,7 @@ func get_split_world_target(index: int, side: int) -> Transform3D:
 	var landing_angle := _segment_angles[split_index]
 	var landing_origin := _segment_origins[split_index]
 	var branch_origin := landing_origin + Basis(Vector3.UP, landing_angle) \
-		* Vector3(side_sign * split_arch_offset_x, Stairs.STEP_HEIGHT,
+		* Vector3(_split_arch_center_x(side), Stairs.STEP_HEIGHT,
 			-Stairs.STEP_DEPTH)
 	var branch_angle := landing_angle - side_sign * deg_to_rad(split_angle_degrees)
 	var segment: Dictionary = _segments[after_index]
@@ -428,7 +464,7 @@ func get_split_step_world(index: int, side: int, step: int) -> Vector3:
 	var landing_angle := _segment_angles[split_index]
 	var landing_origin := _segment_origins[split_index]
 	var branch_origin := landing_origin + Basis(Vector3.UP, landing_angle) \
-		* Vector3(side_sign * split_arch_offset_x, Stairs.STEP_HEIGHT,
+		* Vector3(_split_arch_center_x(side), Stairs.STEP_HEIGHT,
 			-Stairs.STEP_DEPTH)
 	var branch_angle := landing_angle - side_sign * deg_to_rad(split_angle_degrees)
 	var start := int(_segments[after_index]["start"])
@@ -1161,7 +1197,7 @@ func _generate_geometry_all() -> void:
 			if choice >= 0:
 				var side_sign := -1.0 if choice == SplitSide.LEFT else 1.0
 				origin = landing_origin + Basis(Vector3.UP, landing_angle) \
-					* Vector3(side_sign * split_arch_offset_x,
+					* Vector3(_split_arch_center_x(choice),
 						Stairs.STEP_HEIGHT, -Stairs.STEP_DEPTH)
 				angle = landing_angle \
 					- side_sign * deg_to_rad(split_angle_degrees)
@@ -1494,7 +1530,9 @@ func _build_split_landing(index: int, root: Node3D) -> void:
 	var arch_base_y := 0.3
 	for side in 2:
 		var side_sign := -1.0 if side == SplitSide.LEFT else 1.0
-		var center_x := side_sign * split_arch_offset_x
+		var center_x := _split_arch_center_x(side)
+		var inner_x := side_sign * _split_arch_inner_x()
+		var outer_x := side_sign * _split_arch_outer_x()
 		var arch_material := StandardMaterial3D.new()
 		arch_material.albedo_color = arch_color
 		arch_material.roughness = 0.9
@@ -1502,21 +1540,23 @@ func _build_split_landing(index: int, root: Node3D) -> void:
 		arch_material.emission = arch_lit_emission
 		arch_material.emission_energy_multiplier = 0.0
 		materials.append(arch_material)
-		for post_side: float in [-1.0, 1.0]:
+		var post_index := 0
+		for post_x in [inner_x, outer_x]:
 			var post_mesh := BoxMesh.new()
-			post_mesh.size = Vector3(0.34, arch_height, 0.42)
+			post_mesh.size = Vector3(split_post_width, arch_height, 0.42)
 			post_mesh.material = arch_material
 			var post := MeshInstance3D.new()
 			post.name = "SplitPost%s%s" % [
 				"L" if side == SplitSide.LEFT else "R",
-				"L" if post_side < 0.0 else "R"]
+				"I" if post_index == 0 else "O"]
 			post.mesh = post_mesh
-			post.position = Vector3(
-				center_x + post_side * (Stairs.STEP_WIDTH * 0.5 + 0.18),
+			post.position = Vector3(post_x,
 				arch_base_y + arch_height * 0.5, arch_z)
 			root.add_child(post)
+			post_index += 1
+		var span := _split_arch_outer_x() - _split_arch_inner_x()
 		var beam_mesh := BoxMesh.new()
-		beam_mesh.size = Vector3(Stairs.STEP_WIDTH + 0.2, 0.36, 0.52)
+		beam_mesh.size = Vector3(span + 0.2, 0.36, 0.52)
 		beam_mesh.material = arch_material
 		var beam := MeshInstance3D.new()
 		beam.name = "SplitBeam%s" % ("L" if side == SplitSide.LEFT else "R")
@@ -1524,7 +1564,7 @@ func _build_split_landing(index: int, root: Node3D) -> void:
 		beam.position = Vector3(center_x, arch_base_y + arch_height, arch_z)
 		root.add_child(beam)
 		var roof_mesh := BoxMesh.new()
-		roof_mesh.size = Vector3(Stairs.STEP_WIDTH + 0.4, 0.24, 0.9)
+		roof_mesh.size = Vector3(span + 0.4, 0.24, 0.9)
 		roof_mesh.material = arch_material
 		var roof := MeshInstance3D.new()
 		roof.name = "SplitRoof%s" % ("L" if side == SplitSide.LEFT else "R")
@@ -1546,7 +1586,7 @@ func _build_split_previews(index: int, root: Node3D) -> void:
 		var preview_root := Node3D.new()
 		preview_root.name = "SplitPreview%s" % (
 			"L" if side == SplitSide.LEFT else "R")
-		preview_root.position = Vector3(side_sign * split_arch_offset_x,
+		preview_root.position = Vector3(_split_arch_center_x(side),
 			Stairs.STEP_HEIGHT, -Stairs.STEP_DEPTH)
 		preview_root.rotation.y = -side_sign * theta
 		preview_root.set_meta("split_preview_root", true)
