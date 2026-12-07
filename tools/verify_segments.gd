@@ -46,6 +46,7 @@ func _ready() -> void:
 	_check_full_run_loading()
 	await _check_reload_consistency()
 	_check_teleport_loading()
+	await _check_turns()
 	await _check_checkpoint_loading()
 	_check_knockback_floor()
 	await _check_bottom_restart_loading()
@@ -154,6 +155,11 @@ func _check_ownership() -> void:
 
 func _check_streamed_sites(roots: Array) -> void:
 	var loaded := _segments.get_loaded_segment_indices()
+	var world := _segments.get_world()
+	var player := _main.get_node("Player") as Node3D
+	_expect(world != null, "no World root")
+	_expect(world != null and not world.is_ancestor_of(player),
+		"player is under the World root")
 	for site in _shrine.get_sites():
 		var index := _segment_index_for_step(int(site["step"]))
 		var root = site.get("root")
@@ -161,6 +167,13 @@ func _check_streamed_sites(roots: Array) -> void:
 			_expect(root is Node3D and is_instance_valid(root) \
 				and root.get_parent() == roots[index],
 				"loaded shrine %d is not owned by its segment" % int(site["step"]))
+			var cube = site.get("cube")
+			var step_node := _stairs.get_step_node(int(site["step"]))
+			if cube is Node3D and is_instance_valid(cube) \
+					and step_node and step_node.is_inside_tree():
+				_expect(absf((cube as Node3D).global_position.z \
+					- step_node.global_position.z) < 0.05,
+					"shrine %d does not sit on its stairs" % int(site["step"]))
 		else:
 			_expect(root == null, "unloaded shrine %d still has nodes"
 				% int(site["step"]))
@@ -171,6 +184,11 @@ func _check_streamed_sites(roots: Array) -> void:
 			_expect(root is Node3D and is_instance_valid(root) \
 				and root.get_parent() == roots[index],
 				"loaded remain %d is not owned by its segment" % int(site["step"]))
+			var step_node := _stairs.get_step_node(int(site["step"]))
+			if root is Node3D and step_node and step_node.is_inside_tree():
+				_expect(absf((root as Node3D).global_position.z \
+					- step_node.global_position.z) < 0.05,
+					"remain %d does not sit on its stairs" % int(site["step"]))
 		else:
 			_expect(root == null, "unloaded remain %d still has nodes"
 				% int(site["step"]))
@@ -253,6 +271,74 @@ func _check_teleport_loading() -> void:
 			roots.append(_segments.get_segment_root(i))
 		_check_streamed_sites(roots)
 
+func _check_turns() -> void:
+	var turns := _segments.get_turn_landing_indices()
+	_expect(not turns.is_empty(), "no turn landings were planned")
+	var turn_report: Array[String] = []
+	for index in turns:
+		turn_report.append("%d:%+.1f" % [index,
+			_segments.get_turn_delta_degrees(index)])
+	_lines.append("INFO turns %s" % str(turn_report))
+	var same_direction := 0.0
+	for index in turns:
+		var delta := _segments.get_turn_delta_degrees(index)
+		_expect(absf(absf(delta) - 35.0) < 0.5,
+			"turn %d is not about 35 degrees" % index)
+		if signf(delta) != signf(same_direction):
+			same_direction = 0.0
+		same_direction += delta
+		_expect(absf(same_direction) <= 90.001,
+			"turn %d exceeded 90 degrees in one direction" % index)
+	for index in turns:
+		var segment: Dictionary = _segments.get_segments()[index]
+		var start := int(segment["start"])
+		_place_step(start - 2)
+		_segments.call("_update_loaded", true)
+		_segments.call("_sync_world_for_step", start - 2, false)
+		var root := _segments.get_segment_root(index)
+		var before_dir := -root.global_transform.basis.z
+		var planned := absf(_segments.get_turn_delta_degrees(index))
+		var before_degrees := rad_to_deg(before_dir.angle_to(
+			Vector3(0.0, 0.0, -1.0)))
+		_expect(absf(before_degrees - planned) < 1.5,
+			"turn %d is not visible before the landing" % index)
+		var player := _main.get_node("Player") as Node3D
+		var feet := player.get_node("Feet") as Node3D
+		var head := player.get_node("Head") as Node3D
+		var feet_local := feet.transform
+		var head_local := head.transform
+		_place_step(start)
+		_segments.call("_on_step_taken", start)
+		await _wait(ceili(_segments.turn_duration * 60.0) + 8)
+		_expect(not _segments.is_turning(), "turn %d did not finish" % index)
+		_expect(absf(player.rotation.y) < 0.001,
+			"player is not facing straight after turn %d" % index)
+		_expect(feet.transform.is_equal_approx(feet_local),
+			"feet changed relative to player at turn %d" % index)
+		_expect(head.transform.is_equal_approx(head_local),
+			"camera changed relative to player at turn %d" % index)
+		var after_dir := -root.global_transform.basis.z
+		_expect(after_dir.dot(Vector3(0.0, 0.0, -1.0)) > 0.999,
+			"segment %d does not face straight after its turn" % index)
+		for obstacle in _spawner.get_spawned():
+			if obstacle.step_number >= start - 3 \
+					and obstacle.step_number <= start + 5:
+				_expect(false, "obstacle active on turn landing %d" % start)
+	# Teleport into the middle of a turned segment.
+	var target_index := turns[turns.size() - 1]
+	var target_segment: Dictionary = _segments.get_segments()[target_index]
+	var target_step := int(target_segment["start"]) + 8
+	_place_step(target_step)
+	_segments.call("_update_loaded", true)
+	_segments.call("_sync_world_for_step", target_step, false)
+	var target_root := _segments.get_segment_root(target_index)
+	_expect((-target_root.global_transform.basis.z).dot(
+		Vector3(0.0, 0.0, -1.0)) > 0.999,
+		"teleport into turned segment is not straight")
+	var player := _main.get_node("Player") as Node3D
+	_expect(absf(player.rotation.y) < 0.001,
+		"teleport into turned segment does not face forward")
+
 func _check_checkpoint_loading() -> void:
 	_place_step(470)
 	_main.call("_on_checkpoint_restart", 470)
@@ -260,6 +346,14 @@ func _check_checkpoint_loading() -> void:
 	_place_step(470)
 	_segments.call("_update_loaded", true)
 	_assert_loaded(470)
+	var root := _segments.get_segment_root(
+		_segments.get_current_segment_index())
+	_expect((-root.global_transform.basis.z).dot(
+		Vector3(0.0, 0.0, -1.0)) > 0.999,
+		"checkpoint restart is not straight in a turned segment")
+	var player := _main.get_node("Player") as Node3D
+	_expect(absf(player.rotation.y) < 0.001,
+		"checkpoint restart player is not facing forward")
 	_check_landing_clearance()
 
 func _check_bottom_restart_loading() -> void:

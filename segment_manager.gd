@@ -25,6 +25,13 @@ const Stairs := preload("res://stairs.gd")
 ## validation can inspect the run. Normal play keeps only current/prev/next.
 @export var stream_all_content_for_debug := false
 
+@export_group("Turns")
+## Every Nth landing is a turn landing.
+@export var turn_landing_every := 2
+@export var turn_angle_degrees := 35.0
+@export var max_same_direction_degrees := 90.0
+@export var turn_duration := 0.6
+
 @export_group("Landing geometry")
 @export var landing_width := 4.2
 @export var landing_depth_steps := 2.0
@@ -48,8 +55,16 @@ var _fork: ForkManager
 var _shrine: Shrine
 var _remains: Node
 
+var _world: Node3D
 var _segments: Array[Dictionary] = []
 var _roots: Array[Node3D] = []
+var _segment_angles: Array[float] = []
+var _segment_origins: Array[Vector3] = []
+var _turn_deltas: Array[float] = []
+var _world_segment := -1
+var _turn_tween: Tween
+var _turning := false
+var _run_seed := 0
 var _loaded: Dictionary = {}
 var _loaded_indices: Array[int] = []
 var _current_index := -1
@@ -59,6 +74,12 @@ var _hidden_landing_steps: Array[int] = []
 var _moved_obstacles: Array[String] = []
 
 func _ready() -> void:
+	_world = Node3D.new()
+	_world.name = "World"
+	add_child(_world)
+	var floor_node := get_parent().get_node_or_null("Floor") as Node3D
+	if floor_node:
+		floor_node.reparent(_world, true)
 	_refs = get_node_or_null(refs_path) as GameRefs
 	_stairs = get_node_or_null(stairs_path) as Stairs
 	_spawner = get_node_or_null(spawner_path)
@@ -75,6 +96,7 @@ func _process(_delta: float) -> void:
 	if not _built:
 		return
 	_update_loaded()
+	_sync_world_for_step(_stairs.get_player_step(), false)
 	var spotlight := _refs.spotlight if _refs else null
 	for index in _loaded_indices:
 		var root := _roots[index]
@@ -83,7 +105,8 @@ func _process(_delta: float) -> void:
 		root.visible = Lighting.is_in_spotlight(spotlight,
 			root.global_position + Vector3(0.0, arch_height * 0.5, -0.2))
 
-func _on_obstacles_planned(_seed_value: int, from_step: int) -> void:
+func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
+	_run_seed = seed_value
 	var first := int(_spawner.first_step) if _spawner else 55
 	if from_step <= first:
 		_build_segments()
@@ -107,7 +130,7 @@ func begin_obstacle_planning() -> void:
 	_planning_all_roots = true
 	for root in _roots:
 		if root and not root.is_inside_tree():
-			add_child(root)
+			_world.add_child(root)
 
 func _end_obstacle_planning() -> void:
 	if not _planning_all_roots:
@@ -119,17 +142,104 @@ func _end_obstacle_planning() -> void:
 			continue
 		if _loaded.has(index):
 			if not root.is_inside_tree():
-				add_child(root)
+				_world.add_child(root)
 		elif root.is_inside_tree():
-			remove_child(root)
+			_world.remove_child(root)
 
-func _on_step_taken(_step: int) -> void:
-	if _built:
-		_update_loaded()
+func _on_step_taken(step: int) -> void:
+	if not _built:
+		return
+	_update_loaded()
+	_sync_world_for_step(step, true)
 
 func _on_restarted(_from_checkpoint: bool, _checkpoint_step: int) -> void:
-	if _built:
-		_update_loaded()
+	if not _built:
+		return
+	if _turn_tween and _turn_tween.is_valid():
+		_turn_tween.kill()
+	_turning = false
+	_update_loaded()
+	_sync_world_for_step(_stairs.get_player_step(), false)
+
+func _plan_turns(count: int) -> void:
+	_segment_angles.clear()
+	_segment_origins.clear()
+	_turn_deltas.clear()
+	if count <= 0:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _run_seed ^ 0x51A7C3
+	var angle := deg_to_rad(turn_angle_degrees)
+	var same_direction := 0.0
+	_segment_angles.append(0.0)
+	_segment_origins.append(Vector3.ZERO)
+	_turn_deltas.append(0.0)
+	for i in range(1, count):
+		var delta := 0.0
+		if turn_landing_every > 0 and i % turn_landing_every == 0:
+			var direction := -1.0 if rng.randi_range(0, 1) == 0 else 1.0
+			if same_direction * direction < 0.0:
+				same_direction = 0.0
+			var proposed := direction * angle
+			if absf(same_direction + proposed) \
+					> deg_to_rad(max_same_direction_degrees):
+				proposed = -proposed
+				same_direction = 0.0
+			delta = proposed
+			same_direction += delta
+		_segment_angles.append(_segment_angles[i - 1] + delta)
+		_turn_deltas.append(delta)
+		var previous: Dictionary = _segments[i - 1]
+		var length := int(previous["end"]) - int(previous["start"]) + 1
+		var forward := Basis(Vector3.UP, _segment_angles[i - 1]) \
+			* Vector3(0.0, float(length) * Stairs.STEP_HEIGHT,
+				-float(length) * Stairs.STEP_DEPTH)
+		_segment_origins.append(_segment_origins[i - 1] + forward)
+
+func _world_target_for(index: int) -> Transform3D:
+	var segment: Dictionary = _segments[index]
+	var p := Vector3(0.0,
+		(float(segment["start"]) - 1.0) * Stairs.STEP_HEIGHT,
+		-(float(segment["start"]) - 1.0) * Stairs.STEP_DEPTH)
+	var basis := Basis(Vector3.UP, -_segment_angles[index])
+	return Transform3D(basis, p - basis * _segment_origins[index])
+
+func _sync_world_for_step(step: int, animate: bool) -> void:
+	var index := _segment_index_for_step(step)
+	if index < 0 or _turning or index == _world_segment:
+		return
+	var target := _world_target_for(index)
+	if animate and absf(_turn_deltas[index]) > 0.0001 \
+			and step >= int(_segments[index]["start"]) \
+			and step <= int(_segments[index]["start"]) + 1:
+		_begin_turn(target, index)
+	else:
+		_set_world_transform(target)
+		_world_segment = index
+
+func _begin_turn(target: Transform3D, index: int) -> void:
+	if _turn_tween and _turn_tween.is_valid():
+		_turn_tween.kill()
+	var start := _world.transform
+	_turning = true
+	_world_segment = index
+	_turn_tween = create_tween()
+	_turn_tween.tween_method(_set_world_interpolated.bind(start, target),
+		0.0, 1.0, turn_duration)
+	_turn_tween.tween_callback(_finish_turn)
+
+func _set_world_interpolated(t: float, start: Transform3D,
+		target: Transform3D) -> void:
+	_world.transform = start.interpolate_with(target, t)
+
+func _finish_turn() -> void:
+	_turning = false
+
+func _set_world_transform(target: Transform3D) -> void:
+	if _turn_tween and _turn_tween.is_valid():
+		_turn_tween.kill()
+	_turning = false
+	_world.transform = target
 
 # --- Build ---------------------------------------------------------------
 
@@ -154,6 +264,10 @@ func _build_segments() -> void:
 	_loaded.clear()
 	_loaded_indices.clear()
 	_moved_obstacles.clear()
+	_world_segment = -1
+	_turning = false
+	if _world:
+		_world.transform = Transform3D()
 	_built = false
 	var desired_count := _segment_count()
 	if desired_count < 1:
@@ -173,6 +287,7 @@ func _build_segments() -> void:
 			"end": seg_end,
 			"landing": landing,
 		})
+	_plan_turns(count)
 	_relocate_obstacles_for_landings()
 	if _spawner:
 		_spawner.capture_plan_entries()
@@ -181,6 +296,8 @@ func _build_segments() -> void:
 		var seg_start := int(_segments[i]["start"])
 		var landing := int(_segments[i]["landing"])
 		var root := _build_segment_root(i, seg_start, landing)
+		root.position = _segment_origins[i]
+		root.rotation.y = _segment_angles[i]
 		_roots.append(root)
 	if _stairs:
 		_stairs.adopt_segment_steps(_roots, _segments)
@@ -188,6 +305,8 @@ func _build_segments() -> void:
 		_remains.detach_all_sites()
 	_built = true
 	_update_loaded(true)
+	_world_segment = -1
+	_sync_world_for_step(_stairs.get_player_step(), false)
 
 func _segment_count() -> int:
 	var min_count := ceili(float(Stairs.STEP_COUNT) \
@@ -421,7 +540,7 @@ func _clear_roots() -> void:
 		for step in _hidden_landing_steps:
 			_stairs.show_step(step)
 		_hidden_landing_steps.clear()
-		_stairs.reclaim_segment_steps()
+		_stairs.reclaim_segment_steps(_segments, _roots)
 	if _section:
 		_section.clear_fixed_obstacles()
 	if _shrine:
@@ -432,7 +551,7 @@ func _clear_roots() -> void:
 		# Register the prebuilt root with the tree so its rendering resources
 		# are released cleanly when the queued deletion runs.
 		if not root.is_inside_tree():
-			add_child(root)
+			_world.add_child(root)
 		root.queue_free()
 	_roots.clear()
 	_loaded.clear()
@@ -469,7 +588,7 @@ func _update_loaded(force := false) -> void:
 			_unload_segment_content(index)
 			var old_root := _roots[index]
 			if old_root and old_root.is_inside_tree():
-				remove_child(old_root)
+				_world.remove_child(old_root)
 		var previous := _loaded.duplicate()
 		_loaded_indices = desired
 		_loaded.clear()
@@ -477,7 +596,7 @@ func _update_loaded(force := false) -> void:
 			_loaded[index] = true
 			var root := _roots[index]
 			if root and not root.is_inside_tree():
-				add_child(root)
+				_world.add_child(root)
 			if not previous.has(index):
 				_load_segment_content(index)
 		var from_step := int(_segments[desired[0]]["start"])
@@ -597,3 +716,26 @@ func get_current_segment_index() -> int:
 
 func get_moved_obstacles() -> Array[String]:
 	return _moved_obstacles
+
+func get_turn_landing_indices() -> Array[int]:
+	var result: Array[int] = []
+	for i in _turn_deltas.size():
+		if absf(_turn_deltas[i]) > 0.0001:
+			result.append(i)
+	return result
+
+func get_segment_angle_degrees(index: int) -> float:
+	if index < 0 or index >= _segment_angles.size():
+		return 0.0
+	return rad_to_deg(_segment_angles[index])
+
+func get_turn_delta_degrees(index: int) -> float:
+	if index < 0 or index >= _turn_deltas.size():
+		return 0.0
+	return rad_to_deg(_turn_deltas[index])
+
+func is_turning() -> bool:
+	return _turning
+
+func get_world() -> Node3D:
+	return _world

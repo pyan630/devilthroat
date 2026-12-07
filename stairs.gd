@@ -63,6 +63,9 @@ func adopt_segment_steps(roots: Array[Node3D],
 		var root := roots[i]
 		if root == null:
 			continue
+		var straight_origin := Vector3(0.0,
+			(float(segments[i]["start"]) - 1.0) * STEP_HEIGHT,
+			-(float(segments[i]["start"]) - 1.0) * STEP_DEPTH)
 		for step in range(int(segments[i]["start"]),
 				int(segments[i]["end"]) + 1):
 			var node := get_step_node(step)
@@ -70,21 +73,23 @@ func adopt_segment_steps(roots: Array[Node3D],
 				continue
 			var world := node.position
 			node.reparent(root, false)
-			node.position = world - root.position
+			node.position = world - straight_origin
 
 ## Bring all steps back under Stairs before segment roots are destroyed.
-func reclaim_segment_steps() -> void:
-	for node in _steps:
-		if not is_instance_valid(node):
-			continue
-		var parent := node.get_parent()
-		if parent == self:
-			continue
-		var world := node.position
-		if parent is Node3D:
-			world += (parent as Node3D).position
-		node.reparent(self, false)
-		node.position = world
+func reclaim_segment_steps(segments: Array[Dictionary] = [],
+		roots: Array[Node3D] = []) -> void:
+	for i in mini(segments.size(), roots.size()):
+		var straight_origin := Vector3(0.0,
+			(float(segments[i]["start"]) - 1.0) * STEP_HEIGHT,
+			-(float(segments[i]["start"]) - 1.0) * STEP_DEPTH)
+		for step in range(int(segments[i]["start"]),
+				int(segments[i]["end"]) + 1):
+			var node := get_step_node(step)
+			if node == null:
+				continue
+			var local := node.position
+			node.reparent(self, false)
+			node.position = straight_origin + local
 
 ## Restrict the drawn stair window to the segment range currently in memory.
 func set_loaded_step_range(from_step: int, to_step: int) -> void:
