@@ -128,6 +128,10 @@ var _gap_ranges: Array[Vector2i] = []
 var _frozen := false
 ## fork index -> {"left": count, "right": count}
 var _fork_obstacle_counts: Dictionary = {}
+## Split-path obstacle plans. They are planned for both sides but stay entries
+## until the player chooses an archway; only the chosen side is instantiated.
+var _split_plan_entries: Dictionary = {}
+var _committed_split_wet_steps: Array[int] = []
 
 func _ready() -> void:
 	_rng.randomize()
@@ -189,6 +193,10 @@ func _cache_scene_info() -> void:
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
 		return
+	# The split landing must be known before the obstacle plan so its two paths
+	# can get their own plans. Geometry origins are filled in by SegmentManager.
+	if _segments and _segments.has_method("prepare_split"):
+		_segments.prepare_split(run_seed)
 	if from_step > first_step and _segments:
 		_segments.begin_obstacle_planning()
 	var parent := get_node_or_null(spawn_parent_path)
@@ -222,6 +230,8 @@ func _spawn_from(from_step: int) -> void:
 
 	# Fork paths have their own safe/risky rules and stay inside their path.
 	_spawn_fork_obstacles(parent, from_step)
+	# Split paths are planned as entries only; either side may be chosen.
+	_plan_split_obstacles()
 	_rebuild_fork_counts()
 
 	# Wake the obstacles that are already close to the player (a checkpoint reroll
@@ -568,6 +578,209 @@ func _place_fork_obstacle(scene: PackedScene, step: int, side: int,
 	_spawned.append(obstacle)
 	_reserved_ranges.append(obstacle.get_reserved_range())
 
+# --- Split paths ----------------------------------------------------------
+
+## Plan both split paths as lightweight entries. Nothing is instantiated until
+## the player picks an archway, so the untaken path never carries obstacles.
+func _plan_split_obstacles() -> void:
+	_split_plan_entries.clear()
+	if _segments == null or not _segments.has_split_plan():
+		return
+	var plan: Dictionary = _segments.get_split_plan()
+	if plan.is_empty():
+		return
+	var landing := int(plan["landing"])
+	var rejoin := int(plan["rejoin"])
+	var turn := int(plan["turn"])
+	var safe_side := int(plan.get("safe_side", -1))
+	for side: int in [0, 1]:
+		var risky: bool = side != safe_side
+		var spacing_min := _segments.split_risky_spacing_min if risky \
+			else _segments.split_safe_spacing_min
+		var spacing_max := _segments.split_risky_spacing_max if risky \
+			else _segments.split_safe_spacing_max
+		var types: Array[String] = []
+		if risky:
+			types.assign(_segments.split_risky_obstacle_types)
+		else:
+			types.assign(_segments.split_safe_obstacle_types)
+		_split_plan_entries[side] = _plan_split_path(landing, rejoin, turn,
+			side, spacing_min, spacing_max, types, risky)
+
+func _plan_split_path(landing: int, rejoin: int, turn: int, side: int,
+		spacing_min: int, spacing_max: int, types: Array[String],
+		risky: bool) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var entry_clear := maxi(0, _segments.split_path_entry_clear)
+	var exit_clear := maxi(0, _segments.split_path_exit_clear)
+	var min_gap := maxi(0, _segments.split_path_min_gap)
+	var first := landing + 1 + entry_clear
+	var last := rejoin - 1 - exit_clear
+	var step := first
+	var last_name := ""
+	while step <= last:
+		if step == turn \
+				or _segments.is_range_near_landing(Vector2i(step, step)):
+			step += 1
+			continue
+		var preferred := ""
+		var low := maxi(1, spacing_min)
+		var high := maxi(low, spacing_max)
+		var spacing := _rng.randi_range(low, high)
+		if risky and _rng.randf() < _segments.split_risky_combo_chance:
+			if last_name == "wet_step":
+				spacing = 2
+				preferred = "gap"
+			elif last_name == "wind_gust":
+				spacing = mini(4, spacing)
+				preferred = "small_sliding_rock"
+		var pick := _pick_split_scene(side, step, types, last_name, first,
+			last, turn, entries, min_gap, preferred)
+		if pick.is_empty():
+			step += 1
+			continue
+		var scene: PackedScene = pick["scene"]
+		var reserved: Vector2i = pick["reserved"]
+		var entry := {
+			"scene_path": scene.resource_path,
+			"step": step,
+			"path_side": -1,
+			"target_lane": -1,
+			"reserved": reserved,
+			"split_side": side,
+			"split_stretch": 0 if step < turn else 1,
+		}
+		if _scene_name(scene) == "small_sliding_rock":
+			entry["target_lane"] = _rng.randi_range(0, 2)
+		entries.append(entry)
+		last_name = _scene_name(scene)
+		step += spacing
+	return entries
+
+func _pick_split_scene(side: int, step: int, types: Array[String],
+		last_name: String, first: int, last: int, turn: int,
+		entries: Array[Dictionary], min_gap: int,
+		preferred := "") -> Dictionary:
+	var candidates: Array[Dictionary] = []
+	for type_name in types:
+		var scene := _scene_for_name(str(type_name))
+		if scene == null:
+			continue
+		var info: Dictionary = _scene_info.get(scene.resource_path, {})
+		if info.is_empty():
+			continue
+		if int(info["min_step"]) > step:
+			continue
+		var scene_name := _scene_name(scene)
+		if scene_name == last_name:
+			continue
+		var reserved := Vector2i(step + int(info["low"]),
+			step + int(info["high"]))
+		if reserved.x < first or reserved.y > last:
+			continue
+		if reserved.x <= turn + 1 and reserved.y >= turn - 1:
+			continue
+		if _segments.is_range_near_landing(reserved):
+			continue
+		if scene_name == "wind_gust" and _wind_too_close(step):
+			continue
+		if _split_entries_blocked(entries, scene_name, step, reserved,
+				min_gap):
+			continue
+		candidates.append({
+			"scene": scene,
+			"reserved": reserved,
+			"info": info,
+		})
+	if candidates.is_empty():
+		return {}
+	if not preferred.is_empty():
+		for candidate in candidates:
+			if _scene_name(candidate["scene"]) == preferred:
+				return candidate
+	return candidates[_rng.randi_range(0, candidates.size() - 1)]
+
+func _split_entries_blocked(entries: Array[Dictionary], scene_name: String,
+		step: int, reserved: Vector2i, min_gap: int) -> bool:
+	for entry in entries:
+		var other: Vector2i = entry["reserved"]
+		if reserved.x <= other.y + min_gap \
+				and other.x <= reserved.y + min_gap:
+			return true
+		var other_name := str(entry["scene_path"]).get_file().get_basename()
+		var other_step := int(entry["step"])
+		if scene_name == "wind_gust" and other_name == "swinging_boulder" \
+				and absi(step - other_step) < fork_wind_boulder_clearance:
+			return true
+		if scene_name == "swinging_boulder" and other_name == "wind_gust" \
+				and absi(step - other_step) < fork_wind_boulder_clearance:
+			return true
+	return false
+
+## Called by SegmentManager once an archway is chosen. The entries join the
+## normal plan so unload/reload recreates exactly the chosen path's obstacles.
+func commit_split_entries(side: int, path_a_id: String,
+		path_b_id: String) -> void:
+	var entries: Array = _split_plan_entries.get(side, [])
+	var turn := int(_segments.get_split_turn_step()) if _segments else 0
+	for raw in entries:
+		var entry: Dictionary = raw.duplicate(true)
+		entry["segment_id"] = path_a_id if int(entry["step"]) < turn \
+			else path_b_id
+		entry["split_side"] = side
+		_plan_entries.append(entry)
+		if str(entry["scene_path"]) == WET_PATH and _section:
+			_section.register_wet_step(int(entry["step"]))
+			if not _committed_split_wet_steps.has(int(entry["step"])):
+				_committed_split_wet_steps.append(int(entry["step"]))
+
+## Remove the chosen path's entries and nodes so the split can be re-entered
+## after a checkpoint restart before its landing.
+func clear_committed_split_entries() -> void:
+	for entry in _plan_entries.duplicate():
+		if int(entry.get("split_side", -1)) >= 0:
+			_plan_entries.erase(entry)
+	for obstacle in _spawned.duplicate():
+		if not is_instance_valid(obstacle):
+			_spawned.erase(obstacle)
+			continue
+		if int(obstacle.get_meta("split_side", -1)) >= 0:
+			_remove_wet_registration(obstacle)
+			obstacle.queue_free()
+			_spawned.erase(obstacle)
+	for step in _committed_split_wet_steps:
+		if _section:
+			_section.unregister_wet_step(step)
+	_committed_split_wet_steps.clear()
+	_rebuild_fork_counts()
+
+## Free everything the global plan placed on the split's step range. Those
+## steps are replaced by the two path plans, so nothing may leak through.
+func remove_obstacles_in_range(from_step: int, to_step: int) -> void:
+	for obstacle in _spawned.duplicate():
+		if not is_instance_valid(obstacle):
+			_spawned.erase(obstacle)
+			continue
+		var reserved: Vector2i = obstacle.get_reserved_range()
+		if reserved.y < from_step or reserved.x > to_step:
+			continue
+		_remove_wet_registration(obstacle)
+		if obstacle.scene_file_path == GAP_PATH:
+			obstacle.release_gap_step()
+		obstacle.queue_free()
+		_spawned.erase(obstacle)
+	_rebuild_fork_counts()
+
+func get_split_plan_entries(side: int) -> Array:
+	return _split_plan_entries.get(clampi(side, 0, 1), [])
+
+func get_committed_split_entries() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in _plan_entries:
+		if int(entry.get("split_side", -1)) >= 0:
+			result.append(entry)
+	return result
+
 func _path_reserved(index: int, side: int, step: int) -> bool:
 	return _path_range_blocked(index, side, Vector2i(step, step))
 
@@ -705,6 +918,11 @@ func _clear_all() -> void:
 	_spawned.clear()
 	_gap_ranges.clear()
 	_fork_obstacle_counts.clear()
+	for step in _committed_split_wet_steps:
+		if _section:
+			_section.unregister_wet_step(step)
+	_committed_split_wet_steps.clear()
+	_split_plan_entries.clear()
 
 func _clear_after(step: int) -> void:
 	var kept: Array[Obstacle] = []
@@ -821,6 +1039,7 @@ func capture_plan_entries() -> void:
 			"path_side": obstacle.path_side,
 			"target_lane": -1,
 			"reserved": obstacle.get_reserved_range(),
+			"split_side": int(obstacle.get_meta("split_side", -1)),
 		}
 		if obstacle is SmallSlidingRock:
 			entry["target_lane"] = (obstacle as SmallSlidingRock).target_lane
@@ -835,11 +1054,19 @@ func get_plan_entries() -> Array[Dictionary]:
 func assign_plan_segments(segments: Array[Dictionary]) -> void:
 	for entry in _plan_entries:
 		var step := int(entry["step"])
+		var split_side := int(entry.get("split_side", -1))
 		entry["segment_id"] = ""
 		for segment in segments:
-			if step >= int(segment["start"]) and step <= int(segment["end"]):
-				entry["segment_id"] = str(segment["id"])
-				break
+			if step < int(segment["start"]) or step > int(segment["end"]):
+				continue
+			var is_split_path := bool(segment.get("split_path", false))
+			if is_split_path:
+				if split_side != int(segment.get("split_side", -1)):
+					continue
+			elif split_side >= 0:
+				continue
+			entry["segment_id"] = str(segment["id"])
+			break
 
 func get_plan_entries_for_segment(segment_id: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -893,6 +1120,8 @@ func instantiate_plan_entry(entry: Dictionary, parent: Node) -> Obstacle:
 		return null
 	var obstacle := scene.instantiate() as Obstacle
 	obstacle.set_meta("segment_id", str(entry.get("segment_id", "")))
+	var split_side := int(entry.get("split_side", -1))
+	obstacle.set_meta("split_side", split_side)
 	obstacle.configure(int(entry["step"]), _context, silhouette_strength,
 		silhouette_distance_steps)
 	if int(entry["path_side"]) >= 0:
@@ -902,6 +1131,11 @@ func instantiate_plan_entry(entry: Dictionary, parent: Node) -> Obstacle:
 		(obstacle as SmallSlidingRock).target_lane = int(entry["target_lane"])
 	parent.add_child(obstacle)
 	_spawned.append(obstacle)
+	if split_side >= 0 and str(entry["scene_path"]) == WET_PATH \
+			and _section:
+		_section.register_wet_step(int(entry["step"]))
+		if not _committed_split_wet_steps.has(int(entry["step"])):
+			_committed_split_wet_steps.append(int(entry["step"]))
 	return obstacle
 
 func rebuild_loaded_fork_counts() -> void:
