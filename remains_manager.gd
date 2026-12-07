@@ -194,7 +194,21 @@ func _site_step_needs_move(step: int) -> bool:
 		return true
 	if _segments and _segments.is_step_near_landing(step):
 		return true
+	if _near_split(step):
+		return true
 	return step < 1 or step > Stairs.STEP_COUNT
+
+## The split paths must never contain a climber remain, and their wide landings
+## have no side ledge, so keep the whole range (plus a margin) clear.
+func _near_split(step: int) -> bool:
+	if _segments == null or not _segments.has_method("get_split_landing_step"):
+		return false
+	var landing := int(_segments.get_split_landing_step())
+	var rejoin := int(_segments.get_split_rejoin_step())
+	if landing <= 0 or rejoin <= 0:
+		return false
+	var clearance := maxi(0, fork_clearance)
+	return step >= landing - clearance and step <= rejoin + clearance
 
 func _find_site_step(target: int, used: Array[int]) -> int:
 	# Prefer a normal side ledge outside forks, so the single trinket is
@@ -222,6 +236,8 @@ func _valid_site_step(step: int, used: Array[int],
 	if _spawner and _spawner.is_step_reserved(step):
 		return false
 	if _segments and _segments.is_step_near_landing(step):
+		return false
+	if _near_split(step):
 		return false
 	for other in used:
 		if absi(step - int(other)) < remain_min_spacing:

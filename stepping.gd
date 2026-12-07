@@ -256,6 +256,12 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 			_lanes.get_current_lane(), target_lane, _lanes.get_yaw_degrees())
 		if not resolution.is_empty():
 			target_lane = int(resolution["lane"])
+	if _segments:
+		var split := _segments.resolve_split_step(_step_count,
+			_step_count + step_size, _lanes.get_current_lane(),
+			_lanes.get_yaw_degrees())
+		if not split.is_empty():
+			target_lane = int(split["lane"])
 	var old_lane := _lanes.get_current_lane()
 	_lanes.set_current_lane(target_lane)
 	if _lanes.get_current_lane() != old_lane:
@@ -513,6 +519,8 @@ func prepare_restart_position(step: int) -> void:
 func _sync_fork() -> void:
 	if _fork:
 		_fork.sync_to_step(_step_count)
+	if _segments:
+		_segments.sync_to_step(_step_count)
 
 func _refresh_target_preview(hold_active: bool, big_charge: bool) -> void:
 	_target_preview.tick(_state, _step_count, _caught, hold_active,
