@@ -184,8 +184,7 @@ func _revalidate_sites() -> void:
 					site["fork_index"] = -1
 					site["fork_side"] = -1
 		used.append(step)
-	_clear_site_nodes()
-	_build_all_site_nodes()
+	# SegmentManager rebuilds only the loaded site visuals after the reroll.
 
 func _site_step_needs_move(step: int) -> bool:
 	if _spawner and _spawner.is_step_reserved(step):
@@ -265,13 +264,43 @@ func _build_all_site_nodes() -> void:
 	for i in _sites.size():
 		_build_site_node(i)
 
+## Segment streaming: build visual nodes only while their segment is loaded.
+func attach_sites_in_range(from_step: int, to_step: int,
+		segment_root: Node3D) -> void:
+	for i in _sites.size():
+		var site: Dictionary = _sites[i]
+		var step := int(site["step"])
+		if step < from_step or step > to_step:
+			continue
+		if site.get("root") == null:
+			_build_site_node(i)
+		var root = site.get("root")
+		if root is Node3D and is_instance_valid(root) \
+				and root.get_parent() != segment_root:
+			root.reparent(segment_root, true)
+
+func detach_sites_in_range(from_step: int, to_step: int) -> void:
+	for site in _sites:
+		var step := int(site["step"])
+		if step < from_step or step > to_step:
+			continue
+		var root = site.get("root")
+		if root is Node3D and is_instance_valid(root):
+			root.queue_free()
+		site["root"] = null
+		site["trinket_node"] = null
+
+func detach_all_sites() -> void:
+	_clear_site_nodes()
+
 func _build_site_node(index: int) -> void:
 	var site: Dictionary = _sites[index]
 	var step := int(site["step"])
 	if step < 1 or step > _stairs.get_step_count():
 		return
 	var step_node := _stairs.get_step_node(step)
-	if step_node == null or not (step_node.mesh is BoxMesh):
+	if step_node == null or not step_node.is_inside_tree() \
+			or not (step_node.mesh is BoxMesh):
 		return
 	var step_box := step_node.mesh as BoxMesh
 	var top := step_node.global_position.y + step_box.size.y * 0.5
@@ -406,11 +435,13 @@ func _process(_delta: float) -> void:
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
 		var root = site.get("root")
-		if root is Node3D and is_instance_valid(root):
+		if root is Node3D and is_instance_valid(root) and root.is_inside_tree():
 			root.visible = _site_side_visible(site) \
 				and _is_in_spotlight(root.global_position)
 		if _trinkets and i == _trinket_site_index \
 				and not bool(site["trinket_taken"]) \
+				and root is Node3D and is_instance_valid(root) \
+				and root.is_inside_tree() \
 				and _site_side_visible(site) \
 				and absi(player_step - int(site["step"])) <= note_near_steps:
 			if _trinkets.equip_random():

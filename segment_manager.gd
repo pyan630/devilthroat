@@ -21,9 +21,13 @@ const Stairs := preload("res://stairs.gd")
 @export var segment_end_clear_steps := 3
 ## Generic clearance used by shrine/remain checks.
 @export var landing_clearance := 3
+## Probe-only switch: keep every segment/content node loaded so whole-plan
+## validation can inspect the run. Normal play keeps only current/prev/next.
+@export var stream_all_content_for_debug := false
 
 @export_group("Landing geometry")
 @export var landing_width := 4.2
+@export var landing_depth_steps := 2.0
 @export var arch_height := 3.2
 @export var landing_color := Color(0.10, 0.09, 0.08)
 
@@ -50,6 +54,8 @@ var _loaded: Dictionary = {}
 var _loaded_indices: Array[int] = []
 var _current_index := -1
 var _built := false
+var _planning_all_roots := false
+var _hidden_landing_steps: Array[int] = []
 var _moved_obstacles: Array[String] = []
 
 func _ready() -> void:
@@ -81,6 +87,41 @@ func _on_obstacles_planned(_seed_value: int, from_step: int) -> void:
 	var first := int(_spawner.first_step) if _spawner else 55
 	if from_step <= first:
 		_build_segments()
+	elif _built and _spawner:
+		# Checkpoint reroll: keep the segment layout, replace obstacle content.
+		for index in _loaded_indices:
+			_unload_segment_content(index)
+		_spawner.capture_plan_entries()
+		_spawner.release_all_spawned()
+		if _remains:
+			_remains.detach_all_sites()
+		for index in _loaded_indices:
+			_load_segment_content(index)
+		_end_obstacle_planning()
+
+## Checkpoint replanning builds the full obstacle set before the new plan is
+## captured, so all step nodes must exist temporarily even in unloaded roots.
+func begin_obstacle_planning() -> void:
+	if not _built:
+		return
+	_planning_all_roots = true
+	for root in _roots:
+		if root and not root.is_inside_tree():
+			add_child(root)
+
+func _end_obstacle_planning() -> void:
+	if not _planning_all_roots:
+		return
+	_planning_all_roots = false
+	for index in _segments.size():
+		var root := _roots[index]
+		if root == null:
+			continue
+		if _loaded.has(index):
+			if not root.is_inside_tree():
+				add_child(root)
+		elif root.is_inside_tree():
+			remove_child(root)
 
 func _on_step_taken(_step: int) -> void:
 	if _built:
@@ -133,11 +174,18 @@ func _build_segments() -> void:
 			"landing": landing,
 		})
 	_relocate_obstacles_for_landings()
+	if _spawner:
+		_spawner.capture_plan_entries()
+		_spawner.release_all_spawned()
 	for i in count:
 		var seg_start := int(_segments[i]["start"])
 		var landing := int(_segments[i]["landing"])
 		var root := _build_segment_root(i, seg_start, landing)
 		_roots.append(root)
+	if _stairs:
+		_stairs.adopt_segment_steps(_roots, _segments)
+	if _remains:
+		_remains.detach_all_sites()
 	_built = true
 	_update_loaded(true)
 
@@ -321,6 +369,9 @@ func _build_segment_root(index: int, start_step: int,
 	root.visible = false
 	if landing_step > 0:
 		_build_landing(root)
+		if _stairs:
+			_stairs.hide_step(landing_step)
+			_hidden_landing_steps.append(landing_step)
 	return root
 
 func _build_landing(root: Node3D) -> void:
@@ -330,9 +381,10 @@ func _build_landing(root: Node3D) -> void:
 
 	var platform_mesh := BoxMesh.new()
 	platform_mesh.size = Vector3(
-		landing_width, 0.12, Stairs.STEP_DEPTH * 2.0)
+		landing_width, 0.12, Stairs.STEP_DEPTH * maxf(2.0, landing_depth_steps))
 	platform_mesh.material = material
 	var platform := MeshInstance3D.new()
+	platform.name = "LandingPlatform"
 	platform.mesh = platform_mesh
 	platform.position = Vector3(0.0, 0.24, -0.2)
 	root.add_child(platform)
@@ -365,6 +417,15 @@ func _build_landing(root: Node3D) -> void:
 	root.add_child(roof)
 
 func _clear_roots() -> void:
+	if _stairs:
+		for step in _hidden_landing_steps:
+			_stairs.show_step(step)
+		_hidden_landing_steps.clear()
+		_stairs.reclaim_segment_steps()
+	if _section:
+		_section.clear_fixed_obstacles()
+	if _shrine:
+		_shrine.detach_all_sites()
 	for root in _roots:
 		if root == null:
 			continue
@@ -385,7 +446,10 @@ func _update_loaded(force := false) -> void:
 	var step := _stairs.get_player_step()
 	var current := _segment_index_for_step(step)
 	var desired: Array[int] = []
-	if current >= 0:
+	if stream_all_content_for_debug:
+		for i in _segments.size():
+			desired.append(i)
+	elif current >= 0:
 		if current > 0:
 			desired.append(current - 1)
 		desired.append(current)
@@ -402,9 +466,11 @@ func _update_loaded(force := false) -> void:
 		for index in _loaded_indices:
 			if desired.has(index):
 				continue
+			_unload_segment_content(index)
 			var old_root := _roots[index]
 			if old_root and old_root.is_inside_tree():
 				remove_child(old_root)
+		var previous := _loaded.duplicate()
 		_loaded_indices = desired
 		_loaded.clear()
 		for index in desired:
@@ -412,11 +478,54 @@ func _update_loaded(force := false) -> void:
 			var root := _roots[index]
 			if root and not root.is_inside_tree():
 				add_child(root)
+			if not previous.has(index):
+				_load_segment_content(index)
 		var from_step := int(_segments[desired[0]]["start"])
 		var to_step := int(_segments[desired[desired.size() - 1]]["end"])
 		_stairs.set_loaded_step_range(from_step, to_step)
 	if changed:
 		_stairs.refresh_window()
+
+func _load_segment_content(index: int) -> void:
+	if index < 0 or index >= _segments.size() or _spawner == null:
+		return
+	var root := _roots[index]
+	if root == null or not root.is_inside_tree():
+		return
+	var start := int(_segments[index]["start"])
+	var end := int(_segments[index]["end"])
+	if index == 0 and _section:
+		_section.rebuild_fixed_obstacles()
+		_section.set_segment_loaded(true)
+		for obstacle in _section.get_fixed_obstacles():
+			if is_instance_valid(obstacle) and obstacle.get_parent() != root:
+				obstacle.reparent(root, true)
+	for entry in _spawner.get_plan_entries():
+		var step := int(entry["step"])
+		if step < start or step > end:
+			continue
+		var obstacle := _spawner.instantiate_plan_entry(entry, self)
+		if obstacle:
+			obstacle.reparent(root, true)
+	_spawner.rebuild_loaded_fork_counts()
+	if _shrine:
+		_shrine.attach_sites_in_range(start, end, root)
+	if _remains:
+		_remains.attach_sites_in_range(start, end, root)
+
+func _unload_segment_content(index: int) -> void:
+	if index < 0 or index >= _segments.size() or _spawner == null:
+		return
+	var start := int(_segments[index]["start"])
+	var end := int(_segments[index]["end"])
+	_spawner.release_spawned_in_range(start, end)
+	if index == 0 and _section:
+		_section.set_segment_loaded(false)
+		_section.clear_fixed_obstacles()
+	if _shrine:
+		_shrine.detach_sites_in_range(start, end)
+	if _remains:
+		_remains.detach_sites_in_range(start, end)
 
 func _segment_index_for_step(step: int) -> int:
 	if _segments.is_empty():

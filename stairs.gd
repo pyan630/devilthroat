@@ -56,6 +56,36 @@ func get_step_node(step: int) -> MeshInstance3D:
 		return null
 	return _steps[step - 1]
 
+## Give each step to its segment root and store a segment-local position.
+func adopt_segment_steps(roots: Array[Node3D],
+		segments: Array[Dictionary]) -> void:
+	for i in mini(roots.size(), segments.size()):
+		var root := roots[i]
+		if root == null:
+			continue
+		for step in range(int(segments[i]["start"]),
+				int(segments[i]["end"]) + 1):
+			var node := get_step_node(step)
+			if node == null:
+				continue
+			var world := node.position
+			node.reparent(root, false)
+			node.position = world - root.position
+
+## Bring all steps back under Stairs before segment roots are destroyed.
+func reclaim_segment_steps() -> void:
+	for node in _steps:
+		if not is_instance_valid(node):
+			continue
+		var parent := node.get_parent()
+		if parent == self:
+			continue
+		var world := node.position
+		if parent is Node3D:
+			world += (parent as Node3D).position
+		node.reparent(self, false)
+		node.position = world
+
 ## Restrict the drawn stair window to the segment range currently in memory.
 func set_loaded_step_range(from_step: int, to_step: int) -> void:
 	_loaded_from = clampi(from_step, 1, STEP_COUNT)

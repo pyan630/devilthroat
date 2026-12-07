@@ -113,6 +113,9 @@ var _shrine: Shrine
 var _segments: Node
 var _darkness: Darkness
 var _spawned: Array[Obstacle] = []
+## The full run plan survives segment unloads. Nodes are recreated from these
+## entries when their segment becomes current again.
+var _plan_entries: Array[Dictionary] = []
 var _scenes: Array[PackedScene] = []
 ## Per scene file: min_spawn_step and the reserved-range offsets. Obstacle scenes
 ## never change these at runtime, so a probe instance is only ever built once.
@@ -186,6 +189,9 @@ func _cache_scene_info() -> void:
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
 		return
+	if from_step > first_step and _segments \
+			and _segments.has_method("begin_obstacle_planning"):
+		_segments.call("begin_obstacle_planning")
 	var parent := get_node_or_null(spawn_parent_path)
 	if parent == null:
 		parent = get_parent()
@@ -194,6 +200,7 @@ func _spawn_from(from_step: int) -> void:
 	_covered_until = -1
 	_reserved_ranges.clear()
 	_gap_ranges.clear()
+	_plan_entries.clear()
 	for obstacle in _spawned:
 		_reserved_ranges.append(obstacle.get_reserved_range())
 		if obstacle.scene_file_path == GAP_PATH:
@@ -804,6 +811,66 @@ func debug_prepare_run(seed_value: int, from_step: int) -> void:
 
 func get_spawned() -> Array[Obstacle]:
 	return _spawned
+
+## Snapshot the completed plan after landing relocation. The RNG stream is not
+## touched, so unload/reload recreates exactly these obstacles.
+func capture_plan_entries() -> void:
+	_plan_entries.clear()
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle):
+			continue
+		var entry := {
+			"scene_path": str(obstacle.scene_file_path),
+			"step": obstacle.step_number,
+			"path_side": obstacle.path_side,
+			"target_lane": -1,
+			"reserved": obstacle.get_reserved_range(),
+		}
+		if obstacle is SmallSlidingRock:
+			entry["target_lane"] = (obstacle as SmallSlidingRock).target_lane
+		if obstacle.path_side >= 0:
+			entry["path_center_x"] = obstacle.path_center_x
+			entry["path_width"] = obstacle.path_width
+		_plan_entries.append(entry)
+
+func get_plan_entries() -> Array[Dictionary]:
+	return _plan_entries
+
+## Free every instantiated obstacle while keeping the captured plan.
+func release_all_spawned() -> void:
+	for obstacle in _spawned.duplicate():
+		if is_instance_valid(obstacle):
+			obstacle.queue_free()
+	_spawned.clear()
+	_fork_obstacle_counts.clear()
+
+func release_spawned_in_range(from_step: int, to_step: int) -> void:
+	for obstacle in _spawned.duplicate():
+		if not is_instance_valid(obstacle):
+			_spawned.erase(obstacle)
+			continue
+		if obstacle.step_number >= from_step and obstacle.step_number <= to_step:
+			obstacle.queue_free()
+			_spawned.erase(obstacle)
+
+func instantiate_plan_entry(entry: Dictionary, parent: Node) -> Obstacle:
+	var scene := load(str(entry["scene_path"])) as PackedScene
+	if scene == null or parent == null:
+		return null
+	var obstacle := scene.instantiate() as Obstacle
+	obstacle.configure(int(entry["step"]), _context, silhouette_strength,
+		silhouette_distance_steps)
+	if int(entry["path_side"]) >= 0:
+		obstacle.configure_path(int(entry["path_side"]),
+			float(entry["path_center_x"]), float(entry["path_width"]))
+	if obstacle is SmallSlidingRock and int(entry["target_lane"]) >= 0:
+		(obstacle as SmallSlidingRock).target_lane = int(entry["target_lane"])
+	parent.add_child(obstacle)
+	_spawned.append(obstacle)
+	return obstacle
+
+func rebuild_loaded_fork_counts() -> void:
+	_rebuild_fork_counts()
 
 ## Probe/remains query: is this step inside any obstacle's reserved range?
 func is_step_reserved(step: int) -> bool:

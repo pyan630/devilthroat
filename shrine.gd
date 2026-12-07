@@ -122,6 +122,9 @@ func _shrine_steps() -> Array[int]:
 func get_shrine_steps() -> Array[int]:
 	return _shrine_steps()
 
+func get_sites() -> Array[Dictionary]:
+	return _sites
+
 func next_shrine_step(after_step: int) -> int:
 	for site in _sites:
 		if int(site["step"]) > after_step:
@@ -149,19 +152,41 @@ func _save_site_indices(steps: Array[int]) -> Array[int]:
 	return indices
 
 func _build_site(index: int, step: int, is_save: bool) -> void:
-	if _stairs == null or step < 1 or step > _stairs.get_step_count():
+	_sites.append({
+		"index": index,
+		"step": step,
+		"root": null,
+		"cube": null,
+		"landing": null,
+		"platform": null,
+		"lights": [],
+		"wall": null,
+		"used": false,
+		"save": is_save,
+	})
+
+func _build_site_nodes(index: int) -> void:
+	var site: Dictionary = _sites[index]
+	var step := int(site["step"])
+	var is_save := bool(site["save"])
+	if site.get("root") != null or _stairs == null \
+			or step < 1 or step > _stairs.get_step_count():
 		return
 	var step_node := _stairs.get_step_node(step)
-	if step_node == null:
+	if step_node == null or not step_node.is_inside_tree():
 		return
 	var box := step_node.mesh as BoxMesh
+	if box == null:
+		return
 	var top := step_node.global_position.y + box.size.y * 0.5
 	var center_z := step_node.global_position.z
+	var site_root := Node3D.new()
+	site_root.name = "ShrineSite%02d" % index
+	add_child(site_root)
 
 	var rock_material := StandardMaterial3D.new()
 	rock_material.albedo_color = Color(0.10, 0.095, 0.085)
 	rock_material.roughness = 0.98
-
 	var landing_material := StandardMaterial3D.new()
 	landing_material.albedo_color = Color(0.26, 0.24, 0.22)
 	landing_material.roughness = 0.95
@@ -173,7 +198,7 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 	var landing := MeshInstance3D.new()
 	landing.mesh = landing_mesh
 	landing.position = Vector3(0.0, top - 0.05, center_z)
-	add_child(landing)
+	site_root.add_child(landing)
 
 	var platform_size := 2.15 if is_save else 1.5
 	var platform_mesh := BoxMesh.new()
@@ -182,7 +207,7 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 	var platform := MeshInstance3D.new()
 	platform.mesh = platform_mesh
 	platform.position = Vector3(-2.6, top + 0.125, center_z)
-	add_child(platform)
+	site_root.add_child(platform)
 
 	var cube_size := 0.9 if is_save else 0.6
 	var cube_material := StandardMaterial3D.new()
@@ -193,14 +218,13 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 		else Color(0.8, 0.35, 0.1)
 	cube_material.emission_energy_multiplier = 0.9
 	cube_material.roughness = 0.7
-
 	var cube_mesh := BoxMesh.new()
 	cube_mesh.size = Vector3(cube_size, cube_size, cube_size)
 	cube_mesh.material = cube_material
 	var cube := MeshInstance3D.new()
 	cube.mesh = cube_mesh
 	cube.position = Vector3(-2.6, top + 0.25 + cube_size * 0.5, center_z)
-	add_child(cube)
+	site_root.add_child(cube)
 
 	var light := OmniLight3D.new()
 	light.position = Vector3(-2.6, top + 1.2, center_z + 0.15)
@@ -208,9 +232,8 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 	light.light_energy = 2.6 if is_save else 2.2
 	light.omni_range = 4.0
 	light.shadow_enabled = true
-	add_child(light)
+	site_root.add_child(light)
 	var lights: Array[OmniLight3D] = [light]
-
 	if is_save:
 		var second_light := OmniLight3D.new()
 		second_light.position = Vector3(-2.6, top + 0.9, center_z - 0.65)
@@ -218,11 +241,9 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 		second_light.light_energy = 1.4
 		second_light.omni_range = 3.0
 		second_light.shadow_enabled = true
-		add_child(second_light)
+		site_root.add_child(second_light)
 		lights.append(second_light)
 
-	# Rock wall uphill-side? It is downhill of the shrine, on the left, so a
-	# player below sees rock while the player on the landing sees over it.
 	var wall_mesh := BoxMesh.new()
 	wall_mesh.size = Vector3(wall_width, wall_height, 0.6)
 	wall_mesh.material = rock_material
@@ -230,18 +251,46 @@ func _build_site(index: int, step: int, is_save: bool) -> void:
 	wall.mesh = wall_mesh
 	wall.position = Vector3(-2.6, top + wall_height * 0.5, center_z + wall_offset)
 	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	add_child(wall)
+	site_root.add_child(wall)
 
-	_sites.append({
-		"step": step,
-		"cube": cube,
-		"landing": landing,
-		"platform": platform,
-		"lights": lights,
-		"wall": wall,
-		"used": false,
-		"save": is_save,
-	})
+	site["root"] = site_root
+	site["cube"] = cube
+	site["landing"] = landing
+	site["platform"] = platform
+	site["lights"] = lights
+	site["wall"] = wall
+
+## Segment streaming: build shrine nodes only while their segment is loaded.
+func attach_sites_in_range(from_step: int, to_step: int,
+		segment_root: Node3D) -> void:
+	for i in _sites.size():
+		var site: Dictionary = _sites[i]
+		var step := int(site["step"])
+		if step < from_step or step > to_step:
+			continue
+		_build_site_nodes(i)
+		var site_root = site.get("root")
+		if site_root is Node3D and is_instance_valid(site_root) \
+				and site_root.get_parent() != segment_root:
+			site_root.reparent(segment_root, true)
+
+func detach_sites_in_range(from_step: int, to_step: int) -> void:
+	for site in _sites:
+		var step := int(site["step"])
+		if step < from_step or step > to_step:
+			continue
+		var site_root = site.get("root")
+		if site_root is Node3D and is_instance_valid(site_root):
+			site_root.queue_free()
+		site["root"] = null
+		site["cube"] = null
+		site["landing"] = null
+		site["platform"] = null
+		site["lights"] = []
+		site["wall"] = null
+
+func detach_all_sites() -> void:
+	detach_sites_in_range(1, Stairs.STEP_COUNT)
 
 func _site_index_at(step: int) -> int:
 	for i in _sites.size():
