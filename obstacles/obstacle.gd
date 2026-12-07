@@ -230,17 +230,20 @@ func set_path_surface_visible(value: bool) -> void:
 # --- Shared stair / spotlight helpers ------------------------------------
 
 func _step_node(step: int) -> MeshInstance3D:
-	if _stairs == null or step < 1 or step > _stairs.get_child_count():
+	if _stairs == null or step < 1 or step > _stairs.get_step_count():
 		return null
-	return _stairs.get_child(step - 1) as MeshInstance3D
+	return _stairs.get_step_node(step)
 
 func _step_top(node: MeshInstance3D) -> float:
+	if node == null or node.mesh == null:
+		push_warning("[Obstacle] missing stair mesh at step %d" % step_number)
+		return node.position.y if node else 0.0
 	var box := node.mesh as BoxMesh
-	return node.global_position.y + box.size.y * 0.5
+	return node.position.y + box.size.y * 0.5
 
 func _step_z(step: int) -> float:
 	var node := _step_node(step)
-	return node.global_position.z if node else 0.0
+	return node.position.z if node else 0.0
 
 func _main_step() -> int:
 	return _main.get_step_count() if _main else 0

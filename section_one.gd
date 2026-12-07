@@ -63,6 +63,9 @@ var _refs: GameRefs
 var _fork: ForkManager
 var _context: HazardContext
 var _fixed_obstacles: Array[Obstacle] = []
+var _segment_loaded := true
+var _frozen := false
+var _spawn_root: Node3D
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path) as GameHost
@@ -120,14 +123,44 @@ func _configure_fixed(obstacle: Obstacle, step: int) -> void:
 	obstacle.beep_duration = beep_duration
 	obstacle.configure(
 		step, _context, silhouette_strength, silhouette_distance_steps)
-	add_child(obstacle)
+	if _spawn_root and is_instance_valid(_spawn_root):
+		_spawn_root.add_child(obstacle)
+	else:
+		add_child(obstacle)
 	_fixed_obstacles.append(obstacle)
 
 ## Called by main.gd after a step animation lands.
-func on_step_reached(step_count: int) -> void:
+func set_segment_loaded(value: bool) -> void:
+	_segment_loaded = value
 	for obstacle in _fixed_obstacles:
-		obstacle.update_activity(step_count)
-		obstacle.on_step_reached(step_count)
+		if is_instance_valid(obstacle):
+			obstacle.process_mode = Node.PROCESS_MODE_DISABLED \
+				if value == false or _frozen else Node.PROCESS_MODE_INHERIT
+
+func clear_fixed_obstacles() -> void:
+	for obstacle in _fixed_obstacles:
+		if is_instance_valid(obstacle):
+			obstacle.queue_free()
+	_fixed_obstacles.clear()
+
+func rebuild_fixed_obstacles(root: Node3D = null) -> void:
+	clear_fixed_obstacles()
+	_spawn_root = root
+	_spawn_breaking_step()
+	_spawn_boulder()
+	_spawn_rock()
+	_spawn_root = null
+	for obstacle in _fixed_obstacles:
+		obstacle.process_mode = Node.PROCESS_MODE_DISABLED \
+			if _frozen or not _segment_loaded else Node.PROCESS_MODE_INHERIT
+
+func on_step_reached(step_count: int) -> void:
+	if not _segment_loaded:
+		return
+	for obstacle in _fixed_obstacles:
+		if is_instance_valid(obstacle):
+			obstacle.update_activity(step_count)
+			obstacle.on_step_reached(step_count)
 
 ## Big-step wetness hook. The same list drives both behavior and visuals.
 ## A path-local wet step only counts while the player is on that side of the
@@ -165,14 +198,21 @@ func unregister_wet_step(step_number: int, side: int = -1) -> void:
 
 ## Restore all fixed hazard state after a full restart.
 func reset_section() -> void:
+	if not _segment_loaded:
+		return
 	for obstacle in _fixed_obstacles:
-		obstacle.reset_obstacle()
+		if is_instance_valid(obstacle):
+			obstacle.reset_obstacle()
 
 ## Freeze the fixed hazards while the biome-complete screen is up.
 func set_frozen(value: bool) -> void:
+	_frozen = value
+	if not _segment_loaded:
+		return
 	for obstacle in _fixed_obstacles:
-		obstacle.process_mode = Node.PROCESS_MODE_DISABLED if value \
-			else Node.PROCESS_MODE_INHERIT
+		if is_instance_valid(obstacle):
+			obstacle.process_mode = Node.PROCESS_MODE_DISABLED if value \
+				else Node.PROCESS_MODE_INHERIT
 
 ## Read-only view for the headless regression harness.
 func get_fixed_obstacles() -> Array[Obstacle]:

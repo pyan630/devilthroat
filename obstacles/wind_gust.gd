@@ -125,7 +125,7 @@ func _build() -> void:
 	var center := Vector3(
 		path_center(),
 		(low_top + high_top) * 0.5,
-		(low_node.global_position.z + high_node.global_position.z) * 0.5)
+		(low_node.position.z + high_node.position.z) * 0.5)
 
 	var zone_mesh := BoxMesh.new()
 	zone_mesh.size = size

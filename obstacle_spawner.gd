@@ -1,6 +1,6 @@
 class_name ObstacleSpawner
 extends Node
-## Random obstacle spawner for the 1000-step biome.
+## Random obstacle spawner for the 1200-step biome.
 ##
 ## The run seed is randomized every run. Obstacle type never repeats back to
 ## back. Obstacle spacing mixes quiet stretches with clusters and tightens with
@@ -30,7 +30,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export_group("Spawner")
 @export var enabled := true
 @export var first_step := 55
-@export var last_step := 1000
+@export var last_step := 1200
 @export var obstacle_scenes: Array[PackedScene] = []
 @export var spawn_parent_path: NodePath
 
@@ -81,10 +81,10 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 @export_group("Difficulty")
 @export var section_length := 70
 ## Obstacle density stops ramping at this height.
-@export var difficulty_cap_step := 500
+@export var difficulty_cap_step := 600
 @export_range(0.0, 1.0, 0.01) var darkness_speed_per_section := 0.08
 ## Darkness keeps ramping past this step, but at the slower late rate.
-@export var darkness_late_ramp_step := 500
+@export var darkness_late_ramp_step := 600
 @export_range(0.0, 1.0, 0.01) var darkness_late_speed_per_section := 0.04
 
 @export_group("References")
@@ -92,6 +92,7 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 @export_node_path("Node") var refs_path: NodePath
 @export_node_path("Node") var section_path: NodePath
 @export_node_path("Node") var shrine_path: NodePath
+@export_node_path("Node") var segments_path: NodePath
 
 @export_group("Obstacle silhouettes")
 @export_range(0.0, 1.0, 0.01) var silhouette_strength := 0.16
@@ -109,8 +110,12 @@ var _upgrades: Upgrades
 var _right_arrow: WarningCurves
 var _top_arrow: WarningCurves
 var _shrine: Shrine
+var _segments: SegmentManager
 var _darkness: Darkness
 var _spawned: Array[Obstacle] = []
+## The full run plan survives segment unloads. Nodes are recreated from these
+## entries when their segment becomes current again.
+var _plan_entries: Array[Dictionary] = []
 var _scenes: Array[PackedScene] = []
 ## Per scene file: min_spawn_step and the reserved-range offsets. Obstacle scenes
 ## never change these at runtime, so a probe instance is only ever built once.
@@ -136,6 +141,7 @@ func _ready() -> void:
 	_right_arrow = _refs.warning_curves
 	_top_arrow = _refs.warning_curves
 	_shrine = get_node_or_null(shrine_path) as Shrine
+	_segments = get_node_or_null(segments_path) as SegmentManager
 	_darkness = _refs.darkness
 	_context = HazardContext.new()
 	_context.main = _main
@@ -183,6 +189,8 @@ func _cache_scene_info() -> void:
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
 		return
+	if from_step > first_step and _segments:
+		_segments.begin_obstacle_planning()
 	var parent := get_node_or_null(spawn_parent_path)
 	if parent == null:
 		parent = get_parent()
@@ -191,13 +199,14 @@ func _spawn_from(from_step: int) -> void:
 	_covered_until = -1
 	_reserved_ranges.clear()
 	_gap_ranges.clear()
+	_plan_entries.clear()
 	for obstacle in _spawned:
 		_reserved_ranges.append(obstacle.get_reserved_range())
 		if obstacle.scene_file_path == GAP_PATH:
 			_gap_ranges.append(obstacle.get_reserved_range())
 
 	# Keep the original 1-500 gap/placement RNG pairing: build and place the
-	# capped section first, then extend. Otherwise generating the whole 1000-step
+	# capped section first, then extend. Otherwise generating the whole 1200-step
 	# plan up front would shift the placement stream for the first biome.
 	var chunks: Array[Vector2i] = []
 	if from_step <= difficulty_cap_step:
@@ -225,6 +234,8 @@ func _spawn_from(from_step: int) -> void:
 		_refs.events.obstacles_planned.emit(run_seed, from_step)
 
 func _place_plan_step(step: int, parent: Node) -> void:
+	if _near_landing(step):
+		return
 	if step <= _covered_until or _in_reserved(step):
 		return
 	var scene := _pick_scene(step)
@@ -267,6 +278,9 @@ func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 	var steps: Array[int] = []
 	var step := maxi(from_step, first_step)
 	while step <= to_step:
+		if _near_landing(step):
+			step += 1
+			continue
 		if _near_shrine(step):
 			step += 1
 			continue
@@ -326,7 +340,12 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 func _scene_range_at(instance: Obstacle, step: int) -> Vector2i:
 	return instance.get_reserved_range()
 
+func _near_landing(step: int) -> bool:
+	return _segments != null and _segments.is_step_near_landing(step)
+
 func _range_blocked(reserved: Vector2i) -> bool:
+	if _segments and _segments.is_range_near_landing(reserved):
+		return true
 	for existing in _reserved_ranges:
 		if reserved.x <= existing.y and existing.x <= reserved.y:
 			return true
@@ -385,7 +404,8 @@ func _wet_fit_length(start_step: int) -> int:
 		else last_step
 	for offset in wet_run_max:
 		var step := start_step + offset
-		if step > limit_step or _near_shrine(step) or _in_reserved(step) \
+		if step > limit_step or _near_landing(step) \
+				or _near_shrine(step) or _in_reserved(step) \
 				or _step_in_gap_clearance(step):
 			break
 		if _fork and _fork.is_near_fork(step, fork_clearance):
@@ -397,8 +417,9 @@ func _place_wet_run(scene: PackedScene, start_step: int, length: int, parent: No
 	var placed := 0
 	for offset in length:
 		var step := start_step + offset
-		var step_node := _stairs.get_child(step - 1) as MeshInstance3D \
-			if _stairs and step >= 1 else null
+		if _near_landing(step):
+			break
+		var step_node := _stairs.get_step_node(step) if _stairs else null
 		if step_node == null or step_node.mesh == null:
 			continue
 		if _section:
@@ -574,6 +595,8 @@ func _wind_boulder_blocked(scene_name: String, step: int, side: int) -> bool:
 	return false
 
 func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
+	if _segments and _segments.is_range_near_landing(reserved):
+		return true
 	var min_gap := maxi(0, fork_path_min_gap)
 	for obstacle in _spawned:
 		if not is_instance_valid(obstacle) or obstacle.path_side != side:
@@ -657,6 +680,8 @@ func get_fork_obstacle_report() -> Dictionary:
 
 ## Full new run: remove everything and use a fresh seed.
 func reseed_run() -> void:
+	if _segments:
+		_segments.clear_for_run()
 	_clear_all()
 	_rng.randomize()
 	run_seed = _rng.seed
@@ -741,8 +766,34 @@ func _apply_frozen() -> void:
 
 # --- Deterministic test hooks (tools/verify_run.gd) -----------------------
 
+## Rebuild one simple obstacle at a landing-safe step without touching the RNG
+## or any other planned obstacle. Used by SegmentManager after landings exist.
+func relocate_obstacle(old: Obstacle, new_step: int) -> Obstacle:
+	if old == null or not is_instance_valid(old):
+		return null
+	var scene := load(old.scene_file_path) as PackedScene
+	if scene == null:
+		return null
+	var parent := old.get_parent()
+	if parent == null:
+		return null
+	var old_range := old.get_reserved_range()
+	var replacement := scene.instantiate() as Obstacle
+	replacement.configure(new_step, _context, silhouette_strength,
+		silhouette_distance_steps)
+	parent.add_child(replacement)
+	_spawned.erase(old)
+	_reserved_ranges.erase(old_range)
+	_reserved_ranges.append(replacement.get_reserved_range())
+	_spawned.append(replacement)
+	parent.remove_child(old)
+	old.queue_free()
+	return replacement
+
 ## Rebuild the whole plan from a known seed without touching gameplay code.
 func debug_prepare_run(seed_value: int, from_step: int) -> void:
+	if _segments:
+		_segments.clear_for_run()
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = seed_value
 	run_seed = seed_value
@@ -756,6 +807,146 @@ func debug_prepare_run(seed_value: int, from_step: int) -> void:
 
 func get_spawned() -> Array[Obstacle]:
 	return _spawned
+
+## Snapshot the completed plan after landing relocation. The RNG stream is not
+## touched, so unload/reload recreates exactly these obstacles.
+func capture_plan_entries() -> void:
+	_plan_entries.clear()
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle):
+			continue
+		var entry := {
+			"scene_path": str(obstacle.scene_file_path),
+			"step": obstacle.step_number,
+			"path_side": obstacle.path_side,
+			"target_lane": -1,
+			"reserved": obstacle.get_reserved_range(),
+			"split_side": int(obstacle.get_meta("split_side", -1)),
+		}
+		if obstacle is SmallSlidingRock:
+			entry["target_lane"] = (obstacle as SmallSlidingRock).target_lane
+		if obstacle.path_side >= 0:
+			entry["path_center_x"] = obstacle.path_center_x
+			entry["path_width"] = obstacle.path_width
+		_plan_entries.append(entry)
+
+func get_plan_entries() -> Array[Dictionary]:
+	return _plan_entries
+
+func assign_plan_segments(segments: Array[Dictionary]) -> void:
+	for entry in _plan_entries:
+		var step := int(entry["step"])
+		var split_side := int(entry.get("split_side", -1))
+		entry["segment_id"] = ""
+		for segment in segments:
+			if step < int(segment["start"]) or step > int(segment["end"]):
+				continue
+			var is_split_path := bool(segment.get("split_path", false))
+			if is_split_path:
+				if split_side != int(segment.get("split_side", -1)):
+					continue
+			elif split_side >= 0:
+				continue
+			entry["segment_id"] = str(segment["id"])
+			break
+
+func get_plan_entries_for_segment(segment_id: String) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in _plan_entries:
+		if str(entry.get("segment_id", "")) == segment_id:
+			result.append(entry)
+	return result
+
+func get_plan_entries_for_step(segment_id: String,
+		step: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in get_plan_entries_for_segment(segment_id):
+		if int(entry["step"]) == step:
+			result.append(entry)
+	return result
+
+func is_step_reserved_for_segment(segment_id: String, step: int) -> bool:
+	for entry in get_plan_entries_for_segment(segment_id):
+		var reserved: Vector2i = entry["reserved"]
+		if step >= reserved.x and step <= reserved.y:
+			return true
+	return false
+
+func get_spawned_for_segment(segment_id: String) -> Array[Obstacle]:
+	var result: Array[Obstacle] = []
+	for obstacle in _spawned:
+		if str(obstacle.get_meta("segment_id", "")) == segment_id:
+			result.append(obstacle)
+	return result
+
+## Free every instantiated obstacle while keeping the captured plan.
+func release_all_spawned() -> void:
+	for obstacle in _spawned.duplicate():
+		if is_instance_valid(obstacle):
+			obstacle.queue_free()
+	_spawned.clear()
+	_fork_obstacle_counts.clear()
+
+## Remove spawned obstacles and plan entries whose reserved range intersects the
+## given step range. Used to keep the wide split landings clear.
+func remove_obstacles_in_range(from_step: int, to_step: int) -> void:
+	for obstacle in _spawned.duplicate():
+		if not is_instance_valid(obstacle):
+			continue
+		var reserved: Vector2i = obstacle.get_reserved_range()
+		if reserved.y < from_step or reserved.x > to_step:
+			continue
+		_remove_wet_registration(obstacle)
+		if obstacle.scene_file_path == GAP_PATH:
+			obstacle.release_gap_step()
+		obstacle.queue_free()
+		_spawned.erase(obstacle)
+	var kept: Array[Dictionary] = []
+	for entry in _plan_entries:
+		var reserved: Vector2i = entry["reserved"]
+		if reserved.y < from_step or reserved.x > to_step:
+			kept.append(entry)
+	_plan_entries = kept
+	_reserved_ranges.clear()
+	_gap_ranges.clear()
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle):
+			continue
+		_reserved_ranges.append(obstacle.get_reserved_range())
+		if obstacle.scene_file_path == GAP_PATH:
+			_gap_ranges.append(obstacle.get_reserved_range())
+	_rebuild_fork_counts()
+
+func release_spawned_in_range(from_step: int, to_step: int) -> void:
+	for obstacle in _spawned.duplicate():
+		if not is_instance_valid(obstacle):
+			_spawned.erase(obstacle)
+			continue
+		if obstacle.step_number >= from_step and obstacle.step_number <= to_step:
+			obstacle.queue_free()
+			_spawned.erase(obstacle)
+
+func instantiate_plan_entry(entry: Dictionary, parent: Node) -> Obstacle:
+	var scene := load(str(entry["scene_path"])) as PackedScene
+	if scene == null or parent == null:
+		return null
+	var obstacle := scene.instantiate() as Obstacle
+	obstacle.set_meta("segment_id", str(entry.get("segment_id", "")))
+	var split_side := int(entry.get("split_side", -1))
+	obstacle.set_meta("split_side", split_side)
+	obstacle.configure(int(entry["step"]), _context, silhouette_strength,
+		silhouette_distance_steps)
+	if int(entry["path_side"]) >= 0:
+		obstacle.configure_path(int(entry["path_side"]),
+			float(entry["path_center_x"]), float(entry["path_width"]))
+	if obstacle is SmallSlidingRock and int(entry["target_lane"]) >= 0:
+		(obstacle as SmallSlidingRock).target_lane = int(entry["target_lane"])
+	parent.add_child(obstacle)
+	_spawned.append(obstacle)
+	return obstacle
+
+func rebuild_loaded_fork_counts() -> void:
+	_rebuild_fork_counts()
 
 ## Probe/remains query: is this step inside any obstacle's reserved range?
 func is_step_reserved(step: int) -> bool:

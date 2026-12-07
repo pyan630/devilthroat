@@ -68,7 +68,7 @@ func _process_obstacle(delta: float) -> void:
 	_elapsed += delta
 	var current_step := _start_step - slide_speed_steps_per_sec * _elapsed
 	var traveled := _start_step - current_step
-	_rock.global_position = _start_origin + Vector3(
+	_rock.position = _start_origin + Vector3(
 		0.0, -Stairs.STEP_HEIGHT * traveled, Stairs.STEP_DEPTH * traveled)
 
 	# Hit only while crossing the player's step in the rock's lane.
@@ -105,7 +105,7 @@ func _start_slide(player_step: int) -> void:
 	var lane_x := _main.lane_offset(target_lane)
 	_start_origin = Vector3(lane_x,
 		_step_top(start_node) + rock_size * 0.5 + slide_height_offset + 0.02,
-		start_node.global_position.z)
+		start_node.position.z)
 	_end_step = float(player_step) - despawn_distance_steps
 	_elapsed = 0.0
 	_last_step_coord = _start_step
@@ -114,7 +114,7 @@ func _start_slide(player_step: int) -> void:
 	_warning_time = maxf(minimum_warning_time,
 		(_start_step - float(player_step))
 		/ maxf(0.01, slide_speed_steps_per_sec))
-	_rock.global_position = _start_origin
+	_rock.position = _start_origin
 	_rock.visible = true
 	show_top_warning(true, 0.0)
 	_scrape.stream = _make_scrape_stream(_warning_time)
@@ -163,7 +163,7 @@ func _spawn_dust_puff() -> void:
 	dust_mesh.material = dust_material
 	puff.mesh = dust_mesh
 	add_child(puff)
-	puff.global_position = _rock.global_position
+	puff.position = _rock.position
 	await get_tree().create_timer(0.55).timeout
 	if is_instance_valid(puff):
 		puff.queue_free()

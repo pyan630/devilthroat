@@ -17,7 +17,7 @@ const FALLBACK_NOTES: Array[String] = [
 
 @export_group("Remains")
 ## Three sites, roughly quarter/half/three-quarter height.
-@export var remain_target_steps: Array[int] = [220, 520, 820]
+@export var remain_target_steps: Array[int] = [250, 550, 950]
 @export var remain_jitter_steps := 30
 @export var shrine_clearance := 5
 ## Keep the side ledge clear of the widened fork transitions.
@@ -35,6 +35,7 @@ const FALLBACK_NOTES: Array[String] = [
 @export_node_path("Node") var shrine_path: NodePath
 @export_node_path("Node") var trinkets_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
+@export_node_path("Node") var segments_path: NodePath
 
 var _main: Node
 var _refs: GameRefs
@@ -44,6 +45,7 @@ var _fork: ForkManager
 var _shrine: Shrine
 var _trinkets: TrinketManager
 var _hud: HudFeedback
+var _segments: SegmentManager
 
 var _rng := RandomNumberGenerator.new()
 ## Trinket-site choice has its own stream so remain placement cannot change it.
@@ -67,9 +69,8 @@ func _ready() -> void:
 	_shrine = get_node_or_null(shrine_path) as Shrine
 	_trinkets = get_node_or_null(trinkets_path) as TrinketManager
 	_hud = get_node_or_null(hud_path) as HudFeedback
+	_segments = get_node_or_null(segments_path) as SegmentManager
 	_load_notes()
-	if _refs and _refs.events:
-		_refs.events.obstacles_planned.connect(_on_obstacles_planned)
 
 func _load_notes() -> void:
 	_notes.clear()
@@ -109,15 +110,28 @@ func _use_notes_fallback(reason: String) -> void:
 
 # --- Planning -------------------------------------------------------------
 
-func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
-	var first_step := int(_spawner.first_step) if _spawner else 55
-	if not _planned or from_step <= first_step:
-		_rebuild_sites(seed_value)
+func plan_for_run(seed_value: int) -> void:
+	_sync_split_state()
+	_rebuild_sites(seed_value)
+
+func revalidate_after_checkpoint() -> void:
+	_sync_split_state()
+	_revalidate_sites()
+
+## Planning must not read split landings from a previous run. SegmentManager
+## builds the current plan before this pass runs.
+func _sync_split_state() -> void:
+	if _segments and _segments.has_method("get_split_landing_steps"):
+		var landings: Array[int] = []
+		landings.assign(_segments.call("get_split_landing_steps"))
+		_split_landings = landings
+		_split_clearance = maxi(0, _segments.split_content_clearance)
 	else:
-		_revalidate_sites()
+		_split_landings.clear()
+		_split_clearance = 5
 
 func debug_prepare_run(seed_value: int) -> void:
-	_rebuild_sites(seed_value)
+	plan_for_run(seed_value)
 
 func _rebuild_sites(seed_value: int) -> void:
 	_rng = RandomNumberGenerator.new()
@@ -157,7 +171,14 @@ func _rebuild_sites(seed_value: int) -> void:
 			"trinket_node": null,
 		})
 	_assign_trinket_site()
-	_build_all_site_nodes()
+	# Keep the plan reproducible when called again with the same seed.
+	if _segments and _segments.has_method("get_split_landing_steps"):
+		var landings: Array[int] = []
+		landings.assign(_segments.call("get_split_landing_steps"))
+		if not landings.is_empty():
+			revalidate_for_splits(landings, maxi(0, _segments.split_content_clearance))
+	if _segments and _segments.is_built():
+		_segments.refresh_remains_content()
 
 func _revalidate_sites() -> void:
 	if _sites.is_empty():
@@ -181,15 +202,55 @@ func _revalidate_sites() -> void:
 					site["fork_index"] = -1
 					site["fork_side"] = -1
 		used.append(step)
-	_clear_site_nodes()
-	_build_all_site_nodes()
+	# SegmentManager rebuilds only the loaded site visuals after the reroll.
 
 func _site_step_needs_move(step: int) -> bool:
 	if _spawner and _spawner.is_step_reserved(step):
 		return true
 	if _shrine and _near_shrine(step):
 		return true
+	if _segments and _segments.is_step_near_landing(step):
+		return true
+	if _near_split(step):
+		return true
 	return step < 1 or step > Stairs.STEP_COUNT
+
+## Split landings have no side ledge; keep every remain clear of all of them.
+var _split_landings: Array[int] = []
+var _split_clearance := 5
+
+func _near_split(step: int) -> bool:
+	for landing in _split_landings:
+		if absi(step - int(landing)) <= _split_clearance:
+			return true
+	return false
+
+## Called by SegmentManager once the permanent split landings for this run are
+## chosen, before segment roots are built.
+func revalidate_for_splits(landings: Array[int], clearance: int) -> void:
+	_split_landings = landings.duplicate()
+	_split_clearance = maxi(0, clearance)
+	if _sites.is_empty():
+		return
+	var used: Array[int] = []
+	for i in _sites.size():
+		var site: Dictionary = _sites[i]
+		var step := int(site["step"])
+		if _near_split(step) or _site_step_needs_move(step):
+			var moved := _find_site_step(int(site["target"]), used)
+			if moved >= 0:
+				step = moved
+				site["step"] = step
+				site["fork_index"] = _fork.get_fork_index_at(step) \
+					if _fork else -1
+				if int(site["fork_index"]) >= 0:
+					var fork_side := int(_rng.randi_range(0, 1))
+					site["fork_side"] = fork_side
+					site["side"] = fork_side
+				else:
+					site["fork_index"] = -1
+					site["fork_side"] = -1
+		used.append(step)
 
 func _find_site_step(target: int, used: Array[int]) -> int:
 	# Prefer a normal side ledge outside forks, so the single trinket is
@@ -215,6 +276,10 @@ func _valid_site_step(step: int, used: Array[int],
 	if _near_shrine(step):
 		return false
 	if _spawner and _spawner.is_step_reserved(step):
+		return false
+	if _segments and _segments.is_step_near_landing(step):
+		return false
+	if _near_split(step):
 		return false
 	for other in used:
 		if absi(step - int(other)) < remain_min_spacing:
@@ -252,21 +317,44 @@ func _assign_trinket_site() -> void:
 
 # --- Site visuals ---------------------------------------------------------
 
-func _build_all_site_nodes() -> void:
+## Segment streaming: build visual nodes only while their segment is loaded.
+func attach_sites_in_range(from_step: int, to_step: int,
+		segment_root: Node3D) -> void:
 	for i in _sites.size():
-		_build_site_node(i)
+		var site: Dictionary = _sites[i]
+		var step := int(site["step"])
+		if step < from_step or step > to_step:
+			continue
+		_build_site_node(i, segment_root)
 
-func _build_site_node(index: int) -> void:
+func detach_sites_in_range(from_step: int, to_step: int) -> void:
+	for site in _sites:
+		var step := int(site["step"])
+		if step < from_step or step > to_step:
+			continue
+		var root = site.get("root")
+		if root is Node3D and is_instance_valid(root):
+			root.queue_free()
+		site["root"] = null
+		site["trinket_node"] = null
+
+func detach_all_sites() -> void:
+	_clear_site_nodes()
+
+func _build_site_node(index: int, parent_root: Node3D) -> void:
 	var site: Dictionary = _sites[index]
 	var step := int(site["step"])
-	if step < 1 or step > _stairs.get_child_count():
+	if parent_root == null:
 		return
-	var step_node := _stairs.get_child(step - 1) as MeshInstance3D
-	if step_node == null or not (step_node.mesh is BoxMesh):
+	if step < 1 or step > _stairs.get_step_count():
+		return
+	var step_node := _stairs.get_step_node(step)
+	if step_node == null or not step_node.is_inside_tree() \
+			or not (step_node.mesh is BoxMesh):
 		return
 	var step_box := step_node.mesh as BoxMesh
-	var top := step_node.global_position.y + step_box.size.y * 0.5
-	var z := step_node.global_position.z
+	var top := step_node.position.y + step_box.size.y * 0.5
+	var z := step_node.position.z
 	var side := int(site["side"])
 	var side_sign := -1.0 if side == 0 else 1.0
 	var fork_index := int(site["fork_index"])
@@ -277,7 +365,7 @@ func _build_site_node(index: int) -> void:
 
 	var root := Node3D.new()
 	root.name = "Remain%02d" % index
-	add_child(root)
+	parent_root.add_child(root)
 	root.position = Vector3(ledge_x, top, z)
 	root.visible = false
 
@@ -397,11 +485,13 @@ func _process(_delta: float) -> void:
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
 		var root = site.get("root")
-		if root is Node3D and is_instance_valid(root):
+		if root is Node3D and is_instance_valid(root) and root.is_inside_tree():
 			root.visible = _site_side_visible(site) \
 				and _is_in_spotlight(root.global_position)
 		if _trinkets and i == _trinket_site_index \
 				and not bool(site["trinket_taken"]) \
+				and root is Node3D and is_instance_valid(root) \
+				and root.is_inside_tree() \
 				and _site_side_visible(site) \
 				and absi(player_step - int(site["step"])) <= note_near_steps:
 			if _trinkets.equip_random():

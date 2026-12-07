@@ -1,6 +1,6 @@
 class_name ForkManager
 extends Node3D
-## Path forks for the 1000-step biome.
+## Path forks for the 1200-step biome.
 ##
 ## Every ~100 steps (never within `shrine_clearance` of a shrine) the full-width
 ## staircase splits into two narrow paths around a rock wall. The player picks a
@@ -23,11 +23,18 @@ enum PathType { SAFE, RISKY }
 ## Each split path has two lanes: inner and outer.
 const PATH_LANE_COUNT := 2
 
+@export_group("Legacy forks")
+## One switch for the old side-by-side forks. Off for normal runs; probes that
+## cover the legacy fork flow turn it on explicitly.
+@export var old_forks_enabled := false
+
 @export_group("Fork frequency")
 ## Nominal spacing between fork starts.
 @export var fork_interval := 100
 @export var first_fork_step := 100
 ## Every path is this many steps long; both paths share the same count.
+## Phase 3 can shorten this and pass a local start/end to use the same fork
+## geometry as a narrow passage contained inside one segment.
 @export var path_length := 35
 ## No fork step may be within this many steps of a shrine.
 @export var shrine_clearance := 10
@@ -157,7 +164,18 @@ func _ready() -> void:
 	run_seed = _rng.seed
 	_rebuild()
 
+func is_enabled() -> bool:
+	return old_forks_enabled
+
+func set_old_forks_enabled(value: bool) -> void:
+	if old_forks_enabled == value:
+		return
+	old_forks_enabled = value
+	_rebuild()
+
 func _process(_delta: float) -> void:
+	if not old_forks_enabled:
+		return
 	# Resting spots only become visible when the player's spotlight reaches
 	# them, and only while the player is actually inside that risky path.
 	if _forks.is_empty():
@@ -195,6 +213,13 @@ func _refresh_dimensions() -> void:
 
 func _rebuild() -> void:
 	generation += 1
+	if not old_forks_enabled:
+		_forks.clear()
+		_clear_geometry()
+		_clear_active()
+		set_process(false)
+		return
+	set_process(true)
 	_plan_forks()
 	_build_geometry()
 	_clear_active()
@@ -204,6 +229,8 @@ func get_generation() -> int:
 
 func _plan_forks() -> void:
 	_forks.clear()
+	if not old_forks_enabled:
+		return
 	var shrine_steps: Array[int] = []
 	if _shrine and _shrine.has_method("get_shrine_steps"):
 		shrine_steps.assign(_shrine.get_shrine_steps())
@@ -757,7 +784,7 @@ func _clear_geometry() -> void:
 
 func _build_geometry() -> void:
 	_clear_geometry()
-	if _stairs == null:
+	if not old_forks_enabled or _stairs == null:
 		return
 
 	var wall_material := StandardMaterial3D.new()
@@ -800,7 +827,7 @@ func _build_geometry() -> void:
 				_add_step_wings(after, width, wing_material)
 
 		for step in range(start, end + 1):
-			var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+			var step_node := _stairs.get_step_node(step)
 			if step_node == null or not (step_node.mesh is BoxMesh):
 				continue
 			var step_box := step_node.mesh as BoxMesh
@@ -844,7 +871,7 @@ func _add_step_wings(step: int, width: float,
 		material: StandardMaterial3D) -> void:
 	if width <= Stairs.STEP_WIDTH + 0.001:
 		return
-	var step_node := _stairs.get_child(step - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(step)
 	if step_node == null or not (step_node.mesh is BoxMesh):
 		return
 	var step_box := step_node.mesh as BoxMesh
@@ -871,88 +898,32 @@ func _build_reward(fork: Dictionary) -> void:
 
 func _build_rest_spot(fork: Dictionary) -> void:
 	var end := int(fork["end"])
-	var step_node := _stairs.get_child(end - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(end)
 	if step_node == null:
 		return
 	var top := _step_top(step_node)
 	var side := int(fork["risky_side"])
-	var x := get_side_center_x(side)
-	var z := step_node.global_position.z
-
-	var stone_material := StandardMaterial3D.new()
-	stone_material.albedo_color = Color(0.24, 0.22, 0.19)
-	stone_material.roughness = 0.98
-	var stone_mesh := CylinderMesh.new()
-	stone_mesh.top_radius = rest_spot_radius
-	stone_mesh.bottom_radius = rest_spot_radius
-	stone_mesh.height = rest_spot_height
-	stone_mesh.radial_segments = 14
-	stone_mesh.material = stone_material
-	var stone := MeshInstance3D.new()
-	stone.name = "RestStone%03d" % end
-	stone.mesh = stone_mesh
-	stone.visible = false
-	stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_geometry_root.add_child(stone)
-	stone.position = Vector3(x, top + rest_spot_height * 0.5, z)
-
-	var light := OmniLight3D.new()
-	light.name = "RestGlow%03d" % end
-	light.light_color = rest_spot_light_color
-	light.light_energy = rest_spot_light_energy
-	light.omni_range = rest_spot_light_range
-	light.shadow_enabled = false
-	light.visible = false
-	_geometry_root.add_child(light)
-	light.position = Vector3(x, top + 0.65, z)
-
-	fork["stone"] = stone
-	fork["rest_light"] = light
+	var reward := RewardFactory.build_rest(_geometry_root, end,
+		get_side_center_x(side), top, step_node.global_position.z,
+		rest_spot_radius, rest_spot_height, rest_spot_light_energy,
+		rest_spot_light_range, rest_spot_light_color)
+	fork["stone"] = reward["stone"]
+	fork["rest_light"] = reward["rest_light"]
 	fork["rest_used"] = false
 
 func _build_treasure(fork: Dictionary) -> void:
 	var end := int(fork["end"])
-	var step_node := _stairs.get_child(end - 1) as MeshInstance3D
+	var step_node := _stairs.get_step_node(end)
 	if step_node == null:
 		return
 	var top := _step_top(step_node)
 	var side := int(fork["risky_side"])
-	var x := get_side_center_x(side)
-	var z := step_node.global_position.z
-
-	var ledge_material := StandardMaterial3D.new()
-	ledge_material.albedo_color = Color(0.20, 0.17, 0.13)
-	ledge_material.roughness = 0.95
-	var ledge_mesh := BoxMesh.new()
-	ledge_mesh.size = Vector3(path_width, 0.10, Stairs.STEP_DEPTH + 0.16)
-	ledge_mesh.material = ledge_material
-	var ledge := MeshInstance3D.new()
-	ledge.name = "TreasureLedge%03d" % end
-	ledge.mesh = ledge_mesh
-	ledge.visible = false
-	_geometry_root.add_child(ledge)
-	ledge.position = Vector3(x, top + 0.05, z)
-
-	var cube_material := StandardMaterial3D.new()
-	cube_material.albedo_color = treasure_color
-	cube_material.emission_enabled = true
-	cube_material.emission = treasure_emission
-	cube_material.emission_energy_multiplier = 1.6
-	cube_material.roughness = 0.45
-	var cube_mesh := BoxMesh.new()
-	cube_mesh.size = Vector3.ONE * treasure_size
-	cube_mesh.material = cube_material
-	var cube := MeshInstance3D.new()
-	cube.name = "TreasureCube%03d" % end
-	cube.mesh = cube_mesh
-	cube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	cube.visible = false
-	_geometry_root.add_child(cube)
-	cube.position = Vector3(x, top + 0.10 + treasure_size * 0.5, z)
-
-	fork["cube"] = cube
-	fork["cube_material"] = cube_material
-	fork["ledge"] = ledge
+	var reward := RewardFactory.build_treasure(_geometry_root, end,
+		get_side_center_x(side), top, step_node.global_position.z,
+		path_width, treasure_size, treasure_color, treasure_emission)
+	fork["cube"] = reward["cube"]
+	fork["cube_material"] = reward["cube_material"]
+	fork["ledge"] = reward["ledge"]
 	fork["flashing"] = false
 
 func _set_treasure_visible(fork: Dictionary, visible: bool) -> void:

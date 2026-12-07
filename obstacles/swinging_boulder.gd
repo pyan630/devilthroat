@@ -29,10 +29,10 @@ func _build() -> void:
 	_boulder_pivot = Node3D.new()
 	_boulder_pivot.name = "BoulderPivot"
 	add_child(_boulder_pivot)
-	_boulder_pivot.global_position = Vector3(
+	_boulder_pivot.position = Vector3(
 		path_center(),
 		_step_top(step) + boulder_rope_length + 1.2,
-		step.global_position.z - 1.2)
+		step.position.z - 1.2)
 
 	var rope_mesh := BoxMesh.new()
 	rope_mesh.size = Vector3(0.05, boulder_rope_length, 0.05)
@@ -86,12 +86,14 @@ func _process_obstacle(delta: float) -> void:
 	var on_step := step_count == step_number and not caught and on_path
 	var striding := is_striding_over(step_number) and not caught and on_path
 
-	var boulder_position := _boulder_pivot.to_global(
+	var boulder_position := _boulder_pivot.position + \
+		_boulder_pivot.transform.basis * Vector3(0.0, -boulder_rope_length, 0.0)
+	var boulder_world := _boulder_pivot.to_global(
 		Vector3(0.0, -boulder_rope_length, 0.0))
 	var velocity := Vector3.ZERO
 	if _boulder_has_last_position:
 		velocity = boulder_position - _boulder_last_position
-	var swing_offset := boulder_position - _boulder_pivot.global_position
+	var swing_offset := boulder_position - _boulder_pivot.position
 	_boulder_last_position = boulder_position
 	_boulder_has_last_position = true
 
@@ -112,10 +114,10 @@ func _process_obstacle(delta: float) -> void:
 		if not on_step:
 			_boulder_last_warned_center = -999
 
-	_detail_visible = _is_in_spotlight(boulder_position)
+	_detail_visible = _is_in_spotlight(boulder_world)
 	_boulder_pivot.visible = _detail_visible
 	if _boulder_silhouette:
-		_boulder_silhouette.global_position = boulder_position
+		_boulder_silhouette.position = boulder_position
 
 	if caught or not (on_step or striding):
 		return

@@ -84,6 +84,10 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return _teleport_remain(1)
 	if code == KEY_DOWN or physical == KEY_DOWN:
 		return _teleport_remain(-1)
+	if code == KEY_RIGHT or physical == KEY_RIGHT:
+		return _teleport_split(1)
+	if code == KEY_LEFT or physical == KEY_LEFT:
+		return _teleport_split(-1)
 	if code == KEY_PAGEUP or physical == KEY_PAGEUP:
 		var last_steps := maxi(0, Stairs.STEP_COUNT - 3)
 		teleport(last_steps, 0,
@@ -108,7 +112,7 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return true
 	var slot := digit
 	if event.shift_pressed:
-		if digit > 5:
+		if digit > 9:
 			return false
 		slot = 9 + digit
 	var steps: Array = _shrine.get_shrine_steps()
@@ -164,6 +168,55 @@ func _teleport_remain(direction: int) -> bool:
 		int(chosen["index"]) + 1, target])
 	return true
 
+## Arrow Left/Right: previous/next split, teleporting three steps before its
+## landing. Split positions come from the run plan, so any number of splits
+## works. A chosen split is reset after the teleport, restoring both previews.
+func _teleport_split(direction: int) -> bool:
+	if _refs == null or _refs.segments == null \
+			or not _refs.segments.has_method("get_split_landing_steps"):
+		return false
+	var landings: Array[int] = []
+	landings.assign(_refs.segments.call("get_split_landing_steps"))
+	if landings.is_empty():
+		return false
+	landings.sort()
+	var current := _stepping.get_step_count()
+	var chosen := -1
+	# Standing exactly on a split's teleport target steps to the next/previous
+	# split; at the ends this clamps to the same split (stay there).
+	var exact := -1
+	for i in landings.size():
+		if maxi(0, landings[i] - 3) == current:
+			exact = i
+			break
+	if exact >= 0:
+		chosen = clampi(exact + direction, 0, landings.size() - 1)
+	elif direction > 0:
+		for i in landings.size():
+			if landings[i] > current:
+				chosen = i
+				break
+		if chosen < 0:
+			return true
+	else:
+		for i in range(landings.size() - 1, -1, -1):
+			if landings[i] < current:
+				chosen = i
+				break
+		if chosen < 0:
+			return true
+	var landing := landings[chosen]
+	var target := maxi(0, landing - 3)
+	var reset_after := false
+	if _refs.segments.has_method("split_needs_reset"):
+		reset_after = bool(_refs.segments.call("split_needs_reset", landing))
+	teleport(target, 0, "Teleported to split %d (step %d)" % [
+		chosen + 1, target])
+	if reset_after \
+			and _refs.segments.has_method("debug_reset_split_for_landing"):
+		_refs.segments.call("debug_reset_split_for_landing", landing)
+	return true
+
 func teleport(target_step: int, shrine_slot: int, message := "") -> void:
 	_stepping.prepare_restart_position(target_step)
 	_stamina.reset_stamina()
@@ -174,6 +227,8 @@ func teleport(target_step: int, shrine_slot: int, message := "") -> void:
 	_section.on_step_reached(target_step)
 	_spawner.on_step_reached(target_step)
 	refresh()
+	if _shrine:
+		_shrine.on_player_teleported(target_step)
 	if not message.is_empty():
 		_hud.show_teleport(message)
 	elif shrine_slot > 0:
@@ -202,9 +257,14 @@ func refresh(_a = null, _b = null) -> void:
 	if OS.is_debug_build():
 		text += "\n0: start"
 		text += "\n1-9: shrine 1-9 (-3)"
-		text += "\nShift+1-5: shrine 10-14 (-3)"
+		if _shrine:
+			var total := _shrine.get_shrine_steps().size()
+			if total > 9:
+				text += "\nShift+1-%d: shrine 10-%d (-3)" % [
+					mini(9, total - 9), total]
 		text += "\nPgUp: step %d" % maxi(0, Stairs.STEP_COUNT - 3)
 		text += "\nArrow Up/Down: next/previous remains"
+		text += "\nArrow Left/Right: previous/next split (-3)"
 		if _remains and _remains.notes_fallback:
 			text += "\n[notes fallback]"
 		if _refs.trinkets and _refs.trinkets.is_pool_empty():
