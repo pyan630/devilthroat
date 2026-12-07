@@ -329,3 +329,11 @@ func _exit_tree() -> void:
 		_main.set_hazard_shake(0.0)
 	# A rerolled obstacle must not leave its step hidden behind it.
 	_show_break_node()
+	# These two markers are attached to the shared stair node instead of this
+	# obstacle, so they must be removed explicitly or every segment reload adds
+	# another pair.
+	for marker in [_break_front_marker, _break_top_marker]:
+		if marker != null and is_instance_valid(marker):
+			marker.queue_free()
+	_break_front_marker = null
+	_break_top_marker = null

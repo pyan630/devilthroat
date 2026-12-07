@@ -202,6 +202,11 @@ func _reparent_floor_into_world() -> void:
 func _process(_delta: float) -> void:
 	if not _built:
 		return
+	# Arm the choice whenever the player is standing on the split landing, even
+	# if a debug teleport/restart skipped the step event that normally does it.
+	if _split_layout_active() and not _split_committed \
+			and _stairs.get_player_step() == int(_split_plan["landing"]):
+		_split_pending = true
 	_update_split_choice_preview()
 	if _split_committed:
 		_update_split_reward(_stairs.get_player_step())
@@ -1781,6 +1786,22 @@ func _unload_segment_content(index: int) -> void:
 
 # --- Split content --------------------------------------------------------
 
+## Unloaded segment roots are detached from the World but still alive until the
+## next load. Free them on exit; otherwise every detached root (and its stair
+## nodes) is reported as a leaked instance when the game closes.
+func _exit_tree() -> void:
+	for root in _roots:
+		if root != null and is_instance_valid(root) and root.get_parent() == null:
+			root.free()
+	for preview in _split_preview_steps:
+		if preview != null and is_instance_valid(preview) \
+				and preview.get_parent() == null:
+			preview.free()
+	_roots.clear()
+	_loaded.clear()
+	_loaded_indices.clear()
+	_split_preview_steps.clear()
+
 func _build_split_reward(side: int) -> void:
 	_split_reward.clear()
 	_split_reward_used = false
@@ -2111,7 +2132,9 @@ func debug_choose_split_side(side: int) -> void:
 	_commit_split(_split_pending_side)
 
 ## Debug teleport support: if this landing's split was already chosen, put it
-## back into the visual-only state so both archways can be chosen again.
+## back into the visual-only state so both archways can be chosen again. This is
+## a full layout rebuild, not an incremental patch, so the split behaves exactly
+## like a split the player has never reached.
 func debug_reset_split_for_landing(landing: int) -> bool:
 	if not _split_layout_active():
 		return false
@@ -2119,5 +2142,34 @@ func debug_reset_split_for_landing(landing: int) -> bool:
 		return false
 	if not _split_committed:
 		return false
-	_reset_split_to_uncommitted()
+	_rebuild_split_state_for_debug()
 	return true
+
+func _rebuild_split_state_for_debug() -> void:
+	if _spawner:
+		if _spawner.has_method("clear_committed_split_entries"):
+			_spawner.clear_committed_split_entries()
+		_spawner.release_all_spawned()
+	if _remains:
+		_remains.detach_all_sites()
+	_clear_roots()
+	_split_reward.clear()
+	_split_reward_used = false
+	_split_reward_revealed = false
+	_split_flash_light = null
+	_split_choice = -1
+	_split_pending = false
+	_split_pending_side = 0
+	_split_committed = false
+	if _split_after_index >= 0 and _split_after_index < _turn_deltas.size():
+		_turn_deltas[_split_after_index] = 0.0
+	for i in _segments.size():
+		_roots.append(_build_segment_root(i))
+	_stairs.adopt_segment_steps(_roots, _segments)
+	if _split_layout_active():
+		_hide_split_steps()
+	var step := _stairs.get_player_step()
+	_ensure_route_for_step(step)
+	_world_segment = -1
+	_update_loaded(true)
+	_sync_world_for_step(step, false)

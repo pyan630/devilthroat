@@ -18,6 +18,7 @@ var _lines: PackedStringArray = []
 var _failed := false
 var _rejoin_steps: Dictionary = {}
 var _split_landings: Dictionary = {}
+var _walk_foot := 0
 
 func _ready() -> void:
 	print("verify_split: start")
@@ -43,6 +44,7 @@ func _ready() -> void:
 	_check_plan()
 	_check_choice_rules()
 	await _check_debug_teleports()
+	await _check_debug_walk_through()
 	_check_visuals_before_choice()
 	await _check_stepping_entry()
 	await _check_side(0, 0, 0.0)
@@ -204,6 +206,92 @@ func _key_event(keycode: int) -> InputEventKey:
 	event.physical_keycode = keycode
 	event.pressed = true
 	return event
+
+## Walk one real stair with the normal input path. Returns true when the step
+## count advanced.
+func _walk_one(lane: int) -> bool:
+	_lanes.set_aim_lane(lane)
+	var guard := 0
+	while int(_stepping.call("get_state")) != 0 and guard < 90:
+		await _wait(1)
+		guard += 1
+	var before := int(_main.call("get_step_count"))
+	_stepping.call("request_step", _walk_foot, false)
+	_walk_foot = 1 - _walk_foot
+	await _wait(30)
+	if int(_main.call("get_step_count")) == before:
+		await _wait(30)
+	return int(_main.call("get_step_count")) > before
+
+## Real steps from three before the landing through the archway. The split must
+## arm on the landing and commit the lane's side on the next step.
+func _walk_through_split(lane: int, side: int, label: String) -> void:
+	var landing := _segments.get_split_landing_step()
+	_walk_foot = 0
+	_lanes.set_current_lane(lane)
+	_lanes.set_aim_lane(lane)
+	_lanes.set_look_yaw_degrees(0.0)
+	var guard := 0
+	while int(_main.call("get_step_count")) < landing and guard < 10:
+		guard += 1
+		if not await _walk_one(lane):
+			_expect(false, "%s: could not reach the split landing" % label)
+			return
+	_expect(int(_main.call("get_step_count")) == landing,
+		"%s: walk stopped at %d instead of the landing" % [
+			label, int(_main.call("get_step_count"))])
+	_expect(_segments.is_split_pending(),
+		"%s: split did not arm on the landing" % label)
+	if not await _walk_one(lane):
+		_expect(false, "%s: could not step through the archway" % label)
+		return
+	_expect(_segments.get_split_choice() == side \
+		and _segments.is_split_committed(),
+		"%s: walked through without choosing side %d (choice=%d)" % [
+			label, side, _segments.get_split_choice()])
+
+## Use the real Arrow Right shortcut, then real steps, for both sides: once
+## from a fresh split and once after choosing a side and resetting it with the
+## same shortcut.
+func _check_debug_walk_through() -> void:
+	var debug := _main.get_node("DebugTools")
+	var right := _key_event(KEY_RIGHT)
+	for side in [0, 1]:
+		var lane := 0 if side == 0 else 2
+		# Fresh run: Arrow Right itself must leave a choosable split.
+		await _reset_run()
+		_expect(int(_main.call("get_step_count")) == 0,
+			"debug walk test did not start at the bottom")
+		_expect(bool(debug.call("_handle_teleport", right)),
+			"Arrow Right was not handled for the fresh walk")
+		await _wait(3)
+		_expect(int(_main.call("get_step_count")) \
+			== _segments.get_split_landing_step() - 3,
+			"Arrow Right did not land before the split for the fresh walk")
+		_expect(not _segments.is_split_committed(),
+			"fresh Arrow Right committed the split")
+		await _walk_through_split(lane, side, "fresh Arrow Right side %d" % side)
+		# Chosen run: choosing then Arrow Right from the bottom resets the split.
+		await _reset_run()
+		_segments.debug_choose_split_side(side)
+		await _wait(1)
+		_expect(_segments.is_split_committed(),
+			"setup split was not committed for side %d" % side)
+		_place(0)
+		await _wait(1)
+		_expect(bool(debug.call("_handle_teleport", right)),
+			"Arrow Right was not handled for the reset walk")
+		await _wait(3)
+		_expect(int(_main.call("get_step_count")) \
+			== _segments.get_split_landing_step() - 3,
+			"Arrow Right did not land before the split for the reset walk")
+		_expect(not _segments.is_split_committed(),
+			"Arrow Right did not reset the chosen split")
+		_expect(_segments.get_split_preview_count() > 0,
+			"Arrow Right reset left no split previews")
+		await _walk_through_split(lane, side,
+			"reset Arrow Right side %d" % side)
+	await _reset_run()
 
 ## Arrow Left/Right jump to the previous/next split, three steps before its
 ## landing, and re-open a chosen split so both archways can be picked again.

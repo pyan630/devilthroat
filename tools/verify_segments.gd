@@ -65,6 +65,7 @@ func _ready() -> void:
 	_check_full_run_loading()
 	await _check_reload_consistency()
 	_check_teleport_loading()
+	await _check_stream_stability()
 	await _check_turns()
 	await _check_checkpoint_loading()
 	_ensure_split_committed()
@@ -679,6 +680,94 @@ func _check_teleport_loading() -> void:
 		for i in _segments.get_segment_count():
 			roots.append(_segments.get_segment_root(i))
 		_check_streamed_sites(roots)
+
+## Load every segment repeatedly and make sure tearing it down again leaves no
+## extra nodes behind. Breaking-step markers used to stay under the shared stair
+## nodes, so this catches obstacles that attach meshes to a step node.
+func _check_stream_stability() -> void:
+	# Warm up allocation/free paths before taking the baseline.
+	await _stream_cycle()
+	_place_step(0)
+	_segments.call("_update_loaded", true)
+	await _wait(6)
+	var baseline_nodes := int(Performance.get_monitor(
+		Performance.OBJECT_NODE_COUNT))
+	var baseline_orphans := int(Performance.get_monitor(
+		Performance.OBJECT_ORPHAN_NODE_COUNT))
+	var baseline_markers := _count_step_markers()
+	var baseline_children := _count_unexpected_step_children()
+	_lines.append("INFO stream stability baseline nodes=%d orphans=%d markers=%d unexpected=%d" % [
+		baseline_nodes, baseline_orphans, baseline_markers,
+		baseline_children])
+	for cycle in 3:
+		await _stream_cycle()
+		_place_step(0)
+		_segments.call("_update_loaded", true)
+		await _wait(6)
+		var nodes := int(Performance.get_monitor(
+			Performance.OBJECT_NODE_COUNT))
+		var orphans := int(Performance.get_monitor(
+			Performance.OBJECT_ORPHAN_NODE_COUNT))
+		var markers := _count_step_markers()
+		var children := _count_unexpected_step_children()
+		_expect(nodes <= baseline_nodes + 2,
+			"node count grew on reload cycle %d: %d -> %d" % [
+				cycle + 1, baseline_nodes, nodes])
+		_expect(orphans <= baseline_orphans + 2,
+			"orphan count grew on reload cycle %d: %d -> %d" % [
+				cycle + 1, baseline_orphans, orphans])
+		_expect(markers == baseline_markers,
+			"breaking-step markers grew on reload cycle %d: %d -> %d" % [
+				cycle + 1, baseline_markers, markers])
+		_expect(children == baseline_children,
+			"unexpected stair child nodes grew on reload cycle %d: %d -> %d" % [
+				cycle + 1, baseline_children, children])
+
+func _stream_cycle() -> void:
+	for i in _segments.get_segment_count():
+		var segment: Dictionary = _segments.get_segments()[i]
+		var middle := (int(segment["start"]) + int(segment["end"])) / 2
+		# This is a loading test, not a climb: keep the darkness from catching.
+		var darkness := _main.get_node("DarknessLayer") as Darkness
+		darkness.reset_darkness()
+		_place_step(middle)
+		_segments.call("_update_loaded", true)
+		await _wait(2)
+
+## Marker meshes that BreakingStep attaches to the shared stair node.
+func _count_step_markers() -> int:
+	var count := 0
+	for step in range(1, Stairs.STEP_COUNT + 1):
+		var node := _stairs.get_step_node(step)
+		if node == null:
+			continue
+		for child in node.get_children():
+			if str(child.name).begins_with("BreakMarker"):
+				count += 1
+	return count
+
+## Any mesh attached to a stair node by an obstacle must be a known marker or
+## the legacy fork dressing. Everything else is an orphan waiting to pile up.
+func _count_unexpected_step_children() -> int:
+	var count := 0
+	var known := ["BreakMarkerFront", "BreakMarkerTop",
+		"ForkPit", "ForkPath", "ForkWing"]
+	for step in range(1, Stairs.STEP_COUNT + 1):
+		var node := _stairs.get_step_node(step)
+		if node == null:
+			continue
+		for child in node.get_children():
+			var child_name := str(child.name)
+			var expected := false
+			for prefix in known:
+				if child_name.begins_with(prefix):
+					expected = true
+					break
+			if not expected:
+				count += 1
+				_lines.append("INFO unexpected stair child %s at step %d"
+					% [child_name, step])
+	return count
 
 func _check_turns() -> void:
 	var turns := _segments.get_turn_landing_indices()
