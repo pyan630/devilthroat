@@ -174,6 +174,8 @@ func teleport(target_step: int, shrine_slot: int, message := "") -> void:
 	_section.on_step_reached(target_step)
 	_spawner.on_step_reached(target_step)
 	refresh()
+	if _shrine:
+		_shrine.on_player_teleported(target_step)
 	if not message.is_empty():
 		_hud.show_teleport(message)
 	elif shrine_slot > 0:

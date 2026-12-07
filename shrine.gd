@@ -107,8 +107,6 @@ func _process(delta: float) -> void:
 	_update_site_reveals()
 	if auto_activate_skipped_shrine and not _active and _player:
 		var player_step := roundi(_player.global_position.y / Stairs.STEP_HEIGHT)
-		if player_step - _last_step_event > 1:
-			player_step = -1
 		for i in _sites.size():
 			var site_step := int(_sites[i]["step"])
 			if not bool(_sites[i]["used"]) and player_step >= site_step \
@@ -412,6 +410,9 @@ func checkpoint_items() -> Dictionary:
 	return _checkpoint_items
 
 ## Called by main.gd after a step lands.
+func on_player_teleported(step_count: int) -> void:
+	_last_step_event = step_count
+
 func on_step_reached(step_count: int) -> void:
 	_last_step_event = step_count
 	if _active:
@@ -580,6 +581,7 @@ func reset_shrine() -> void:
 	_chosen = false
 	_locked = false
 	_lock_left = 0.0
+	_last_step_event = 0
 	_choices.clear()
 	_checkpoint_saved = false
 	_checkpoint_step = 0
@@ -588,6 +590,10 @@ func reset_shrine() -> void:
 		site["used"] = false
 	if _ui:
 		_ui.visible = false
+	if _choices_root:
+		_choices_root.visible = false
+	if _confirmation:
+		_confirmation.visible = false
 	if _camera_bob:
 		_camera_bob.rotation.y = 0.0
 		_camera_bob.rotation.x = 0.0
