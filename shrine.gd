@@ -15,6 +15,10 @@ const Stairs := preload("res://stairs.gd")
 @export var shrine_shift_max := 20
 @export var shrine_min_gap := 80
 @export var shrine_min_step := 40
+## No shrine may enter section 1. The first allowed step is this last step plus
+## the clearance.
+@export var section_one_last_step := 50
+@export var section_one_clearance := 5
 ## Index into shrine_base_steps that holds the save shrine.
 @export var save_shrine_index := 5
 @export var choice_lock_time := 1.5
@@ -155,12 +159,16 @@ func _generate_shrine_steps(seed_value: int) -> Array[int]:
 func _valid_shrine_steps(steps: Array[int]) -> bool:
 	if steps.is_empty():
 		return false
-	if steps[0] < shrine_min_step:
+	if steps[0] < _minimum_shrine_step():
 		return false
 	for i in range(1, steps.size()):
 		if steps[i] - steps[i - 1] < shrine_min_gap:
 			return false
 	return steps[steps.size() - 1] <= Stairs.STEP_COUNT
+
+func _minimum_shrine_step() -> int:
+	return maxi(shrine_min_step,
+		section_one_last_step + section_one_clearance)
 
 func _process(delta: float) -> void:
 	_update_site_reveals()
