@@ -175,6 +175,7 @@ target_preview_path = NodePath("../TargetPreview")
 hud_path = NodePath("../HudFeedback")
 shrine_path = NodePath("../Shrine")
 fork_path = NodePath("../ForkManager")
+segments_path = NodePath("../SegmentManager")
 
 [node name="RunClock" type="Node" parent="."]
 script = ExtResource("21_run_clock")

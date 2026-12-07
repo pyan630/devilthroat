@@ -46,6 +46,7 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var shrine_path: NodePath
 @export_node_path("Node") var fork_path: NodePath
+@export_node_path("Node") var segments_path: NodePath
 
 var _refs: GameRefs
 var _main: GameHost
@@ -55,6 +56,7 @@ var _target_preview: TargetPreview
 var _hud: HudFeedback
 var _shrine: Shrine
 var _fork: ForkManager
+var _segments: SegmentManager
 
 var _step_count := 0
 var _last_foot := -1               # -1 = no step taken yet
@@ -77,6 +79,7 @@ func _ready() -> void:
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_shrine = get_node_or_null(shrine_path) as Shrine
 	_fork = get_node_or_null(fork_path) as ForkManager
+	_segments = get_node_or_null(segments_path) as SegmentManager
 
 # --- Run state ------------------------------------------------------------
 
@@ -418,9 +421,8 @@ func apply_hit(steps_back: int, stamina_loss: float,
 		if _step_tween and _step_tween.is_valid():
 			_step_tween.kill()
 		var floor_step := 0
-		if _refs.segments and _refs.segments.has_method("get_knockback_floor"):
-			floor_step = int(_refs.segments.call(
-				"get_knockback_floor", _step_count))
+		if _segments:
+			floor_step = _segments.get_knockback_floor(_step_count)
 		_step_count = maxi(floor_step, _step_count - steps_back)
 		_refs.player.position = _lanes.get_start_position() + Vector3(
 			_lanes.lane_offset(_lanes.get_current_lane()),
