@@ -259,7 +259,9 @@ func refresh(_a = null, _b = null) -> void:
 		text += "\n1-9: shrine 1-9 (-3)"
 		if _shrine:
 			var total := _shrine.get_shrine_steps().size()
-			if total > 9:
+			if total == 10:
+				text += "\nShift+1: shrine 10 (-3)"
+			elif total > 9:
 				text += "\nShift+1-%d: shrine 10-%d (-3)" % [
 					mini(9, total - 9), total]
 		text += "\nPgUp: step %d" % maxi(0, Stairs.STEP_COUNT - 3)

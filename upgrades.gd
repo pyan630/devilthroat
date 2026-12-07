@@ -9,6 +9,11 @@ extends Node
 @export_group("Item data")
 @export var item_dir := "res://items"
 @export var item_pool: Array[ItemData] = []
+## Maximum number of distinct shrine item slots. Stackable picks share a slot.
+@export var max_item_slots := 3
+
+signal items_changed
+signal item_replaced(slot_index: int, lost: ItemData, gained: ItemData)
 
 @export_group("References")
 @export var stamina_path: NodePath
@@ -18,6 +23,10 @@ extends Node
 @export var trinkets_path: NodePath
 
 var active_items: Array[ItemData] = []
+var _slot_order: Array[String] = []
+var _offer_rng := RandomNumberGenerator.new()
+var _offer_choices: Array[ItemData] = []
+var _offer_replacements: Array[String] = []
 
 var _stamina: Stamina
 var _darkness: Darkness
@@ -86,6 +95,79 @@ func draw_choices(count := 2) -> Array[ItemData]:
 		result.append(pool[i])
 	return result
 
+## Prepare the deterministic shrine offer for one shrine step. When every slot
+## is full each new-item choice carries a held item it would replace; stackable
+## items already in a slot stay stackable without a replacement.
+func prepare_offers(seed_value: int, shrine_step: int, count := 2) -> void:
+	_offer_rng.seed = seed_value ^ (shrine_step * 0x9E3779B1) ^ 0x5A17C0DE
+	var pool: Array[ItemData] = []
+	for item in item_pool:
+		if _item_count(str(item.id)) < _max_stacks(item):
+			pool.append(item)
+	for i in range(pool.size() - 1, 0, -1):
+		var j := _offer_rng.randi_range(0, i)
+		var swap := pool[i]
+		pool[i] = pool[j]
+		pool[j] = swap
+	_offer_choices.clear()
+	for i in mini(count, pool.size()):
+		_offer_choices.append(pool[i])
+	_offer_replacements.clear()
+	var used: Array[String] = []
+	for item in _offer_choices:
+		var replacement := ""
+		var item_id := str(item.id)
+		if _item_count(item_id) == 0 \
+				and _slot_order.size() >= maxi(0, max_item_slots):
+			var candidates: Array[String] = []
+			for id in _slot_order:
+				if not used.has(id):
+					candidates.append(id)
+			if candidates.is_empty():
+				candidates.assign(_slot_order)
+			if not candidates.is_empty():
+				replacement = candidates[
+					_offer_rng.randi_range(0, candidates.size() - 1)]
+				used.append(replacement)
+		_offer_replacements.append(replacement)
+
+func get_offer_choices() -> Array[ItemData]:
+	return _offer_choices.duplicate()
+
+func get_offer_replacement(side: int) -> String:
+	if side < 0 or side >= _offer_replacements.size():
+		return ""
+	return _offer_replacements[side]
+
+func get_offer_replacements() -> Array[String]:
+	return _offer_replacements.duplicate()
+
+func get_item_slots() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for i in maxi(0, max_item_slots):
+		if i < _slot_order.size():
+			var id := _slot_order[i]
+			result.append({
+				"id": id,
+				"item": get_item_by_id(id),
+				"count": _item_count(id),
+			})
+		else:
+			result.append({"id": "", "item": null, "count": 0})
+	return result
+
+func get_slot_index(id: String) -> int:
+	return _slot_order.find(id)
+
+func get_item_by_id(id: String) -> ItemData:
+	for item in active_items:
+		if str(item.id) == id:
+			return item
+	return null
+
+func has_free_slot() -> bool:
+	return _slot_order.size() < maxi(0, max_item_slots)
+
 func _item_count(id: String) -> int:
 	var count := 0
 	for item in active_items:
@@ -143,12 +225,62 @@ func has_adrenaline_free_step() -> bool:
 func on_collapsing_stairs_triggered() -> void:
 	_activate_adrenaline()
 
-## Add one item and immediately apply/stack its effects.
-func add_item(item: ItemData) -> void:
+## Add one item. Returns false when the item is maxed or every slot is full.
+func add_item(item: ItemData) -> bool:
 	if item == null:
-		return
+		return false
+	var id := str(item.id)
+	if _item_count(id) >= _max_stacks(item):
+		return false
+	if _item_count(id) == 0 and not has_free_slot():
+		return false
+	if _item_count(id) == 0:
+		_slot_order.append(id)
 	active_items.append(item)
+	_add_item_charges(item)
+	_apply_effects()
+	_update_label()
+	items_changed.emit()
+	return true
 
+## Replace one held item slot with a new item, preserving the slot position.
+func replace_item(item: ItemData, replace_id: String) -> bool:
+	if item == null or replace_id.is_empty():
+		return false
+	if str(item.id) == replace_id or _item_count(str(item.id)) > 0:
+		return false
+	var slot_index := get_slot_index(replace_id)
+	var lost := get_item_by_id(replace_id)
+	if slot_index < 0 or lost == null:
+		return false
+	for old in active_items.duplicate():
+		if str(old.id) == replace_id:
+			_remove_item_charges(old)
+			active_items.erase(old)
+	_slot_order[slot_index] = str(item.id)
+	active_items.append(item)
+	_add_item_charges(item)
+	_apply_effects()
+	_update_label()
+	item_replaced.emit(slot_index, lost, item)
+	items_changed.emit()
+	return true
+
+func remove_item(id: String) -> bool:
+	var slot_index := get_slot_index(id)
+	if slot_index < 0:
+		return false
+	for item in active_items.duplicate():
+		if str(item.id) == id:
+			_remove_item_charges(item)
+			active_items.erase(item)
+	_slot_order.remove_at(slot_index)
+	_apply_effects()
+	_update_label()
+	items_changed.emit()
+	return true
+
+func _add_item_charges(item: ItemData) -> void:
 	if item.sure_footing_charges > 0:
 		_sure_footing_stacks += item.sure_footing_charges
 		_sure_footing_charges += item.sure_footing_charges
@@ -159,8 +291,19 @@ func add_item(item: ItemData) -> void:
 		_adrenaline_available = true
 		_adrenaline_remaining = 0
 
-	_apply_effects()
-	_update_label()
+func _remove_item_charges(item: ItemData) -> void:
+	if item.sure_footing_charges > 0:
+		_sure_footing_stacks = maxi(0,
+			_sure_footing_stacks - item.sure_footing_charges)
+		_sure_footing_charges = mini(_sure_footing_charges,
+			_sure_footing_stacks)
+	if item.iron_shell_charges > 0:
+		_iron_shell_stacks = maxi(0,
+			_iron_shell_stacks - item.iron_shell_charges)
+		_iron_shell_charges = mini(_iron_shell_charges, _iron_shell_stacks)
+	if item.adrenaline_free_steps > 0 and not _has_adrenaline():
+		_adrenaline_available = false
+		_adrenaline_remaining = 0
 
 ## Called when a shrine is completed: Sure Footing charges come back.
 func recharge_shrine() -> void:
@@ -194,6 +337,9 @@ func get_warning_bonus() -> float:
 ## Full-run reset (used when darkness restarts the climb).
 func reset_upgrades() -> void:
 	active_items.clear()
+	_slot_order.clear()
+	_offer_choices.clear()
+	_offer_replacements.clear()
 	_sure_footing_stacks = 0
 	_sure_footing_charges = 0
 	_iron_shell_stacks = 0
@@ -203,14 +349,20 @@ func reset_upgrades() -> void:
 	_last_adrenaline_section = -1
 	_apply_effects()
 	_update_label()
+	items_changed.emit()
 
-## In-memory checkpoint snapshot: active item ids and charge counts.
+## In-memory checkpoint snapshot: slot order, stack counts and charges.
 func make_save_state() -> Dictionary:
 	var ids: Array[String] = []
 	for item in active_items:
 		ids.append(str(item.id))
+	var counts: Dictionary = {}
+	for id in _slot_order:
+		counts[id] = _item_count(id)
 	return {
 		"ids": ids,
+		"slots": _slot_order.duplicate(),
+		"counts": counts,
 		"sure_charges": _sure_footing_charges,
 		"sure_stacks": _sure_footing_stacks,
 		"iron_charges": _iron_shell_charges,
@@ -220,17 +372,31 @@ func make_save_state() -> Dictionary:
 ## Restore the active items and charges saved at the save shrine.
 func restore_save_state(state: Dictionary) -> void:
 	reset_upgrades()
-	var ids: Array = state.get("ids", [])
-	for id in ids:
-		var item := _find_item(str(id))
-		if item:
-			add_item(item)
+	var slots: Array = state.get("slots", [])
+	var counts: Dictionary = state.get("counts", {})
+	if not slots.is_empty():
+		for id in slots:
+			var item := _find_item(str(id))
+			if item == null:
+				continue
+			var count := maxi(1, int(counts.get(str(id), 1)))
+			for n in count:
+				if not add_item(item):
+					break
+	else:
+		var ids: Array = state.get("ids", [])
+		for id in ids:
+			var item := _find_item(str(id))
+			if item:
+				if not add_item(item):
+					break
 	_sure_footing_stacks = int(state.get("sure_stacks", 0))
 	_sure_footing_charges = int(state.get("sure_charges", 0))
 	_iron_shell_stacks = int(state.get("iron_stacks", 0))
 	_iron_shell_charges = int(state.get("iron_charges", 0))
 	_apply_effects()
 	_update_label()
+	items_changed.emit()
 
 func _find_item(id: String) -> ItemData:
 	for item in item_pool:

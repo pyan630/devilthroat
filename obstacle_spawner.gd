@@ -42,6 +42,8 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export_range(0.0, 1.0, 0.01) var quiet_chance := 0.35
 @export var quiet_gap_min := 10
 @export var quiet_gap_max := 20
+## Cluster gaps are divided by this; quiet stretches stay 10-20 steps.
+@export_range(0.5, 2.0, 0.01) var obstacle_density_multiplier := 1.25
 @export var shrine_clearance_steps := 5
 
 @export_group("Wet runs")
@@ -189,6 +191,12 @@ func _cache_scene_info() -> void:
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
 		return
+	# A new run gets fresh seed-shifted shrine heights. A checkpoint reroll
+	# keeps the current run's shrines.
+	if from_step <= first_step and _shrine and _shrine.has_method("prepare_run"):
+		_shrine.prepare_run(run_seed)
+	if _shrine:
+		_shrine_steps.assign(_shrine.get_shrine_steps())
 	if from_step > first_step and _segments:
 		_segments.begin_obstacle_planning()
 	var parent := get_node_or_null(spawn_parent_path)
@@ -289,11 +297,19 @@ func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 			continue
 		steps.append(step)
 		var t := clampf(float(step - first_step) / maxf(1.0, float(difficulty_cap_step - first_step)), 0.0, 1.0)
-		if _rng.randf() < quiet_chance:
+		# The exported density multiplier both tightens cluster gaps and makes
+		# quiet stretches rarer. Quiet gaps themselves stay 10-20 steps.
+		var effective_quiet := clampf(quiet_chance \
+			/ (1.0 + maxf(0.0, obstacle_density_multiplier - 1.0) * 3.0),
+			0.0, 1.0)
+		if _rng.randf() < effective_quiet:
 			step += _rng.randi_range(quiet_gap_min, quiet_gap_max)
 		else:
 			var gap_min := int(lerpf(cluster_gap_start_min, cluster_gap_top_min, t))
 			var gap_max := int(lerpf(cluster_gap_start_max, cluster_gap_top_max, t))
+			var spacing_scale := maxf(0.1, obstacle_density_multiplier)
+			gap_min = maxi(1, roundi(float(gap_min) / spacing_scale))
+			gap_max = maxi(1, roundi(float(gap_max) / spacing_scale))
 			step += _rng.randi_range(mini(gap_min, gap_max), maxi(gap_min, gap_max))
 	return steps
 
