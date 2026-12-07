@@ -16,7 +16,10 @@ const Stairs := preload("res://stairs.gd")
 @export var segment_final_max_steps := 110
 ## How close to the end of the current segment the next one is loaded.
 @export var load_ahead_steps := 20
-## Nothing may be placed this close to a landing.
+## Clearing at the start and end of every segment/landing.
+@export var segment_start_clear_steps := 5
+@export var segment_end_clear_steps := 3
+## Generic clearance used by shrine/remain checks.
 @export var landing_clearance := 3
 
 @export_group("Landing geometry")
@@ -208,7 +211,7 @@ func _is_landing_clear(step: int) -> bool:
 	for shrine_step in _shrine.get_shrine_steps() if _shrine else []:
 		if absi(step - int(shrine_step)) <= clearance:
 			return false
-	if _fork:
+	if _fork and _fork.is_enabled():
 		for fork in _fork.get_forks():
 			if step >= int(fork["start"]) - clearance \
 					and step <= int(fork["end"]) + clearance:
@@ -223,7 +226,8 @@ func _is_landing_clear(step: int) -> bool:
 		if not is_instance_valid(obstacle) or not _is_hard_obstacle(obstacle):
 			continue
 		var reserved: Vector2i = obstacle.get_reserved_range()
-		if step >= reserved.x - clearance and step <= reserved.y + clearance:
+		if reserved.y >= step - segment_end_clear_steps \
+				and reserved.x <= step + segment_start_clear_steps:
 			return false
 	return true
 
@@ -245,8 +249,8 @@ func _relocate_obstacles_for_landings() -> void:
 			if not is_instance_valid(obstacle) or _is_hard_obstacle(obstacle):
 				continue
 			var reserved: Vector2i = obstacle.get_reserved_range()
-			if int(landing) < reserved.x - landing_clearance \
-					or int(landing) > reserved.y + landing_clearance:
+			if reserved.y < int(landing) - segment_end_clear_steps \
+					or reserved.x > int(landing) + segment_start_clear_steps:
 				continue
 			var old_step: int = obstacle.step_number
 			var new_step := _find_relocation_step(obstacle, int(landing))
@@ -270,13 +274,18 @@ func _find_relocation_step(obstacle: Obstacle, landing: int) -> int:
 	return -1
 
 func _is_step_free_for_obstacle(step: int, ignore: Obstacle) -> bool:
+	var old_range: Vector2i = ignore.get_reserved_range()
+	var delta := step - ignore.step_number
+	var candidate_range := old_range + Vector2i(delta, delta)
+	if is_range_near_landing(candidate_range):
+		return false
 	if is_step_near_landing(step):
 		return false
 	if _shrine:
 		for shrine_step in _shrine.get_shrine_steps():
 			if absi(step - int(shrine_step)) <= landing_clearance:
 				return false
-	if _fork:
+	if _fork and _fork.is_enabled():
 		for fork in _fork.get_forks():
 			if step >= int(fork["start"]) - landing_clearance \
 					and step <= int(fork["end"]) + landing_clearance:
@@ -289,7 +298,8 @@ func _is_step_free_for_obstacle(step: int, ignore: Obstacle) -> bool:
 		if obstacle == ignore or not is_instance_valid(obstacle):
 			continue
 		var reserved: Vector2i = obstacle.get_reserved_range()
-		if step >= reserved.x - 1 and step <= reserved.y + 1:
+		if candidate_range.x <= reserved.y + 1 \
+				and candidate_range.y >= reserved.x - 1:
 			return false
 	return true
 
@@ -430,19 +440,22 @@ func get_knockback_floor(step: int) -> int:
 	return int(_segments[index]["start"])
 
 func is_step_near_landing(step: int, clearance := -1) -> bool:
-	var margin := landing_clearance if clearance < 0 else clearance
+	var before := clearance if clearance >= 0 else segment_end_clear_steps
+	var after := clearance if clearance >= 0 else segment_start_clear_steps
 	for segment in _segments:
 		var landing := int(segment["landing"])
-		if landing > 0 and absi(step - landing) <= margin:
+		if landing > 0 and step >= landing - before \
+				and step <= landing + after:
 			return true
 	return false
 
 func is_range_near_landing(reserved: Vector2i, clearance := -1) -> bool:
-	var margin := landing_clearance if clearance < 0 else clearance
+	var before := clearance if clearance >= 0 else segment_end_clear_steps
+	var after := clearance if clearance >= 0 else segment_start_clear_steps
 	for segment in _segments:
 		var landing := int(segment["landing"])
-		if landing > 0 and reserved.y >= landing - margin \
-				and reserved.x <= landing + margin:
+		if landing > 0 and reserved.y >= landing - before \
+				and reserved.x <= landing + after:
 			return true
 	return false
 

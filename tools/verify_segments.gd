@@ -31,6 +31,13 @@ func _ready() -> void:
 	_stepping = _main.get_node("Stepping") as Stepping
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	await _wait(3)
+	_expect(_segments.segment_start_clear_steps == 5,
+		"segment start clearance is not 5")
+	_expect(_segments.segment_end_clear_steps == 3,
+		"segment end clearance is not 3")
+	_expect(not _fork.is_enabled(), "old forks are enabled by default")
+	_expect(_fork.get_forks().is_empty(), "old forks generated while disabled")
+	_expect(not _fork.is_processing(), "fork manager still processes while disabled")
 	_check_segments()
 	_check_landing_clearance()
 	_check_loaded_initial()
@@ -38,6 +45,7 @@ func _ready() -> void:
 	_check_teleport_loading()
 	await _check_checkpoint_loading()
 	_check_knockback_floor()
+	await _check_bottom_restart_loading()
 	_check_plan_unchanged()
 	_finish()
 
@@ -65,11 +73,30 @@ func _check_segments() -> void:
 			"landing steps are not ascending")
 
 func _check_landing_clearance() -> void:
+	var start_clear := _segments.segment_start_clear_steps
+	var end_clear := _segments.segment_end_clear_steps
+	for segment in _segments.get_segments():
+		var start := int(segment["start"])
+		var end := int(segment["end"])
+		var first_end := start + start_clear - 1
+		var last_start := end - end_clear + 1
+		var has_next_landing := int(segment["index"]) < _segments.get_segment_count() - 1
+		for obstacle in _all_obstacles():
+			var reserved := obstacle.get_reserved_range()
+			if reserved.y >= start and reserved.x <= first_end:
+				_expect(false, "obstacle %s step=%d in first %d steps of segment %d" % [
+					str(obstacle.scene_file_path).get_file(),
+					obstacle.step_number, start_clear, int(segment["index"])])
+			if has_next_landing and reserved.y >= last_start \
+					and reserved.x <= end:
+				_expect(false, "obstacle %s step=%d in last %d steps of segment %d" % [
+					str(obstacle.scene_file_path).get_file(),
+					obstacle.step_number, end_clear, int(segment["index"])])
 	for landing in _segments.get_landing_steps():
 		var step := int(landing)
 		for obstacle in _all_obstacles():
 			var reserved := obstacle.get_reserved_range()
-			if step >= reserved.x - 3 and step <= reserved.y + 3:
+			if reserved.y >= step - end_clear and reserved.x <= step + start_clear:
 				_expect(false, "obstacle %s step=%d near landing %d" % [
 					str(obstacle.scene_file_path).get_file(),
 					obstacle.step_number, step])
@@ -111,6 +138,21 @@ func _check_checkpoint_loading() -> void:
 	_place_step(470)
 	_segments.call("_update_loaded", true)
 	_assert_loaded(470)
+	_check_landing_clearance()
+
+func _check_bottom_restart_loading() -> void:
+	_stepping.call("prepare_restart_position", 0)
+	_main.call("_on_bottom_restart")
+	await _wait(3)
+	_place_step(0)
+	_segments.call("_update_loaded", true)
+	_assert_loaded(0)
+	# Restore the deterministic plan so the landing/moved report is stable.
+	_spawner.debug_prepare_run(SEED, _spawner.first_step)
+	await _wait(3)
+	_place_step(0)
+	_segments.call("_update_loaded", true)
+	_assert_loaded(0)
 	_check_landing_clearance()
 
 func _check_knockback_floor() -> void:
