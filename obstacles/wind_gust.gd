@@ -215,6 +215,12 @@ func _build() -> void:
 	var silhouette := add_silhouette(silhouette_mesh, zone_color)
 	silhouette.position = center
 
+## The wind box spans several steps around the marker. Reserve that whole
+## footprint so a boulder/rock cannot spawn inside the visible gust.
+func get_reserved_range() -> Vector2i:
+	var radius := maxi(0, gust_zone_radius_steps)
+	return Vector2i(step_number - radius, step_number + radius)
+
 func _process_obstacle(delta: float) -> void:
 	_time += delta
 	var caught := _is_caught()

@@ -19,6 +19,14 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 	preload("res://obstacles/collapsing_stairs.tscn"),
 ]
 
+@export_group("Wind / boulder separation")
+## Fork boulders swing along the stair direction; keep their whole arc clear of
+## wind boxes.
+@export var fork_wind_boulder_clearance := 17
+## Global boulders hang three steps ahead of their marker; a smaller clearance
+## keeps their rest position out of the wind box.
+@export var wind_boulder_clearance := 8
+
 @export_group("Spawner")
 @export var enabled := true
 @export var first_step := 55
@@ -298,6 +306,8 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 			continue
 		if scene.resource_path == GAP_PATH and _gap_clearance_blocked(step):
 			continue
+		if _wind_boulder_blocked(_scene_name(scene), step, -1):
+			continue
 		eligible.append(scene)
 	if eligible.is_empty():
 		return null
@@ -503,6 +513,8 @@ func _pick_fork_scene(index: int, side: int, step: int, allowed: Array,
 			continue
 		if scene_name == "wind_gust" and _wind_too_close(step):
 			continue
+		if _wind_boulder_blocked(scene_name, step, side):
+			continue
 		if _path_range_blocked(index, side, reserved):
 			continue
 		candidates.append(scene)
@@ -537,6 +549,29 @@ func _place_fork_obstacle(scene: PackedScene, step: int, side: int,
 
 func _path_reserved(index: int, side: int, step: int) -> bool:
 	return _path_range_blocked(index, side, Vector2i(step, step))
+
+## Wind boxes and boulder arcs are much larger than their one-step reserved
+## ranges. Keep the two obstacle types far apart in the same walking space.
+func _wind_boulder_blocked(scene_name: String, step: int, side: int) -> bool:
+	if scene_name != "wind_gust" and scene_name != "swinging_boulder":
+		return false
+	var clearance := fork_wind_boulder_clearance if side >= 0 \
+		else wind_boulder_clearance
+	for obstacle in _spawned:
+		if not is_instance_valid(obstacle):
+			continue
+		if side >= 0:
+			if obstacle.path_side != side:
+				continue
+		elif obstacle.path_side >= 0:
+			continue
+		if scene_name == "wind_gust" and obstacle is SwingingBoulder:
+			if absi(step - obstacle.step_number) < clearance:
+				return true
+		elif scene_name == "swinging_boulder" and obstacle is WindGust:
+			if absi(step - obstacle.step_number) < clearance:
+				return true
+	return false
 
 func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
 	var min_gap := maxi(0, fork_path_min_gap)

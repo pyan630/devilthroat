@@ -69,6 +69,7 @@ var _fork_rest_ok := false
 var _fork_notice_ok := false
 var _fork_failed := false
 var _overlap_failed := false
+var _wind_failed := false
 var _fork_look_active := false
 var _fork_look_entry_step := 0
 
@@ -498,6 +499,12 @@ func _dump_plan() -> void:
 	for detail in overlaps["details"]:
 		_lines.append("OVERLAP %s" % detail)
 	_overlap_failed = not bool(overlaps["ok"])
+	var winds := _validate_wind_footprints()
+	_lines.append("WIND_VALIDATION ok=%s count=%d" % [
+		str(winds["ok"]), int(winds["count"])])
+	for detail in winds["details"]:
+		_lines.append("WIND_OVERLAP %s" % detail)
+	_wind_failed = not bool(winds["ok"])
 	_lines.append("SHRINES %s" % str(_shrine.get_shrine_steps()))
 	_lines.append("CHECKPOINT_STEP %d" % _shrine.checkpoint_step())
 	var pool_ids: Array[String] = []
@@ -704,6 +711,45 @@ func _ranges_overlap(a: Vector2i, b: Vector2i) -> bool:
 func _ranges_too_close(a: Vector2i, b: Vector2i, gap: int) -> bool:
 	return a.x <= b.y + gap and b.x <= a.y + gap
 
+## The wind box spans several steps; every gust must reserve that full range and
+## no other obstacle may sit inside it.
+func _validate_wind_footprints() -> Dictionary:
+	var details: Array[String] = []
+	var spawned := _spawner.get_spawned()
+	for obstacle in spawned:
+		if not (obstacle is WindGust):
+			continue
+		var wind := obstacle as WindGust
+		var radius := maxi(0, wind.gust_zone_radius_steps)
+		var expected := Vector2i(
+			wind.step_number - radius, wind.step_number + radius)
+		if wind.get_reserved_range() != expected:
+			details.append("wind step=%d reserved=%s expected=%s" % [
+				wind.step_number, str(wind.get_reserved_range()),
+				str(expected)])
+		for other in spawned:
+			if other == wind:
+				continue
+			if _ranges_overlap(expected, other.get_reserved_range()):
+				details.append("wind step=%d contains %s step=%d" % [
+					wind.step_number,
+					str(other.scene_file_path).get_file(), other.step_number])
+			if other is SwingingBoulder:
+				var same_space := (wind.path_side >= 0 \
+					and other.path_side == wind.path_side) \
+					or (wind.path_side < 0 and other.path_side < 0)
+				var clearance := _spawner.fork_wind_boulder_clearance \
+					if wind.path_side >= 0 else _spawner.wind_boulder_clearance
+				if same_space and absi(wind.step_number - other.step_number) \
+						< clearance:
+					details.append("wind step=%d too close to boulder step=%d" % [
+						wind.step_number, other.step_number])
+	return {
+		"ok": details.is_empty(),
+		"count": details.size(),
+		"details": details,
+	}
+
 ## The walkable/visible upper surface of every step must not move.
 func _dump_stairs() -> void:
 	var stairs := _main.get_node("Stairs") as Stairs
@@ -829,4 +875,4 @@ func _finish() -> void:
 		file.store_string("\n".join(_lines) + "\n")
 		file.close()
 		print("verify_run: wrote %d lines to %s" % [_lines.size(), path])
-	get_tree().quit(1 if _fork_failed or _overlap_failed else 0)
+	get_tree().quit(1 if _fork_failed or _overlap_failed or _wind_failed else 0)
