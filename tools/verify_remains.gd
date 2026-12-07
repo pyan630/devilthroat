@@ -48,6 +48,7 @@ func _ready() -> void:
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
 	await _wait(4)
 	_check_plan()
+	_check_spotlight_helper()
 	await _check_seed_site_repro()
 	await _check_notes()
 	await _check_pickup()
@@ -102,6 +103,17 @@ func _check_plan() -> void:
 			var text := trinket.get_effect_text(state)
 			_expect(not text.is_empty() and text != "No effect text",
 				"%s state %d has no effect text" % [trinket.id, state])
+
+func _check_spotlight_helper() -> void:
+	var spotlight := _main.get_node("Lighting/Spotlight") as SpotLight3D
+	var forward := -spotlight.global_transform.basis.z
+	_expect(Lighting.is_in_spotlight(spotlight,
+		spotlight.global_position + forward), "spotlight helper missed near point")
+	_expect(not Lighting.is_in_spotlight(spotlight,
+		spotlight.global_position + forward * (spotlight.spot_range + 2.0)),
+		"spotlight helper accepted far point")
+	_expect(not Lighting.is_in_spotlight(null, Vector3.ZERO),
+		"spotlight helper accepted a null light")
 
 func _check_seed_site_repro() -> void:
 	var first := _site_signature()
@@ -171,6 +183,18 @@ func _check_pickup() -> void:
 		"pickup notice did not say Found trinket / intact")
 	_expect(found_desc != null and found_desc.text.contains(intact_effect),
 		"pickup notice missing the intact effect text")
+	await _wait(8)
+	var redraw_before := _trinket_ui.redraw_count
+	await _wait(10)
+	var pulse_redraws := _trinket_ui.redraw_count - redraw_before
+	_expect(pulse_redraws > 0 and pulse_redraws < 10,
+		"pulse animation redrew every frame")
+	_trinkets.debug_set_state(0, TrinketManager.State.CRACKED)
+	await _wait(6)
+	var static_before := _trinket_ui.redraw_count
+	await _wait(10)
+	_expect(_trinket_ui.redraw_count == static_before,
+		"static diamond kept redrawing")
 
 func _check_effects() -> void:
 	_expect(_trinkets.debug_equip("old_compass"), "could not equip Old Compass")
@@ -271,6 +295,15 @@ func _check_effects() -> void:
 	_expect(_trinket_ui._shatter_time > 0.0, "broken diamond did not shatter")
 	_expect(_effect_label.text == effect_texts[TrinketManager.State.BROKEN],
 		"effect label did not show the broken effect")
+	var obstacles := _spawner.get_spawned()
+	if not obstacles.is_empty():
+		var obstacle: Obstacle = obstacles[0]
+		_expect(is_equal_approx(obstacle.minimum_warning_time, 0.5),
+			"minimum warning time is not 0.5 s")
+		_expect(is_equal_approx(obstacle.final_warning_time(1.4), 0.5),
+			"cursed warning time was not clamped to 0.5 s")
+		_expect(is_equal_approx(obstacle.final_warning_time(-10.0), 0.5),
+			"deeply cursed warning time was not clamped")
 
 func _check_rng_isolation() -> void:
 	# Shrine item offers use the global RNG. Trinket selection and crack rolls

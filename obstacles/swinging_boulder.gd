@@ -99,7 +99,7 @@ func _process_obstacle(delta: float) -> void:
 	var center_index := int(floor((_boulder_time - period * 0.25) / half)) + 1
 	var next_center := period * 0.25 + center_index * half
 	var to_center := next_center - _boulder_time
-	var lead := boulder_warning_lead + warning_bonus()
+	var lead := final_warning_time(boulder_warning_lead)
 	if on_step and to_center <= lead:
 		var urgency := clampf(1.0 - maxf(0.0, to_center) / maxf(0.01, lead),
 			0.0, 1.0)

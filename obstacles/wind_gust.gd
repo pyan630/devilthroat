@@ -223,9 +223,10 @@ func _process_obstacle(delta: float) -> void:
 		and player_on_path()
 	var bracing := _main.is_bracing()
 	var until_gust := _next_gust - _time
+	var warning_window := maxf(minimum_warning_time, warning_lead)
 
 	if (_state == WindState.IDLE or _state == WindState.PASSED) \
-			and until_gust <= warning_lead and until_gust > 0.0:
+			and until_gust <= warning_window and until_gust > 0.0:
 		_enter_warning()
 	if _time >= _next_gust and (_state == WindState.WARNING or _state == WindState.IDLE):
 		_enter_active(in_zone, bracing)

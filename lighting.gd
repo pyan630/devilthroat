@@ -54,6 +54,21 @@ func _process(delta: float) -> void:
 	_update_follow()
 	_apply_flicker()
 
+## Shared spotlight test used by obstacles, fork rewards and remains. A point is
+## lit when it is within the cone range and inside the spotlight half-angle.
+static func is_in_spotlight(spotlight: SpotLight3D,
+		world_position: Vector3) -> bool:
+	if spotlight == null:
+		return false
+	var local := spotlight.to_local(world_position)
+	var distance := local.length()
+	if distance > spotlight.spot_range:
+		return false
+	if distance < 0.01:
+		return true
+	var angle := rad_to_deg(local.normalized().angle_to(Vector3(0.0, 0.0, -1.0)))
+	return angle <= spotlight.spot_angle
+
 func _apply_settings() -> void:
 	if _spotlight == null:
 		return

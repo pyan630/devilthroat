@@ -166,7 +166,7 @@ func _start_falling_rock() -> void:
 	beep()
 	_fall_start_y = _rock_root.global_position.y
 
-	var delay := rock_fall_delay + warning_bonus()
+	var delay := final_warning_time(rock_fall_delay)
 	var fall_time := maxf(0.1, rock_fall_time)
 	# Warning-to-impact is delay + fall_time (~2.8 s by default). The warning
 	# wait is exported separately so the fall itself can stay slow and legible.

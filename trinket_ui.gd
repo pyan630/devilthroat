@@ -8,6 +8,7 @@ const DIAMOND_SIZE := 54.0
 const SLOT_GAP := 10.0
 const RIGHT_INSET := 20.0
 const BOTTOM_INSET := 96.0
+const PULSE_REDRAW_INTERVAL := 0.08
 
 @export_node_path("Node") var trinkets_path: NodePath
 @export_node_path("Node") var effect_label_path: NodePath
@@ -19,6 +20,10 @@ var _shake_time := 0.0
 var _shatter_time := 0.0
 var _animated_slot := -1
 var _pulse := 0.0
+var _pulse_accum := 0.0
+var _needs_redraw := true
+## Probe/debug counter: queue_redraw is only called when something changed.
+var redraw_count := 0
 
 func _ready() -> void:
 	anchor_left = 1.0
@@ -33,7 +38,7 @@ func _ready() -> void:
 		_manager.state_changed.connect(_on_state_changed)
 	_apply_layout()
 	_update_effect_label()
-	queue_redraw()
+	_needs_redraw = true
 
 func _apply_layout() -> void:
 	var slots := 1
@@ -48,16 +53,39 @@ func _apply_layout() -> void:
 	offset_bottom = -BOTTOM_INSET
 
 func _process(delta: float) -> void:
-	_pulse += delta
-	_flash_time = maxf(0.0, _flash_time - delta)
-	_shake_time = maxf(0.0, _shake_time - delta)
-	_shatter_time = maxf(0.0, _shatter_time - delta)
-	queue_redraw()
+	var animating := _flash_time > 0.0 or _shake_time > 0.0 \
+		or _shatter_time > 0.0
+	if animating:
+		_flash_time = maxf(0.0, _flash_time - delta)
+		_shake_time = maxf(0.0, _shake_time - delta)
+		_shatter_time = maxf(0.0, _shatter_time - delta)
+		_needs_redraw = true
+
+	if _pulse_is_active():
+		_pulse_accum += delta
+		if _pulse_accum >= PULSE_REDRAW_INTERVAL:
+			_pulse += _pulse_accum
+			_pulse_accum = 0.0
+			_needs_redraw = true
+	else:
+		_pulse_accum = 0.0
+
+	if _needs_redraw:
+		_needs_redraw = false
+		redraw_count += 1
+		queue_redraw()
+
+func _pulse_is_active() -> bool:
+	if _manager == null or not _manager.has_trinket():
+		return false
+	var state := _manager.get_active_state()
+	return state == TrinketManager.State.INTACT \
+		or state == TrinketManager.State.VERY_CRACKED
 
 func _on_slots_changed() -> void:
 	_apply_layout()
 	_update_effect_label()
-	queue_redraw()
+	_needs_redraw = true
 
 func _on_state_changed(slot: int, old_state: int, new_state: int) -> void:
 	_animated_slot = slot
@@ -68,7 +96,7 @@ func _on_state_changed(slot: int, old_state: int, new_state: int) -> void:
 		_shake_time = 0.28
 		_flash_time = 0.32
 	_update_effect_label()
-	queue_redraw()
+	_needs_redraw = true
 
 func _update_effect_label() -> void:
 	if _effect_label == null:

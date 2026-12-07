@@ -40,7 +40,8 @@ func _start_collapse() -> void:
 	if _upgrades:
 		_upgrades.on_collapsing_stairs_triggered()
 	beep()
-	await get_tree().create_timer(rumble_time).timeout
+	await get_tree().create_timer(
+		maxf(minimum_warning_time, rumble_time)).timeout
 	if _state != CollapseState.RUMBLING:
 		return
 	_state = CollapseState.COLLAPSING

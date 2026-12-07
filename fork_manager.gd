@@ -181,16 +181,7 @@ func _process(_delta: float) -> void:
 
 func _is_in_spotlight(world_position: Vector3) -> bool:
 	var spotlight: SpotLight3D = _refs.spotlight if _refs else null
-	if spotlight == null:
-		return false
-	var local := spotlight.to_local(world_position)
-	var distance := local.length()
-	if distance > spotlight.spot_range:
-		return false
-	if distance < 0.01:
-		return true
-	var angle := rad_to_deg(local.normalized().angle_to(Vector3(0.0, 0.0, -1.0)))
-	return angle <= spotlight.spot_angle
+	return Lighting.is_in_spotlight(spotlight, world_position)
 
 func _refresh_dimensions() -> void:
 	path_width = path_lane_width * float(PATH_LANE_COUNT)

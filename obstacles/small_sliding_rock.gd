@@ -111,7 +111,7 @@ func _start_slide(player_step: int) -> void:
 	_last_step_coord = _start_step
 	_warning_done = false
 	_has_hit = false
-	_warning_time = maxf(0.2,
+	_warning_time = maxf(minimum_warning_time,
 		(_start_step - float(player_step))
 		/ maxf(0.01, slide_speed_steps_per_sec))
 	_rock.global_position = _start_origin

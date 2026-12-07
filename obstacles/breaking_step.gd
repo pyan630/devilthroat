@@ -176,7 +176,8 @@ func _process_obstacle(delta: float) -> void:
 		return
 
 	_break_elapsed += delta
-	var progress := clampf(_break_elapsed / maxf(0.01, break_drop_delay), 0.0, 1.0)
+	var warning_time := maxf(minimum_warning_time, break_drop_delay)
+	var progress := clampf(_break_elapsed / maxf(0.01, warning_time), 0.0, 1.0)
 	var pulse_speed := lerpf(9.0, 24.0, progress)
 	_break_pulse_phase += delta * pulse_speed
 	var pulse := 0.5 + 0.5 * sin(_break_pulse_phase)
@@ -204,12 +205,13 @@ func _start_breaking_step() -> void:
 	_break_flash.visible = true
 	_break_cracks.visible = true
 
-	var sag_start := maxf(0.0, break_drop_delay - 0.35)
+	var warning_time := maxf(minimum_warning_time, break_drop_delay)
+	var sag_start := maxf(0.0, warning_time - 0.35)
 	await get_tree().create_timer(sag_start).timeout
 	if _break_state != BreakState.FLASHING:
 		return
 	_play_sag()
-	await get_tree().create_timer(maxf(0.02, break_drop_delay - sag_start)).timeout
+	await get_tree().create_timer(maxf(0.02, warning_time - sag_start)).timeout
 	if _break_state != BreakState.FLASHING:
 		return
 

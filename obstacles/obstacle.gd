@@ -37,6 +37,10 @@ static var _beep_samples: Dictionary = {}
 @export var beep_hz := 880.0
 @export var beep_duration := 0.12
 
+@export_group("Warning timing")
+## No warning may be shortened below this, even with a cursed warning effect.
+@export var minimum_warning_time := 0.5
+
 var _context: HazardContext
 var _main: GameHost
 var _stairs: Stairs
@@ -245,16 +249,7 @@ func _is_caught() -> bool:
 	return _main.is_caught() if _main else false
 
 func _is_in_spotlight(world_position: Vector3) -> bool:
-	if _spotlight == null:
-		return false
-	var local := _spotlight.to_local(world_position)
-	var distance := local.length()
-	if distance > _spotlight.spot_range:
-		return false
-	if distance < 0.01:
-		return true
-	var angle := rad_to_deg(local.normalized().angle_to(Vector3(0.0, 0.0, -1.0)))
-	return angle <= _spotlight.spot_angle
+	return Lighting.is_in_spotlight(_spotlight, world_position)
 
 # --- Big-stride hazard helpers -------------------------------------------
 
@@ -329,6 +324,10 @@ func show_top_warning(value: bool, urgency: float = 0.0) -> void:
 
 func warning_bonus() -> float:
 	return _upgrades.get_warning_bonus() if _upgrades else 0.0
+
+## Final warning lead after items/cursed trinkets, clamped so it can never vanish.
+func final_warning_time(base_seconds: float) -> float:
+	return maxf(minimum_warning_time, base_seconds + warning_bonus())
 
 func _build_beep() -> void:
 	_beep_player = AudioStreamPlayer.new()
