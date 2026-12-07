@@ -54,6 +54,7 @@ enum SplitSide { LEFT, RIGHT }
 
 @export_group("Split")
 ## One split per run. Turn this off to get the plain straight-segment biome.
+## The headless regression baseline sets SPLIT_DISABLED=1 in the environment.
 @export var split_enabled := true
 ## Stair steps between the split landing and the shared rejoin landing.
 @export_range(24, 44, 1) var split_path_steps := 35
