@@ -45,7 +45,7 @@ var _fork: ForkManager
 var _shrine: Shrine
 var _trinkets: TrinketManager
 var _hud: HudFeedback
-var _segments: Node
+var _segments: SegmentManager
 
 var _rng := RandomNumberGenerator.new()
 ## Trinket-site choice has its own stream so remain placement cannot change it.
@@ -69,7 +69,7 @@ func _ready() -> void:
 	_shrine = get_node_or_null(shrine_path) as Shrine
 	_trinkets = get_node_or_null(trinkets_path) as TrinketManager
 	_hud = get_node_or_null(hud_path) as HudFeedback
-	_segments = get_node_or_null(segments_path)
+	_segments = get_node_or_null(segments_path) as SegmentManager
 	_load_notes()
 	if _refs and _refs.events:
 		_refs.events.obstacles_planned.connect(_on_obstacles_planned)
@@ -191,8 +191,7 @@ func _site_step_needs_move(step: int) -> bool:
 		return true
 	if _shrine and _near_shrine(step):
 		return true
-	if _segments and _segments.has_method("is_step_near_landing") \
-			and bool(_segments.call("is_step_near_landing", step)):
+	if _segments and _segments.is_step_near_landing(step):
 		return true
 	return step < 1 or step > Stairs.STEP_COUNT
 
@@ -221,8 +220,7 @@ func _valid_site_step(step: int, used: Array[int],
 		return false
 	if _spawner and _spawner.is_step_reserved(step):
 		return false
-	if _segments and _segments.has_method("is_step_near_landing") \
-			and bool(_segments.call("is_step_near_landing", step)):
+	if _segments and _segments.is_step_near_landing(step):
 		return false
 	for other in used:
 		if absi(step - int(other)) < remain_min_spacing:

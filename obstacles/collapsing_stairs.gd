@@ -28,7 +28,7 @@ func _build() -> void:
 	var marker := add_silhouette(marker_mesh, Color(0.40, 0.12, 0.08))
 	marker.position = Vector3(
 		path_center(), _step_top(_step_node(step_number)) + 0.03,
-		_step_node(step_number).global_position.z)
+		_step_node(step_number).position.z)
 
 func _on_step_reached(step_count: int) -> void:
 	if _state == CollapseState.IDLE and step_count >= step_number \

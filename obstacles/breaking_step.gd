@@ -50,7 +50,7 @@ func _build() -> void:
 	crack_material.albedo_color = Color(0.045, 0.022, 0.018)
 	crack_material.roughness = 1.0
 	var step_top := _step_top(_break_node)
-	var step_z := _break_node.global_position.z
+	var step_z := _break_node.position.z
 	var crack_offsets := [
 		Vector3(-0.55, 0.0, -0.04),
 		Vector3(-0.18, 0.0, 0.09),
@@ -87,7 +87,7 @@ func _build() -> void:
 	_break_flash.mesh = box
 	_break_flash.visible = false
 	add_child(_break_flash)
-	_break_flash.global_position = Vector3(
+	_break_flash.position = Vector3(
 		path_center(), step_top + 0.035, step_z)
 
 	# Small stone chips falling from the tread edges while it is failing.
@@ -126,7 +126,7 @@ func _build() -> void:
 	silhouette.position = Vector3(
 		path_center(),
 		_step_top(_break_node) - Stairs.STEP_HEIGHT * 0.5,
-		_break_node.global_position.z + Stairs.STEP_DEPTH * 0.5 + 0.025)
+		_break_node.position.z + Stairs.STEP_DEPTH * 0.5 + 0.025)
 
 	# Persistent close-up markers. The base silhouette is hidden when the
 	# hand-authored detail is visible; these remain under the cracks/flash.

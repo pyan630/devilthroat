@@ -110,7 +110,7 @@ var _upgrades: Upgrades
 var _right_arrow: WarningCurves
 var _top_arrow: WarningCurves
 var _shrine: Shrine
-var _segments: Node
+var _segments: SegmentManager
 var _darkness: Darkness
 var _spawned: Array[Obstacle] = []
 ## The full run plan survives segment unloads. Nodes are recreated from these
@@ -141,7 +141,7 @@ func _ready() -> void:
 	_right_arrow = _refs.warning_curves
 	_top_arrow = _refs.warning_curves
 	_shrine = get_node_or_null(shrine_path) as Shrine
-	_segments = get_node_or_null(segments_path)
+	_segments = get_node_or_null(segments_path) as SegmentManager
 	_darkness = _refs.darkness
 	_context = HazardContext.new()
 	_context.main = _main
@@ -189,9 +189,8 @@ func _cache_scene_info() -> void:
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
 		return
-	if from_step > first_step and _segments \
-			and _segments.has_method("begin_obstacle_planning"):
-		_segments.call("begin_obstacle_planning")
+	if from_step > first_step and _segments:
+		_segments.begin_obstacle_planning()
 	var parent := get_node_or_null(spawn_parent_path)
 	if parent == null:
 		parent = get_parent()
@@ -342,12 +341,10 @@ func _scene_range_at(instance: Obstacle, step: int) -> Vector2i:
 	return instance.get_reserved_range()
 
 func _near_landing(step: int) -> bool:
-	return _segments != null and _segments.has_method("is_step_near_landing") \
-		and bool(_segments.call("is_step_near_landing", step))
+	return _segments != null and _segments.is_step_near_landing(step)
 
 func _range_blocked(reserved: Vector2i) -> bool:
-	if _segments and _segments.has_method("is_range_near_landing") \
-			and bool(_segments.call("is_range_near_landing", reserved)):
+	if _segments and _segments.is_range_near_landing(reserved):
 		return true
 	for existing in _reserved_ranges:
 		if reserved.x <= existing.y and existing.x <= reserved.y:
@@ -598,8 +595,7 @@ func _wind_boulder_blocked(scene_name: String, step: int, side: int) -> bool:
 	return false
 
 func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
-	if _segments and _segments.has_method("is_range_near_landing") \
-			and bool(_segments.call("is_range_near_landing", reserved)):
+	if _segments and _segments.is_range_near_landing(reserved):
 		return true
 	var min_gap := maxi(0, fork_path_min_gap)
 	for obstacle in _spawned:
@@ -684,8 +680,8 @@ func get_fork_obstacle_report() -> Dictionary:
 
 ## Full new run: remove everything and use a fresh seed.
 func reseed_run() -> void:
-	if _segments and _segments.has_method("clear_for_run"):
-		_segments.call("clear_for_run")
+	if _segments:
+		_segments.clear_for_run()
 	_clear_all()
 	_rng.randomize()
 	run_seed = _rng.seed
@@ -796,8 +792,8 @@ func relocate_obstacle(old: Obstacle, new_step: int) -> Obstacle:
 
 ## Rebuild the whole plan from a known seed without touching gameplay code.
 func debug_prepare_run(seed_value: int, from_step: int) -> void:
-	if _segments and _segments.has_method("clear_for_run"):
-		_segments.call("clear_for_run")
+	if _segments:
+		_segments.clear_for_run()
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = seed_value
 	run_seed = seed_value

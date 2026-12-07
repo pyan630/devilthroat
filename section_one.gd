@@ -65,6 +65,7 @@ var _context: HazardContext
 var _fixed_obstacles: Array[Obstacle] = []
 var _segment_loaded := true
 var _frozen := false
+var _spawn_root: Node3D
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path) as GameHost
@@ -122,7 +123,10 @@ func _configure_fixed(obstacle: Obstacle, step: int) -> void:
 	obstacle.beep_duration = beep_duration
 	obstacle.configure(
 		step, _context, silhouette_strength, silhouette_distance_steps)
-	add_child(obstacle)
+	if _spawn_root and is_instance_valid(_spawn_root):
+		_spawn_root.add_child(obstacle)
+	else:
+		add_child(obstacle)
 	_fixed_obstacles.append(obstacle)
 
 ## Called by main.gd after a step animation lands.
@@ -139,11 +143,13 @@ func clear_fixed_obstacles() -> void:
 			obstacle.queue_free()
 	_fixed_obstacles.clear()
 
-func rebuild_fixed_obstacles() -> void:
+func rebuild_fixed_obstacles(root: Node3D = null) -> void:
 	clear_fixed_obstacles()
+	_spawn_root = root
 	_spawn_breaking_step()
 	_spawn_boulder()
 	_spawn_rock()
+	_spawn_root = null
 	for obstacle in _fixed_obstacles:
 		obstacle.process_mode = Node.PROCESS_MODE_DISABLED \
 			if _frozen or not _segment_loaded else Node.PROCESS_MODE_INHERIT

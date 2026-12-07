@@ -42,11 +42,11 @@ const Stairs := preload("res://stairs.gd")
 
 var _refs: GameRefs
 var _stairs: Stairs
-var _spawner: ObstacleSpawner
+var _spawner: Node
 var _section: SectionOne
 var _fork: ForkManager
 var _shrine: Shrine
-var _remains: RemainsManager
+var _remains: Node
 
 var _segments: Array[Dictionary] = []
 var _roots: Array[Node3D] = []
@@ -61,11 +61,11 @@ var _moved_obstacles: Array[String] = []
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
 	_stairs = get_node_or_null(stairs_path) as Stairs
-	_spawner = get_node_or_null(spawner_path) as ObstacleSpawner
+	_spawner = get_node_or_null(spawner_path)
 	_section = get_node_or_null(section_path) as SectionOne
 	_fork = get_node_or_null(fork_path) as ForkManager
 	_shrine = get_node_or_null(shrine_path) as Shrine
-	_remains = get_node_or_null(remains_path) as RemainsManager
+	_remains = get_node_or_null(remains_path)
 	if _refs and _refs.events:
 		_refs.events.obstacles_planned.connect(_on_obstacles_planned)
 		_refs.events.step_taken.connect(_on_step_taken)
@@ -495,18 +495,13 @@ func _load_segment_content(index: int) -> void:
 	var start := int(_segments[index]["start"])
 	var end := int(_segments[index]["end"])
 	if index == 0 and _section:
-		_section.rebuild_fixed_obstacles()
+		_section.rebuild_fixed_obstacles(root)
 		_section.set_segment_loaded(true)
-		for obstacle in _section.get_fixed_obstacles():
-			if is_instance_valid(obstacle) and obstacle.get_parent() != root:
-				obstacle.reparent(root, true)
 	for entry in _spawner.get_plan_entries():
 		var step := int(entry["step"])
 		if step < start or step > end:
 			continue
-		var obstacle := _spawner.instantiate_plan_entry(entry, self)
-		if obstacle:
-			obstacle.reparent(root, true)
+		_spawner.instantiate_plan_entry(entry, root)
 	_spawner.rebuild_loaded_fork_counts()
 	if _shrine:
 		_shrine.attach_sites_in_range(start, end, root)

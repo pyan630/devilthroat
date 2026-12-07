@@ -46,7 +46,7 @@ func _build() -> void:
 	_sheen.mesh = sheen_mesh
 	_sheen.material_override = sheen_material
 	_sheen.position = Vector3(path_center(), step_top + 0.018,
-		step.global_position.z)
+		step.position.z)
 	_sheen.visible = false
 	add_child(_sheen)
 

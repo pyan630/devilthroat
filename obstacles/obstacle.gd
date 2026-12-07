@@ -236,11 +236,11 @@ func _step_node(step: int) -> MeshInstance3D:
 
 func _step_top(node: MeshInstance3D) -> float:
 	var box := node.mesh as BoxMesh
-	return node.global_position.y + box.size.y * 0.5
+	return node.position.y + box.size.y * 0.5
 
 func _step_z(step: int) -> float:
 	var node := _step_node(step)
-	return node.global_position.z if node else 0.0
+	return node.position.z if node else 0.0
 
 func _main_step() -> int:
 	return _main.get_step_count() if _main else 0

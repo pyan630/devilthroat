@@ -51,9 +51,9 @@ func _build() -> void:
 	_rock_root = Node3D.new()
 	_rock_root.name = "HangingRock"
 	add_child(_rock_root)
-	_rock_root.global_position = Vector3(
+	_rock_root.position = Vector3(
 		path_center(), _step_top(step) + rock_hang_height,
-		step.global_position.z)
+		step.position.z)
 	_rock_base_position = _rock_root.position
 
 	var rock_mesh := _irregular_rock_mesh(rock_size)
@@ -109,8 +109,8 @@ func _build() -> void:
 	_rock_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rock_shadow.visible = false
 	add_child(_rock_shadow)
-	_rock_shadow.global_position = Vector3(
-		path_center(), _step_top(step) + 0.012, step.global_position.z)
+	_rock_shadow.position = Vector3(
+		path_center(), _step_top(step) + 0.012, step.position.z)
 	_rock_shadow.scale = Vector3.ONE * 0.25
 
 func _process_obstacle(delta: float) -> void:
@@ -152,7 +152,7 @@ func _process_obstacle(delta: float) -> void:
 		elif _rock_state == RockState.FALLING:
 			_rock_shadow.visible = true
 			var total := maxf(0.01, _fall_start_y - _landing_y)
-			var t := clampf((_fall_start_y - _rock_root.global_position.y) / total,
+			var t := clampf((_fall_start_y - _rock_root.position.y) / total,
 				0.0, 1.0)
 			_rock_shadow.scale = Vector3.ONE * lerpf(0.25, 1.0, t)
 		else:
@@ -164,7 +164,7 @@ func _start_falling_rock() -> void:
 	_rock_state = RockState.WARNING
 	show_top_warning(true)
 	beep()
-	_fall_start_y = _rock_root.global_position.y
+	_fall_start_y = _rock_root.position.y
 
 	var delay := final_warning_time(rock_fall_delay)
 	var fall_time := maxf(0.1, rock_fall_time)
@@ -284,10 +284,10 @@ func _spawn_pebble() -> void:
 	add_child(pebble)
 	var pebble_half := path_extent(Stairs.STEP_WIDTH) * 0.3
 	var x := path_center() + _pebble_rng.randf_range(-pebble_half, pebble_half)
-	var z := step.global_position.z + _pebble_rng.randf_range(
+	var z := step.position.z + _pebble_rng.randf_range(
 		-Stairs.STEP_DEPTH * 0.3, Stairs.STEP_DEPTH * 0.3)
 	var spawn_y := step_top + _pebble_rng.randf_range(3.6, 5.0)
-	pebble.global_position = Vector3(x, spawn_y, z)
+	pebble.position = Vector3(x, spawn_y, z)
 	pebble.rotation = Vector3(
 		_pebble_rng.randf_range(0.0, TAU),
 		_pebble_rng.randf_range(0.0, TAU),
