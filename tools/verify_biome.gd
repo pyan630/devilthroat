@@ -50,7 +50,9 @@ func _check_shrines() -> void:
 	var shift_min := int(_shrine.get("shrine_shift_min"))
 	var shift_max := int(_shrine.get("shrine_shift_max"))
 	var min_gap := int(_shrine.get("shrine_min_gap"))
-	var min_step := int(_shrine.get("shrine_min_step"))
+	var min_block := int(_shrine.get("section_one_last_step")) \
+		+ int(_shrine.get("section_one_clearance"))
+	var min_step := maxi(int(_shrine.get("shrine_min_step")), min_block)
 	_expect(steps.size() == 10, "expected 10 shrines, got %d" % steps.size())
 	_expect(steps[0] >= min_step, "first shrine %d is before %d" % [
 		steps[0], min_step])
@@ -196,6 +198,7 @@ func _expect(condition: bool, message: String) -> void:
 		return
 	_failed = true
 	push_error("verify_biome: " + message)
+	print("verify_biome: FAIL - " + message)
 
 func _wait(frames: int) -> void:
 	for i in frames:

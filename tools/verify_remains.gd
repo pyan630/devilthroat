@@ -582,6 +582,7 @@ func _expect(ok: bool, message: String) -> void:
 	else:
 		_failed = true
 		_lines.append("FAIL %s" % message)
+		print("verify_remains: FAIL - %s" % message)
 
 func _wait(frames: int) -> void:
 	for i in frames:

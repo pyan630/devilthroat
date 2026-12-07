@@ -86,6 +86,7 @@ func _expect(ok: bool, message: String) -> void:
 	else:
 		_failed = true
 		_lines.append("FAIL %s" % message)
+		print("verify_split: FAIL - %s" % message)
 
 func _expect_world_matches(target: Transform3D, label: String) -> void:
 	var world := _segments.get_world()

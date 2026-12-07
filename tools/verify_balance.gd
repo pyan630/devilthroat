@@ -41,7 +41,13 @@ func _ready() -> void:
 func _check_shrines() -> void:
 	var steps := _shrine.get_shrine_steps()
 	var base := _shrine.get("shrine_base_steps") as Array
+	var min_step := maxi(int(_shrine.get("shrine_min_step")),
+		int(_shrine.get("section_one_last_step")) \
+		+ int(_shrine.get("section_one_clearance")))
 	_expect(steps.size() == 10, "expected 10 shrines, got %d" % steps.size())
+	_expect(steps[0] >= min_step,
+		"first shrine %d is inside section 1 (minimum %d)" % [
+			steps[0], min_step])
 	for i in mini(steps.size(), base.size()):
 		var shift := absi(int(steps[i]) - int(base[i]))
 		_expect(shift >= int(_shrine.get("shrine_shift_min")) \
@@ -50,8 +56,22 @@ func _check_shrines() -> void:
 	for i in range(1, steps.size()):
 		_expect(steps[i] - steps[i - 1] >= int(_shrine.get("shrine_min_gap")),
 			"shrine gap at %d is too small" % steps[i])
-	_expect(steps[0] >= int(_shrine.get("shrine_min_step")),
-		"first shrine is before the minimum step")
+	# Section 1's fixed obstacles keep their normal clearance.
+	var section := _main.get_node("SectionOne") as SectionOne
+	var fixed_steps: Array[int] = []
+	for key in ["break_step", "boulder_step", "rock_step"]:
+		fixed_steps.append(int(section.get(key)))
+	for fixed_step in fixed_steps:
+		for step in steps:
+			_expect(absi(int(step) - fixed_step) >= 5,
+				"shrine %d is too close to section-1 fixed step %d" % [
+					step, fixed_step])
+	for obstacle in section.get_fixed_obstacles():
+		for step in steps:
+			_expect(absi(int(step) - obstacle.step_number) >= 5,
+				"shrine %d is too close to section-1 %s at %d" % [
+					step, str(obstacle.scene_file_path).get_file(),
+					obstacle.step_number])
 	var save := _shrine.get_save_shrine_steps()
 	var save_index := int(_shrine.get("save_shrine_index"))
 	_expect(save.size() == 1 and int(save[0]) == int(steps[save_index]),
@@ -282,6 +302,7 @@ func _expect(ok: bool, message: String) -> void:
 	else:
 		_failed = true
 		_lines.append("FAIL %s" % message)
+		print("verify_balance: FAIL - %s" % message)
 
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")

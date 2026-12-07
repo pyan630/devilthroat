@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless normal-step regression harness (not part of the game).
 ##
 ## Performs quick press/release steps (no big-step hold) and records the feet
@@ -233,17 +233,21 @@ func _check_normal_end() -> void:
 		_left_foot.rotation.x - _lead_rest_rot.x)
 	var trail_rot_error := absf(
 		_right_foot.rotation.x - _trail_rest_rot.x)
-	print("normal step rotation: lead=%.3fÂ° trail=%.3fÂ°"
+	print("normal step rotation: lead=%.3f° trail=%.3f°"
 		% [rad_to_deg(lead_rot_error), rad_to_deg(trail_rot_error)])
 	if lead_error > 0.03 or trail_error > 0.03:
 		_visual_fail = true
-		push_error("normal step: boots did not land on the next stair")
+		_fail("normal step: boots did not land on the next stair")
 	if lead_rot_error > deg_to_rad(1.5) \
 			or trail_rot_error > deg_to_rad(1.5):
 		_visual_fail = true
-		push_error("normal step: boot did not return to rest rotation")
+		_fail("normal step: boot did not return to rest rotation")
 	# 5bc7dea's tap uses the charge release arc; the dedicated foot trace probe
 	# compares its exact positions and rotations frame by frame.
+
+func _fail(message: String) -> void:
+	print("verify_normal_step: FAIL - " + message)
+	push_error(message)
 
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")
@@ -257,4 +261,6 @@ func _finish() -> void:
 		file.close()
 		print("verify_normal_step: wrote %d lines to %s"
 			% [_lines.size(), path])
+	if _visual_fail:
+		print("verify_normal_step: FAIL foot placement/rotation")
 	get_tree().quit(1 if _visual_fail else 0)

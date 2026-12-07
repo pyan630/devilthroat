@@ -882,4 +882,15 @@ func _finish() -> void:
 		file.store_string("\n".join(_lines) + "\n")
 		file.close()
 		print("verify_run: wrote %d lines to %s" % [_lines.size(), path])
-	get_tree().quit(1 if _fork_failed or _overlap_failed or _wind_failed else 0)
+	var failed := _fork_failed or _overlap_failed or _wind_failed
+	if failed:
+		print("verify_run: FAIL")
+		for line in _lines:
+			if line.begins_with("WIND_OVERLAP") \
+					or line.begins_with("OVERLAP ") \
+					or line.begins_with("FORK_PROBE_DONE") \
+					or line.begins_with("FORK_VALIDATION") \
+					or line.begins_with("FORK_SUMMARY") \
+					or line.begins_with("FORK_PROBE no"):
+				print("verify_run: " + line)
+	get_tree().quit(1 if failed else 0)

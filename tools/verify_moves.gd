@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless movement/feel regression harness (not part of the game).
 ##
 ## Unlike verify_run.gd (which plays quick steps to the summit), this probe holds
@@ -138,7 +138,7 @@ func _process(_delta: float) -> void:
 func _check_charge_continuity(label: String, rest: Vector3) -> void:
 	if _charge_samples.size() < FULL_CHARGE_FRAMES:
 		_charge_fail = true
-		push_error("charge %s: not enough samples" % label)
+		_fail("charge %s: not enough samples" % label)
 		return
 	var min_move := INF
 	var max_path_error := 0.0
@@ -165,13 +165,13 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 		% [label, min_move, max_path_error, final_error])
 	if min_move < 0.002:
 		_charge_fail = true
-		push_error("charge %s: stalled before full progress" % label)
+		_fail("charge %s: stalled before full progress" % label)
 	if max_path_error > 0.03:
 		_charge_fail = true
-		push_error("charge %s: does not follow one eased path" % label)
+		_fail("charge %s: does not follow one eased path" % label)
 	if final_error > 0.03:
 		_charge_fail = true
-		push_error("charge %s: did not reach the two-up hover" % label)
+		_fail("charge %s: did not reach the two-up hover" % label)
 
 func _press(foot: int) -> void:
 	if _main.has_method("press_foot"):
@@ -246,6 +246,10 @@ func _record(label: String) -> void:
 		]
 	_lines.append(text)
 
+func _fail(message: String) -> void:
+	print("verify_moves: FAIL - " + message)
+	push_error(message)
+
 func _finish() -> void:
 	var path := OS.get_environment("VERIFY_OUT")
 	if path.is_empty():
@@ -257,4 +261,6 @@ func _finish() -> void:
 		file.store_string("\n".join(_lines) + "\n")
 		file.close()
 		print("verify_moves: wrote %d lines to %s" % [_lines.size(), path])
+	if _charge_fail:
+		print("verify_moves: FAIL charge animation checks")
 	get_tree().quit(1 if _charge_fail else 0)

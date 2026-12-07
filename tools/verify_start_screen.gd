@@ -128,6 +128,7 @@ func _expect(condition: bool, message: String) -> void:
 		return
 	_failed = true
 	push_error("verify_start_screen: " + message)
+	print("verify_start_screen: FAIL - " + message)
 
 func _wait(frames: int) -> void:
 	for i in frames:
