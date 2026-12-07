@@ -40,6 +40,8 @@ func _ready() -> void:
 		"darkness whisper chance is not 0.32")
 	_expect(is_equal_approx(_whispers.stumble_chance, 0.45),
 		"stumble whisper chance is not 0.45")
+	_expect(not _whispers.fork_whispers_enabled,
+		"fork whisper trigger is not disabled by default")
 	_expect(_whispers.global_min_interval >= 12.0,
 		"default whisper interval is below 12 s")
 	_check_fork_ratio()
@@ -139,15 +141,14 @@ func _check_fork_triggers_and_cooldowns() -> void:
 		"global cooldown did not expire")
 	_whispers.debug_hide_active()
 
-	# Drive the real step hook once so the fork trigger itself is exercised.
+	# Fork whispers are parked for Phase 3 even though their data stays present.
 	_whispers.debug_prepare_run(SEED)
 	_whispers.fork_chance = 1.0
 	_whispers.fork_cooldown = 0.0
 	_whispers.global_min_interval = 0.0
-	var fork: Dictionary = _fork.get_forks()[0]
-	_whispers.call("_on_step_taken", int(fork["start"]) - 4)
-	_expect(_whispers.is_active(), "step hook did not trigger a fork whisper")
-	_whispers.debug_hide_active()
+	_whispers.call("_check_fork", 300)
+	_expect(not _whispers.is_active(),
+		"fork whisper fired while the fork trigger is disabled")
 
 func _check_obstacle_trigger() -> void:
 	var target: Obstacle = null

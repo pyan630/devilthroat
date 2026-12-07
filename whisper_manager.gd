@@ -44,6 +44,8 @@ const FALLBACK_GROUPS := {
 ## Fork/obstacle whispers tell the truth this often; the rest are lies.
 @export_range(0.0, 1.0, 0.01) var fork_truth_chance := 0.25
 @export_range(0.0, 1.0, 0.01) var obstacle_truth_chance := 0.25
+## Old fork whispers are parked until the Phase 3 segment splits exist.
+@export var fork_whispers_enabled := false
 
 @export_group("Trigger cooldowns")
 @export var fork_cooldown := 18.0
@@ -290,7 +292,7 @@ func _on_stumbled() -> void:
 	_try_simple("stumble", stumble_chance, stumble_cooldown)
 
 func _check_fork(step: int) -> void:
-	if _fork == null:
+	if not fork_whispers_enabled or _fork == null or not _fork.is_enabled():
 		return
 	var forks := _fork.get_forks()
 	for i in forks.size():

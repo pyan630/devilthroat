@@ -85,6 +85,9 @@ func _ready() -> void:
 	_darkness = _main.get_node("DarknessLayer") as Darkness
 	_upgrades = _main.get_node("Upgrades") as Upgrades
 	_fork = _main.get_node("ForkManager") as ForkManager
+	# This is the legacy-fork regression; normal runs keep the toggle off.
+	_fork.set_old_forks_enabled(true)
+	_fork.debug_prepare_run(SEED)
 	_trinkets = _main.get_node("TrinketManager") as TrinketManager
 	_remains = _main.get_node("RemainsManager") as RemainsManager
 	_lanes = _main.get_node("Lanes") as Lanes
