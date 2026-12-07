@@ -97,6 +97,10 @@ func _check_fork_triggers_and_cooldowns() -> void:
 	_expect(_label.visible, "whisper label is not visible")
 	_expect(_label.text.contains("left") or _label.text.contains("right"),
 		"whisper text did not name a side")
+	_expect(_label.get_theme_font_size("font_size") == 22,
+		"whisper font is not 20% smaller")
+	_expect((_label.anchor_top + _label.anchor_bottom) * 0.5 >= 0.70,
+		"whisper was not moved lower on screen")
 	var color := _label.get_theme_color("font_color")
 	_expect(color.b > color.r and color.a > 0.0,
 		"whisper is not purple/transparent")

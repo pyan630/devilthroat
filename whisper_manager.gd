@@ -71,7 +71,7 @@ const FALLBACK_GROUPS := {
 @export var display_fade_out := 0.5
 @export var wobble_amount := 2.0
 @export var shimmer_speed := 4.0
-@export var font_size := 28
+@export var font_size := 22
 
 @export_group("References")
 @export_node_path("Node") var refs_path: NodePath
