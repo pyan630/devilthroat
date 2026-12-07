@@ -195,11 +195,8 @@ func _check_pickup() -> void:
 		"effect label does not show the intact effect")
 	var found_label := _main.get_node_or_null("UI/TreasureNotice/Title") as Label
 	var found_desc := _main.get_node_or_null("UI/TreasureNotice/Description") as Label
-	_expect(found_label != null
-		and found_label.text == "Found trinket: %s" % active.display_name,
-		"pickup notice did not name the trinket")
-	_expect(found_desc != null and found_desc.text.contains(intact_effect),
-		"pickup notice missing the intact effect text")
+	_expect(not _main.get_node("UI/TreasureNotice").visible,
+		"trinket notice appeared while the note was open")
 	await _wait(8)
 	var redraw_before := _trinket_ui.redraw_count
 	await _wait(10)
@@ -214,6 +211,11 @@ func _check_pickup() -> void:
 		"static diamond kept redrawing")
 	_remains.close_reading()
 	await _wait(2)
+	_expect(found_label != null
+		and found_label.text == "Found trinket: %s" % active.display_name,
+		"pickup notice did not name the trinket after closing")
+	_expect(found_desc != null and found_desc.text.contains(intact_effect),
+		"pickup notice missing the intact effect text")
 
 func _check_effects() -> void:
 	_expect(_trinkets.debug_equip("old_compass"), "could not equip Old Compass")

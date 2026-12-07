@@ -160,19 +160,47 @@ func _check_look_and_still_reading() -> void:
 		_expect(false, "no body for the reading test")
 		return
 	var index := int(site["index"])
-	await _force_step(int(site["step"]) - 2)
+	var side := int(site["side"])
+	_expect(int(_remains.get("read_level_steps")) == 1,
+		"reading range is not one level step")
+	_expect(float(_remains.get("read_look_dot")) >= 0.84,
+		"reading look cone is too wide")
+	var camera := _main.get_node("Player/Head/CameraBob/Camera") as Camera3D
+	# Two and three steps before, straight ahead: never opens.
+	for lead in [3, 2]:
+		await _force_step(int(site["step"]) - lead)
+		_activate_site(site)
+		await _wait(3)
+		_lanes.aim_at_point(camera.global_position + Vector3(0.0, 0.0, -10.0))
+		await _wait(70)
+		_expect(not _remains.is_reading(),
+			"straight ahead %d steps early opened the note" % lead)
+	# Level with the body, still straight ahead: never opens.
+	await _force_step(int(site["step"]))
 	_activate_site(site)
 	await _wait(3)
-	# Looking away cannot open the note, even after the reading delay.
-	var camera := _main.get_node("Player/Head/CameraBob/Camera") as Camera3D
-	_lanes.aim_at_point(camera.global_position + Vector3(0.0, 8.0, -4.0))
+	_lanes.aim_at_point(camera.global_position + Vector3(0.0, 0.0, -10.0))
 	await _wait(80)
-	_expect(not _remains.is_reading(), "looking away still opened the note")
-	_expect(not _panel.visible, "reading panel opened while looking away")
-	# Looking at the body is not enough without standing still for the delay.
+	_expect(not _remains.is_reading(),
+		"straight ahead while level opened the note")
+	_expect(_note.text != str(_remains.get("read_hint_text")),
+		"straight ahead showed the reading hint")
+	# Level with the body, looking toward the other side: never opens.
+	var other_x := 10.0 if side == 0 else -10.0
+	_lanes.aim_at_point(camera.global_position + Vector3(other_x, 0.0, -10.0))
+	await _wait(80)
+	_expect(not _remains.is_reading(),
+		"looking toward the other side opened the note")
+	# Turn toward its side while level: hint first, then the note after 1 s.
 	_lanes.aim_at_point(_remains.get_site_world_position(index))
+	await _wait(5)
+	_expect(not _remains.is_reading(),
+		"reading opened before the standstill delay")
+	_expect(_note.visible and _note.text == str(_remains.get("read_hint_text")),
+		"reading hint did not appear when level and looking at the body")
 	await _wait(25)
-	_expect(not _remains.is_reading(), "reading opened before the standstill delay")
+	_expect(not _remains.is_reading(),
+		"reading opened before the standstill delay")
 	await _wait(55)
 	_expect(_remains.is_reading(), "looking + standing still did not open the note")
 	_expect(_panel.visible, "reading panel is not visible")
@@ -202,9 +230,11 @@ func _check_slow_mo() -> void:
 		float(_remains.get("reading_pulse_scale"))),
 		"vignette pulse did not slow down")
 	var normal_rise := _darkness.get_base_rise_speed()
+	_expect(is_equal_approx(float(_remains.get("reading_darkness_scale")),
+		0.15), "reading darkness scale is not 15%")
 	_expect(is_equal_approx(_darkness.get_effective_rise_speed(),
 		normal_rise * float(_remains.get("reading_darkness_scale"))),
-		"darkness reading rise is not 30% of normal")
+		"darkness reading rise is not 15% of normal")
 	_expect(_stamina.is_reading_mode(), "stamina did not enter reading mode")
 	_expect(is_equal_approx(_stamina.get_effective_regen_rate(), 0.0),
 		"stamina still regenerates while reading")
@@ -268,6 +298,14 @@ func _check_trinket_search() -> void:
 	await _wait(3)
 	_expect(not _trinkets.has_trinket(),
 		"trinket was gained before the body was read")
+	var hud := _main.get_node("HudFeedback") as HudFeedback
+	var found_title := _main.get_node("UI/TreasureNotice/Title") as Label
+	var found_desc := _main.get_node("UI/TreasureNotice/Description") as Label
+	var slip := _main.get_node("UI/SlipText") as Label
+	var whisper := _main.get_node("UI/WhisperText") as Label
+	var wind := _main.get_node("UI/WindNotice") as Label
+	# A whisper that was already on screen is cleared when reading starts.
+	whisper.visible = true
 	_expect(_remains.debug_open_reading(index),
 		"could not open the trinket body")
 	await _wait(2)
@@ -275,27 +313,78 @@ func _check_trinket_search() -> void:
 		"reading the body did not give its trinket")
 	_expect(bool(site["searched"]), "reading did not mark the body searched")
 	_expect(bool(site["trinket_taken"]), "trinket body was not marked taken")
+	# While the note is open, the panel must be the only note text.
+	_expect(_panel.visible, "reading panel is not visible")
+	_expect(not _main.get_node("UI/TreasureNotice").visible,
+		"trinket notice appeared while the note was open")
+	_expect(not found_title.text.begins_with("Found trinket:"),
+		"trinket title was populated while the note was open")
+	_expect(not slip.visible, "SLIP! notice stayed over the reading panel")
+	_expect(not whisper.visible, "whisper stayed over the reading panel")
+	_expect(not wind.visible, "wind notice stayed over the reading panel")
+	for obstacle in _spawner.get_spawned():
+		if obstacle is WindGust:
+			var wind_notice := obstacle.get("_notice") as Label
+			if wind_notice:
+				wind_notice.visible = true
+				obstacle.call("_update_notice", true, false)
+				_expect(not wind_notice.visible,
+					"wind notice ignored the reading panel")
+			break
+	_expect(not _note.visible, "teaser stayed over the reading panel")
+	_expect(not _panel_body.text.contains("Found trinket:"),
+		"reading panel mixed the trinket notice into the note")
+	# Other notice APIs must stay out of the reading area.
+	hud.show_slip()
+	hud.show_treasure("Wrong", "Wrong")
+	hud.show_note("Wrong")
+	await _wait(2)
+	_expect(not slip.visible and not _main.get_node("UI/TreasureNotice").visible
+		and not _note.visible,
+		"another notice appeared over the reading panel")
 	var trinket := _trinkets.get_active_trinket()
 	var effect := trinket.get_effect_text(_trinkets.get_active_state()) \
 		if trinket else ""
-	var found_title := _main.get_node("UI/TreasureNotice/Title") as Label
-	var found_desc := _main.get_node("UI/TreasureNotice/Description") as Label
+	var held_name := str(trinket.id) if trinket else ""
+	# Taking a step closes the note; only then does the reveal appear.
+	var start_step := int(_main.call("get_step_count"))
+	_main.call("request_step", 1, false)
+	var guard := 0
+	while int(_main.call("get_step_count")) == start_step and guard < 180:
+		guard += 1
+		await _wait(1)
+	await _wait(10)
+	_expect(not _remains.is_reading(), "step did not close the trinket note")
+	_expect(not _panel.visible, "reading panel stayed after the trinket step")
+	_expect(_main.get_node("UI/TreasureNotice").visible,
+		"trinket reveal did not appear after the note closed")
 	var expected_title := ""
 	if trinket:
 		expected_title = "Found trinket: %s" % trinket.display_name
 	_expect(trinket != null and found_title.text == expected_title,
-		"trinket notice title is %s" % found_title.text)
+		"trinket reveal title is %s" % found_title.text)
 	_expect(not effect.is_empty() and found_desc.text.contains(effect),
-		"trinket notice is missing the effect text")
-	var held_name := str(trinket.id) if trinket else ""
-	_remains.close_reading()
+		"trinket reveal is missing the effect text")
+	_expect(trinket != null and found_desc.text.contains(trinket.description),
+		"trinket reveal is missing the flavor text")
+	# No other notice may replace or overlap the reveal.
+	hud.show_slip()
+	hud.show_treasure("Wrong", "Wrong")
+	hud.show_note("Wrong")
 	await _wait(2)
+	_expect(not slip.visible, "SLIP! overlapped the trinket reveal")
+	_expect(found_title.text == expected_title and found_desc.text.contains(effect),
+		"another notice replaced the trinket reveal")
+	_expect(not _note.visible, "teaser overlapped the trinket reveal")
 	# Re-reading the same body cannot search it twice or replace the trinket.
+	await _force_step(int(site["step"]) - 1)
+	_activate_site(site)
 	_expect(_remains.debug_open_reading(index),
 		"could not re-open the searched body")
 	await _wait(2)
 	_expect(_trinkets.has_trinket() and str(_trinkets.get_active_trinket().id)
 		== held_name, "re-reading replaced or lost the trinket")
+	_expect(_panel.visible, "re-read body did not open its note")
 	_remains.close_reading()
 
 # --- Debug panel Enter ----------------------------------------------------
