@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://tools/verify_balance.gd" id="1_balance"]
+
+[node name="VerifyBalance" type="Node"]
+script = ExtResource("1_balance")
