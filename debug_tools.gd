@@ -65,6 +65,11 @@ func handle_event(event: InputEvent) -> bool:
 	if event.keycode == KEY_F3 or event.physical_keycode == KEY_F3:
 		_refs.debug_panel.visible = not _refs.debug_panel.visible
 		return true
+	if event.keycode == KEY_ENTER or event.physical_keycode == KEY_ENTER \
+			or event.keycode == KEY_KP_ENTER \
+			or event.physical_keycode == KEY_KP_ENTER:
+		_refs.debug_panel.visible = not _refs.debug_panel.visible
+		return true
 	return _handle_teleport(event)
 
 func set_wind_state(state: String) -> void:
@@ -218,6 +223,8 @@ func _teleport_split(direction: int) -> bool:
 	return true
 
 func teleport(target_step: int, shrine_slot: int, message := "") -> void:
+	if _remains:
+		_remains.close_reading()
 	_stepping.prepare_restart_position(target_step)
 	_stamina.reset_stamina()
 	_darkness.reset_darkness()

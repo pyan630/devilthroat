@@ -26,6 +26,14 @@ signal recovered
 @export_range(0.0, 5.0, 0.05) var catch_breath_time := 1.5
 @export_range(0.0, 1.0, 0.01) var exhausted_camera_sag := 0.2
 
+@export_group("Reading")
+## Regeneration multiplier while a note is open. 0 = stopped; set >0 to slow it.
+@export_range(0.0, 1.0, 0.01) var reading_regen_scale := 0.0
+## Breath audio pitch while reading.
+@export_range(0.25, 1.0, 0.01) var reading_audio_pitch := 0.72
+## Breath audio volume offset while reading.
+@export_range(-24.0, 0.0, 0.5) var reading_audio_db := -5.0
+
 @export_group("Breathing audio")
 ## Assign a looping breath sound here, or directly on the BreathPlayer node.
 @export var breath_stream: AudioStream
@@ -47,6 +55,10 @@ var _regen_multiplier := 1.0
 var _stamina_bar: ProgressBar
 var _debug_panel: Control
 var _breath_player: AudioStreamPlayer
+var _reading := false
+var _reading_regen_scale := 0.0
+var _reading_audio_pitch := 0.72
+var _reading_audio_db := -5.0
 
 func _ready() -> void:
 	_stamina = get_effective_max_stamina()
@@ -72,7 +84,9 @@ func _process(delta: float) -> void:
 
 	# Standing still (no new step) regenerates after the delay.
 	if _time_since_step >= regen_delay:
-		_stamina = minf(get_effective_max_stamina(), _stamina + regen_rate * _regen_multiplier * delta)
+		var reading_scale := _reading_regen_scale if _reading else 1.0
+		_stamina = minf(get_effective_max_stamina(), _stamina \
+			+ regen_rate * _regen_multiplier * reading_scale * delta)
 
 	_update_debug_bar()
 	_update_breathing()
@@ -101,6 +115,22 @@ func set_max_stamina_multiplier(value: float) -> void:
 ## Item hook: Second Wind multiplies regeneration speed.
 func set_regen_multiplier(value: float) -> void:
 	_regen_multiplier = maxf(0.0, value)
+
+## Reading hook: stop (or slow) regeneration and muffle/slow the breath audio.
+func set_reading_mode(enabled: bool, regen_scale: float,
+		audio_pitch: float) -> void:
+	_reading = enabled
+	_reading_regen_scale = clampf(regen_scale, 0.0, 1.0)
+	_reading_audio_pitch = clampf(audio_pitch, 0.25, 1.0)
+	_reading_audio_db = reading_audio_db if enabled else 0.0
+	_update_breathing()
+
+func is_reading_mode() -> bool:
+	return _reading
+
+func get_effective_regen_rate() -> float:
+	var scale := _reading_regen_scale if _reading else 1.0
+	return regen_rate * _regen_multiplier * scale
 
 ## 1.0 at normal stamina, up to low_step_time_scale at zero.
 func get_step_time_scale() -> float:
@@ -187,7 +217,9 @@ func _update_breathing() -> void:
 		loud = 1.0 - clampf(_stamina / limit, 0.0, 1.0)
 
 	# Volume follows how close the player is to empty.
-	_breath_player.volume_db = lerpf(breath_quiet_db, breath_max_db, loud)
+	_breath_player.volume_db = lerpf(breath_quiet_db, breath_max_db, loud) \
+		+ _reading_audio_db
+	_breath_player.pitch_scale = _reading_audio_pitch if _reading else 1.0
 	if _breath_player.stream == null:
 		return
 	if loud > 0.01 and not _breath_player.playing:

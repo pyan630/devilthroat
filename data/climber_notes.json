@@ -1,14 +1,17 @@
 [
   {
     "id": "note_1",
-    "text": "Don't stop. It only comes closer when you stop."
+    "teaser": "A body lies here, clutching a note...",
+    "text": "Don't stop. It only comes closer when you stop.\n\nI counted the steps between breaths. When I stopped, it was already at my back. Keep moving, even when your legs shake."
   },
   {
     "id": "note_2",
-    "text": "The wet stone took my lantern. Slow steps, slow steps."
+    "teaser": "Another climber, curled beside a dead lantern...",
+    "text": "The wet stone took my lantern. Slow steps, slow steps.\n\nI tried to run. The stair opened under me and the dark poured in. Feel each step before you trust it."
   },
   {
     "id": "note_3",
-    "text": "I saw light above. I swear I saw it."
+    "teaser": "A third body waits in the dark, a note in hand...",
+    "text": "I saw light above. I swear I saw it.\n\nMaybe it was the summit. Maybe it was the thing wearing the summit's face. If you find this note, you are close. Don't look down."
   }
 ]

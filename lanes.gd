@@ -130,6 +130,19 @@ func set_look_yaw_degrees(yaw_degrees: float) -> void:
 	_yaw = deg_to_rad(yaw_degrees)
 	apply_look()
 
+## Probe/debug hook: point the camera at a world position (body, shrine, etc.).
+func aim_at_point(point: Vector3) -> void:
+	if _refs == null or _refs.head == null:
+		return
+	cancel_recenter()
+	var head_position: Vector3 = _refs.head.global_position
+	var to := point - head_position
+	var horizontal := Vector2(to.x, to.z).length()
+	_yaw = atan2(-to.x, -to.z)
+	var target_pitch := atan2(to.y, maxf(0.001, horizontal))
+	_pitch = target_pitch - deg_to_rad(camera_default_pitch_deg)
+	apply_look()
+
 func get_current_lane() -> int:
 	return _lane
 

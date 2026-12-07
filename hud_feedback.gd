@@ -57,10 +57,10 @@ func show_treasure(item_name: String, description: String) -> void:
 func show_rest() -> void:
 	_show_notice("You catch your breath", "", 1.8)
 
-## Automatic trinket pickup: name, intact state, effect text and description.
+## Trinket found by searching a body: name plus its current effect text.
 func show_trinket_found(trinket_name: String, description: String,
 		effect_text: String) -> void:
-	_show_notice("Found trinket: %s (intact):" % trinket_name,
+	_show_notice("Found trinket: %s" % trinket_name,
 		"%s\n%s" % [effect_text, description], 2.8)
 
 ## Crack / leak / break message: state line plus its current effect text.
@@ -101,6 +101,14 @@ func _hide_note_text() -> void:
 	if _refs and _refs.note_text:
 		_refs.note_text.visible = false
 
+## Reading panel needs the teaser gone at once, not after its fade-out.
+func hide_note_immediately() -> void:
+	if _note_tween and _note_tween.is_valid():
+		_note_tween.kill()
+	_note_hiding = false
+	if _refs and _refs.note_text:
+		_refs.note_text.visible = false
+
 func _show_notice(title_text: String, description: String,
 		hold_time: float, tint := Color.WHITE) -> void:
 	if _refs.treasure_notice == null:
@@ -114,6 +122,7 @@ func _show_notice(title_text: String, description: String,
 		_refs.treasure_desc.text = description
 		_refs.treasure_desc.modulate = tint
 	_refs.treasure_notice.visible = true
+	_refs.treasure_notice.z_index = 2
 	_refs.treasure_notice.modulate = Color(1, 1, 1, 1)
 	_treasure_tween = create_tween()
 	_treasure_tween.tween_interval(hold_time)

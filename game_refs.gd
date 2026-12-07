@@ -32,6 +32,8 @@ extends Node
 @export_node_path("Node") var fork_path: NodePath
 @export_node_path("Node") var trinkets_path: NodePath
 @export_node_path("Node") var note_text_path: NodePath
+@export_node_path("Node") var reading_panel_path: NodePath
+@export_node_path("Node") var reading_text_path: NodePath
 @export_node_path("Node") var segments_path: NodePath
 
 var player: Node3D
@@ -61,6 +63,8 @@ var events: GameEvents
 var fork: Node
 var trinkets: TrinketManager
 var note_text: Label
+var reading_panel: Control
+var reading_text: Label
 ## Kept as Node to avoid GameRefs <-> SegmentManager class-reference cycles.
 var segments: Node
 
@@ -91,4 +95,6 @@ func _ready() -> void:
 	fork = get_node_or_null(fork_path)
 	trinkets = get_node_or_null(trinkets_path) as TrinketManager
 	note_text = get_node_or_null(note_text_path) as Label
+	reading_panel = get_node_or_null(reading_panel_path) as Control
+	reading_text = get_node_or_null(reading_text_path) as Label
 	segments = get_node_or_null(segments_path)
