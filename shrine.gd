@@ -141,6 +141,14 @@ func get_shrine_steps() -> Array[int]:
 func get_sites() -> Array[Dictionary]:
 	return _sites
 
+## Steps of the shrines that save an in-memory checkpoint.
+func get_save_shrine_steps() -> Array[int]:
+	var steps: Array[int] = []
+	for site in _sites:
+		if bool(site["save"]):
+			steps.append(int(site["step"]))
+	return steps
+
 func next_shrine_step(after_step: int) -> int:
 	for site in _sites:
 		if int(site["step"]) > after_step:

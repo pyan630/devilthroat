@@ -406,6 +406,8 @@ section_path = NodePath("../SectionOne")
 fork_path = NodePath("../ForkManager")
 shrine_path = NodePath("../Shrine")
 remains_path = NodePath("../RemainsManager")
+lanes_path = NodePath("../Lanes")
+hud_path = NodePath("../HudFeedback")
 
 [node name="UI" type="CanvasLayer" parent="."]
 layer = 2

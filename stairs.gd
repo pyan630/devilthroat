@@ -57,11 +57,13 @@ func get_step_node(step: int) -> MeshInstance3D:
 	return _steps[step - 1]
 
 ## Give each step to its segment root and store a segment-local position.
+## Split-path segments stay out of the global array until the player chooses a
+## side; the chosen path installs its steps explicitly at that point.
 func adopt_segment_steps(roots: Array[Node3D],
 		segments: Array[Dictionary]) -> void:
 	for i in mini(roots.size(), segments.size()):
 		var root := roots[i]
-		if root == null:
+		if root == null or bool(segments[i].get("split_path", false)):
 			continue
 		var straight_origin := Vector3(0.0,
 			(float(segments[i]["start"]) - 1.0) * STEP_HEIGHT,
@@ -76,20 +78,38 @@ func adopt_segment_steps(roots: Array[Node3D],
 			node.position = world - straight_origin
 
 ## Bring all steps back under Stairs before segment roots are destroyed.
+## Only steps that were actually adopted by the matching root are touched, so a
+## reclaimed range shared by a branch (a split path) is never double-shifted.
 func reclaim_segment_steps(segments: Array[Dictionary] = [],
 		roots: Array[Node3D] = []) -> void:
 	for i in mini(segments.size(), roots.size()):
+		var root := roots[i]
+		if root == null:
+			continue
 		var straight_origin := Vector3(0.0,
 			(float(segments[i]["start"]) - 1.0) * STEP_HEIGHT,
 			-(float(segments[i]["start"]) - 1.0) * STEP_DEPTH)
 		for step in range(int(segments[i]["start"]),
 				int(segments[i]["end"]) + 1):
 			var node := get_step_node(step)
-			if node == null:
+			if node == null or node.get_parent() != root:
 				continue
 			var local := node.position
 			node.reparent(self, false)
 			node.position = straight_origin + local
+
+## Install one step into a route root at its planned local position. Used when
+## the player picks a split side: the chosen path's stairs replace the straight
+## placeholder for that step range.
+func install_step_in_root(step: int, root: Node3D,
+		local_position: Vector3) -> MeshInstance3D:
+	var node := get_step_node(step)
+	if node == null or root == null:
+		return null
+	if node.get_parent() != root:
+		node.reparent(root, false)
+	node.position = local_position
+	return node
 
 ## Restrict the drawn stair window to the segment range currently in memory.
 func set_loaded_step_range(from_step: int, to_step: int) -> void:
