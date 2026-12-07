@@ -333,7 +333,7 @@ func detach_sites_in_range(from_step: int, to_step: int) -> void:
 		if step < from_step or step > to_step:
 			continue
 		var root = site.get("root")
-		if root is Node3D and is_instance_valid(root):
+		if is_instance_valid(root) and root is Node3D:
 			root.queue_free()
 		site["root"] = null
 		site["trinket_node"] = null
@@ -469,7 +469,7 @@ func _material(color: Color, roughness: float) -> StandardMaterial3D:
 func _clear_site_nodes() -> void:
 	for site in _sites:
 		var root = site.get("root")
-		if root and is_instance_valid(root):
+		if is_instance_valid(root):
 			root.queue_free()
 		site["root"] = null
 		site["trinket_node"] = null
@@ -485,19 +485,19 @@ func _process(_delta: float) -> void:
 	for i in _sites.size():
 		var site: Dictionary = _sites[i]
 		var root = site.get("root")
-		if root is Node3D and is_instance_valid(root) and root.is_inside_tree():
+		if is_instance_valid(root) and root is Node3D and root.is_inside_tree():
 			root.visible = _site_side_visible(site) \
 				and _is_in_spotlight(root.global_position)
 		if _trinkets and i == _trinket_site_index \
 				and not bool(site["trinket_taken"]) \
-				and root is Node3D and is_instance_valid(root) \
+				and is_instance_valid(root) and root is Node3D \
 				and root.is_inside_tree() \
 				and _site_side_visible(site) \
 				and absi(player_step - int(site["step"])) <= note_near_steps:
 			if _trinkets.equip_random():
 				site["trinket_taken"] = true
 				var node = site.get("trinket_node")
-				if node is Node3D and is_instance_valid(node):
+				if is_instance_valid(node) and node is Node3D:
 					node.visible = false
 	_update_note(player_step)
 

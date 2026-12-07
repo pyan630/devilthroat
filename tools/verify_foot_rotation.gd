@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless foot-rotation regression probe (not part of the game).
 ##
 ## Exercises normal taps, a charged big step, a stumble and a slip, and checks
@@ -153,6 +153,10 @@ func _sample() -> void:
 	_last_left = _left.rotation
 	_last_right = _right.rotation
 
+func _fail(message: String) -> void:
+	print("verify_foot_rotation: FAIL - " + message)
+	push_error(message)
+
 func _check_rest(label: String) -> void:
 	var left_ok := _left.rotation.distance_to(_left_rest) \
 		< deg_to_rad(REST_EPS_DEG)
@@ -160,7 +164,7 @@ func _check_rest(label: String) -> void:
 		< deg_to_rad(REST_EPS_DEG)
 	if not left_ok or not right_ok:
 		_rest_failures += 1
-		push_error("foot rotation %s: did not return to rest (L %s, R %s)"
+		_fail("foot rotation %s: did not return to rest (L %s, R %s)"
 			% [label, str(_left.rotation), str(_right.rotation)])
 
 func _press(foot: int) -> void:
@@ -170,10 +174,14 @@ func _release(foot: int) -> void:
 	_main.release_foot(foot)
 
 func _finish() -> void:
-	print("foot rotation metrics: pitch=%.1fÂ° yaw=%.1fÂ° roll=%.1fÂ° "
+	print("foot rotation metrics: pitch=%.1f° yaw=%.1f° roll=%.1f° "
 		% [_max_pitch_deg, _max_yaw_deg, _max_roll_deg]
-		+ "max_jump=%.1fÂ° rest_failures=%d"
+		+ "max_jump=%.1f° rest_failures=%d"
 		% [_max_jump_deg, _rest_failures])
 	var failed := _rest_failures > 0 or _max_jump_deg > MAX_JUMP_DEG \
 		or _max_yaw_deg > 25.0 or _max_roll_deg > 25.0
+	if failed:
+		print("verify_foot_rotation: FAIL max_jump=%.1f rest_failures=%d "
+			% [_max_jump_deg, _rest_failures]
+			+ "yaw=%.1f roll=%.1f" % [_max_yaw_deg, _max_roll_deg])
 	get_tree().quit(1 if failed else 0)

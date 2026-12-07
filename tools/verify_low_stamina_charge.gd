@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless low-stamina charge probe (not part of the game).
 ##
 ## Drains stamina, holds a foot past the big-step threshold, and verifies the
@@ -86,6 +86,10 @@ func _release(foot: int) -> void:
 	else:
 		_main.call("_on_foot_released", foot)
 
+func _fail(message: String) -> void:
+	print("verify_low_stamina_charge: FAIL - " + message)
+	push_error(message)
+
 func _finish() -> void:
 	var cap_drift := absf(_y_at_21 - _y_at_8)
 	print("low-stamina charge metrics: cap_drift=%.4f max_jump=%.4f "
@@ -93,12 +97,15 @@ func _finish() -> void:
 		% [_max_jump_after_cap, str(_big_active_at_21)])
 	if cap_drift > 0.005:
 		_visual_fail = true
-		push_error("low-stamina charge: foot kept moving after the cap")
+		_fail("low-stamina charge: foot kept moving after the cap")
 	if _max_jump_after_cap > 0.01:
 		_visual_fail = true
-		push_error("low-stamina charge: foot jumped %.3f m after the cap"
+		_fail("low-stamina charge: foot jumped %.3f m after the cap"
 			% _max_jump_after_cap)
 	if _big_active_at_21:
 		_visual_fail = true
-		push_error("low-stamina charge: big charge started despite the cap")
+		_fail("low-stamina charge: big charge started despite the cap")
+	if _visual_fail:
+		print("verify_low_stamina_charge: FAIL cap_drift=%.4f after_cap=%.4f big=%s" % [
+			cap_drift, _max_jump_after_cap, str(_big_active_at_21)])
 	get_tree().quit(1 if _visual_fail else 0)

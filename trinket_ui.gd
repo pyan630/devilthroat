@@ -9,12 +9,17 @@ const SLOT_GAP := 10.0
 const RIGHT_INSET := 20.0
 const BOTTOM_INSET := 96.0
 const PULSE_REDRAW_INTERVAL := 0.08
+const ITEM_SIZE := 44.0
+const ITEM_GAP := 8.0
 
 @export_node_path("Node") var trinkets_path: NodePath
 @export_node_path("Node") var effect_label_path: NodePath
+@export_node_path("Node") var upgrades_path: NodePath
 
 var _manager: TrinketManager
 var _effect_label: Label
+var _upgrades: Upgrades
+var _item_flash: Array[float] = [0.0, 0.0, 0.0]
 var _flash_time := 0.0
 var _shake_time := 0.0
 var _shatter_time := 0.0
@@ -33,9 +38,13 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_manager = get_node_or_null(trinkets_path) as TrinketManager
 	_effect_label = get_node_or_null(effect_label_path) as Label
+	_upgrades = get_node_or_null(upgrades_path) as Upgrades
 	if _manager:
 		_manager.slots_changed.connect(_on_slots_changed)
 		_manager.state_changed.connect(_on_state_changed)
+	if _upgrades:
+		_upgrades.items_changed.connect(_on_items_changed)
+		_upgrades.item_replaced.connect(_on_item_replaced)
 	_apply_layout()
 	_update_effect_label()
 	_needs_redraw = true
@@ -44,8 +53,13 @@ func _apply_layout() -> void:
 	var slots := 1
 	if _manager:
 		slots = maxi(1, _manager.get_slot_count())
-	var width := slots * DIAMOND_SIZE + (slots - 1) * SLOT_GAP
-	var height := DIAMOND_SIZE + 12.0
+	var item_slots := 3
+	if _upgrades:
+		item_slots = maxi(0, _upgrades.max_item_slots)
+	var diamond_width := slots * DIAMOND_SIZE + (slots - 1) * SLOT_GAP
+	var item_width := item_slots * ITEM_SIZE + maxi(0, item_slots - 1) * ITEM_GAP
+	var width := diamond_width + SLOT_GAP + item_width
+	var height := maxf(DIAMOND_SIZE + 12.0, ITEM_SIZE + 26.0)
 	custom_minimum_size = Vector2(width, height)
 	offset_left = -RIGHT_INSET - width
 	offset_right = -RIGHT_INSET
@@ -53,6 +67,10 @@ func _apply_layout() -> void:
 	offset_bottom = -BOTTOM_INSET
 
 func _process(delta: float) -> void:
+	for i in _item_flash.size():
+		if _item_flash[i] > 0.0:
+			_item_flash[i] = maxf(0.0, _item_flash[i] - delta)
+			_needs_redraw = true
 	var animating := _flash_time > 0.0 or _shake_time > 0.0 \
 		or _shatter_time > 0.0
 	if animating:
@@ -123,7 +141,21 @@ func _effect_color(state: int) -> Color:
 		_:
 			return Color(1.0, 0.34, 0.28, 0.9)
 
+func _on_items_changed() -> void:
+	_apply_layout()
+	_needs_redraw = true
+
+func _on_item_replaced(slot_index: int, _lost: ItemData, _gained: ItemData) -> void:
+	while _item_flash.size() <= slot_index:
+		_item_flash.append(0.0)
+	_item_flash[slot_index] = 0.8
+	_on_items_changed()
+
+func get_item_slot_count() -> int:
+	return maxi(0, _upgrades.max_item_slots) if _upgrades else 3
+
 func _draw() -> void:
+	_draw_item_slots()
 	var slots := 1
 	if _manager:
 		slots = maxi(1, _manager.get_slot_count())
@@ -138,6 +170,37 @@ func _draw() -> void:
 			_draw_empty(center)
 		else:
 			_draw_slot(i, center, trinket, state)
+
+func _draw_item_slots() -> void:
+	if _upgrades == null:
+		return
+	var slots: Array[Dictionary] = _upgrades.get_item_slots()
+	var center_y := DIAMOND_SIZE * 0.5 + 6.0
+	var font := ThemeDB.fallback_font
+	for i in slots.size():
+		var center := Vector2(
+			ITEM_SIZE * 0.5 + i * (ITEM_SIZE + ITEM_GAP), center_y)
+		var rect := Rect2(center - Vector2.ONE * ITEM_SIZE * 0.5,
+			Vector2.ONE * ITEM_SIZE)
+		var slot: Dictionary = slots[i]
+		var item := slot.get("item") as ItemData
+		if item == null:
+			draw_rect(rect, Color(0.62, 0.6, 0.55, 0.12), true)
+			draw_rect(rect, Color(0.62, 0.6, 0.55, 0.28), false, 1.5)
+			continue
+		draw_rect(rect, Color(0.46, 0.35, 0.2, 0.82), true)
+		draw_rect(rect, Color(0.9, 0.72, 0.4, 0.65), false, 1.5)
+		if i < _item_flash.size() and _item_flash[i] > 0.0:
+			var alpha := clampf(_item_flash[i] / 0.8, 0.0, 1.0) * 0.7
+			draw_rect(rect, Color(1.0, 0.92, 0.7, alpha), true)
+		var count := int(slot.get("count", 1))
+		var caption := item.display_name
+		if count > 1:
+			caption += " x%d" % count
+		draw_string(font, Vector2(rect.position.x,
+			rect.position.y + ITEM_SIZE + 11.0), caption,
+			HORIZONTAL_ALIGNMENT_CENTER, ITEM_SIZE, 9,
+			Color(0.95, 0.88, 0.72, 0.85))
 
 func _draw_empty(center: Vector2) -> void:
 	var points := _diamond(center, DIAMOND_SIZE * 0.43)

@@ -42,6 +42,9 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export_range(0.0, 1.0, 0.01) var quiet_chance := 0.35
 @export var quiet_gap_min := 10
 @export var quiet_gap_max := 20
+## Target obstacle-density multiplier. Cluster gaps are tightened by a
+## calibrated amount; quiet chance and 10-20 step quiet gaps stay unchanged.
+@export_range(0.5, 2.0, 0.01) var obstacle_density_multiplier := 1.25
 @export var shrine_clearance_steps := 5
 
 @export_group("Wet runs")
@@ -189,6 +192,16 @@ func _cache_scene_info() -> void:
 func _spawn_from(from_step: int) -> void:
 	if not enabled or _scenes.is_empty():
 		return
+	# A new run gets fresh seed-shifted shrine heights. The fork layout must see
+	# those heights before it chooses its ranges.
+	if from_step <= first_step:
+		if _shrine and _shrine.has_method("prepare_run"):
+			_shrine.prepare_run(run_seed)
+		if _refs and _refs.fork \
+				and _refs.fork.has_method("debug_prepare_run"):
+			_refs.fork.debug_prepare_run(run_seed)
+	if _shrine:
+		_shrine_steps.assign(_shrine.get_shrine_steps())
 	if from_step > first_step and _segments:
 		_segments.begin_obstacle_planning()
 	var parent := get_node_or_null(spawn_parent_path)
@@ -222,6 +235,7 @@ func _spawn_from(from_step: int) -> void:
 
 	# Fork paths have their own safe/risky rules and stay inside their path.
 	_spawn_fork_obstacles(parent, from_step)
+	enforce_wind_boulder_clearance()
 	_rebuild_fork_counts()
 
 	# Wake the obstacles that are already close to the player (a checkpoint reroll
@@ -294,6 +308,10 @@ func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 		else:
 			var gap_min := int(lerpf(cluster_gap_start_min, cluster_gap_top_min, t))
 			var gap_max := int(lerpf(cluster_gap_start_max, cluster_gap_top_max, t))
+			var spacing_scale := maxf(0.1, 1.0 \
+				+ (obstacle_density_multiplier - 1.0) * 12.0)
+			gap_min = maxi(1, roundi(float(gap_min) / spacing_scale))
+			gap_max = maxi(1, roundi(float(gap_max) / spacing_scale))
 			step += _rng.randi_range(mini(gap_min, gap_max), maxi(gap_min, gap_max))
 	return steps
 
@@ -594,6 +612,55 @@ func _wind_boulder_blocked(scene_name: String, step: int, side: int) -> bool:
 				return true
 	return false
 
+## Public check for relocation paths outside this file.
+func is_wind_boulder_blocked(scene_name: String, step: int, side := -1) -> bool:
+	return _wind_boulder_blocked(scene_name, step, side)
+
+## Final safety net: no wind gust and swinging boulder may share the same
+## walking space closer than their clearance. This catches obstacles moved by
+## landing/split relocation after the main plan.
+func enforce_wind_boulder_clearance() -> void:
+	var changed := true
+	var guard := 0
+	while changed and guard < 64:
+		guard += 1
+		changed = false
+		for wind in _spawned.duplicate():
+			if not (wind is WindGust) or not is_instance_valid(wind):
+				continue
+			var wind_gust := wind as WindGust
+			for boulder in _spawned.duplicate():
+				if not (boulder is SwingingBoulder) \
+						or not is_instance_valid(boulder):
+					continue
+				var boulder_obstacle := boulder as SwingingBoulder
+				var same_space: bool = (wind_gust.path_side >= 0 \
+					and boulder_obstacle.path_side == wind_gust.path_side) \
+					or (wind_gust.path_side < 0 and boulder_obstacle.path_side < 0)
+				if not same_space:
+					continue
+				var clearance := fork_wind_boulder_clearance \
+					if wind_gust.path_side >= 0 else wind_boulder_clearance
+				if absi(wind_gust.step_number - boulder_obstacle.step_number) \
+						>= clearance:
+					continue
+				_remove_spawned_obstacle(boulder_obstacle)
+				changed = true
+				break
+			if changed:
+				break
+	_rebuild_fork_counts()
+
+func _remove_spawned_obstacle(obstacle: Obstacle) -> void:
+	if obstacle == null or not is_instance_valid(obstacle):
+		return
+	_remove_wet_registration(obstacle)
+	if obstacle.scene_file_path == GAP_PATH:
+		obstacle.release_gap_step()
+	_reserved_ranges.erase(obstacle.get_reserved_range())
+	_spawned.erase(obstacle)
+	obstacle.queue_free()
+
 func _path_range_blocked(index: int, side: int, reserved: Vector2i) -> bool:
 	if _segments and _segments.is_range_near_landing(reserved):
 		return true
@@ -777,6 +844,9 @@ func relocate_obstacle(old: Obstacle, new_step: int) -> Obstacle:
 	var parent := old.get_parent()
 	if parent == null:
 		return null
+	var scene_name := str(old.scene_file_path).get_file().get_basename()
+	if _wind_boulder_blocked(scene_name, new_step, -1):
+		return null
 	var old_range := old.get_reserved_range()
 	var replacement := scene.instantiate() as Obstacle
 	replacement.configure(new_step, _context, silhouette_strength,
@@ -788,6 +858,7 @@ func relocate_obstacle(old: Obstacle, new_step: int) -> Obstacle:
 	_spawned.append(replacement)
 	parent.remove_child(old)
 	old.queue_free()
+	enforce_wind_boulder_clearance()
 	return replacement
 
 ## Rebuild the whole plan from a known seed without touching gameplay code.
@@ -798,10 +869,6 @@ func debug_prepare_run(seed_value: int, from_step: int) -> void:
 	_rng.seed = seed_value
 	run_seed = seed_value
 	_clear_all()
-	# The fork layout must be deterministic before the spawner plans path
-	# obstacles, so reseed it from the same value.
-	if _refs and _refs.fork:
-		_refs.fork.debug_prepare_run(seed_value)
 	_last_scene_path = ""
 	_spawn_from(from_step)
 

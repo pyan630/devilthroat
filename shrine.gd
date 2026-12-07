@@ -2,19 +2,25 @@ class_name Shrine
 extends Node3D
 ## Shrine manager for the 1200-step biome.
 ##
-## Shrines appear every `shrine_interval` steps starting at `first_shrine_step`.
-## Each has a hidden rock alcove, a locked countdown before choices, and its own
-## one-time item choice. The shrine nearest each entry in
-## `save_shrine_target_steps` saves an in-memory checkpoint (step + active item
-## state); with the default [500] there is a single save shrine at 470.
+## There are ten base shrine heights. Every run shifts each shrine by a
+## seed-derived 15-20 steps earlier or later, then enforces a minimum gap. The
+## sixth base shrine is the save shrine.
 
 const Stairs := preload("res://stairs.gd")
 
 @export_group("Shrines")
-@export var first_shrine_step := 50
-@export var shrine_interval := 70
-## Target heights for save shrines; each becomes the nearest shrine step.
-@export var save_shrine_target_steps: Array[int] = [600]
+@export var shrine_base_steps: Array[int] = [
+	60, 160, 270, 380, 490, 610, 730, 850, 970, 1090]
+@export var shrine_shift_min := 15
+@export var shrine_shift_max := 20
+@export var shrine_min_gap := 80
+@export var shrine_min_step := 40
+## No shrine may enter section 1. The first allowed step is this last step plus
+## the clearance.
+@export var section_one_last_step := 50
+@export var section_one_clearance := 5
+## Index into shrine_base_steps that holds the save shrine.
+@export var save_shrine_index := 5
 @export var choice_lock_time := 1.5
 @export var save_message_time := 2.0
 @export var landing_width := 6.0
@@ -62,8 +68,11 @@ var _active_index := -1
 var _last_step_event := 0
 var _chosen := false
 var _choices: Array[ItemData] = []
+var _replace_ids: Array[String] = []
 var _cleansing_side := -1
 var _turn_tween: Tween
+var _run_seed := 0
+var _current_steps: Array[int] = []
 
 var _locked := false
 var _lock_left := 0.0
@@ -101,7 +110,65 @@ func _ready() -> void:
 					_choice_labels.append(label)
 		_ui.visible = false
 
+	_prepare_steps(0)
 	_build_sites()
+
+## Called by the spawner before a new run's obstacle plan. Rebuilds the ten
+## shrine sites at their seed-shifted heights.
+func prepare_run(seed_value: int) -> void:
+	detach_all_sites()
+	_sites.clear()
+	_active = false
+	_active_index = -1
+	_chosen = false
+	_locked = false
+	_lock_left = 0.0
+	_choices.clear()
+	_replace_ids.clear()
+	_checkpoint_saved = false
+	_checkpoint_step = 0
+	_checkpoint_items = {}
+	_prepare_steps(seed_value)
+	_build_sites()
+
+func _prepare_steps(seed_value: int) -> void:
+	_run_seed = seed_value
+	_current_steps = _generate_shrine_steps(seed_value)
+
+func _generate_shrine_steps(seed_value: int) -> Array[int]:
+	if shrine_base_steps.is_empty():
+		return []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value ^ 0x5A17C0DE
+	var shift_min := maxi(0, mini(shrine_shift_min, shrine_shift_max))
+	var shift_max := maxi(shift_min, shrine_shift_max)
+	for attempt in 256:
+		var steps: Array[int] = []
+		for base in shrine_base_steps:
+			var amount := rng.randi_range(shift_min, shift_max)
+			var direction := -1 if rng.randi_range(0, 1) == 0 else 1
+			steps.append(int(base) + direction * amount)
+		if _valid_shrine_steps(steps):
+			return steps
+	# The base layout is itself valid (gaps > 80, all after 40).
+	var fallback: Array[int] = []
+	for base in shrine_base_steps:
+		fallback.append(int(base))
+	return fallback
+
+func _valid_shrine_steps(steps: Array[int]) -> bool:
+	if steps.is_empty():
+		return false
+	if steps[0] < _minimum_shrine_step():
+		return false
+	for i in range(1, steps.size()):
+		if steps[i] - steps[i - 1] < shrine_min_gap:
+			return false
+	return steps[steps.size() - 1] <= Stairs.STEP_COUNT
+
+func _minimum_shrine_step() -> int:
+	return maxi(shrine_min_step,
+		section_one_last_step + section_one_clearance)
 
 func _process(delta: float) -> void:
 	_update_site_reveals()
@@ -127,13 +194,7 @@ func _process(delta: float) -> void:
 # --- Site construction ----------------------------------------------------
 
 func _shrine_steps() -> Array[int]:
-	var steps: Array[int] = []
-	var step := first_shrine_step
-	var interval := maxi(1, shrine_interval)
-	while step <= Stairs.STEP_COUNT:
-		steps.append(step)
-		step += interval
-	return steps
+	return _current_steps.duplicate()
 
 func get_shrine_steps() -> Array[int]:
 	return _shrine_steps()
@@ -161,19 +222,10 @@ func _build_sites() -> void:
 	for i in steps.size():
 		_build_site(i, steps[i], save_indices.has(i))
 
-func _save_site_indices(steps: Array[int]) -> Array[int]:
-	var indices: Array[int] = []
-	for target in save_shrine_target_steps:
-		var best := -1
-		var best_distance := 1 << 30
-		for i in steps.size():
-			var distance := absi(steps[i] - target)
-			if distance < best_distance:
-				best_distance = distance
-				best = i
-		if best >= 0 and not indices.has(best):
-			indices.append(best)
-	return indices
+func _save_site_indices(_steps: Array[int]) -> Array[int]:
+	if save_shrine_index >= 0 and save_shrine_index < _steps.size():
+		return [save_shrine_index]
+	return []
 
 func _build_site(index: int, step: int, is_save: bool) -> void:
 	_sites.append({
@@ -433,7 +485,9 @@ func on_step_reached(step_count: int) -> void:
 func _begin(index: int) -> void:
 	if _player == null or _camera_bob == null or _upgrades == null:
 		return
-	var drawn: Array[ItemData] = _upgrades.draw_choices(2)
+	var shrine_step := int(_sites[index]["step"])
+	_upgrades.prepare_offers(_run_seed, shrine_step, 2)
+	var drawn: Array[ItemData] = _upgrades.get_offer_choices()
 	if drawn.is_empty():
 		push_error("[SHRINE] No item choices available; shrine will not lock")
 		return
@@ -444,6 +498,9 @@ func _begin(index: int) -> void:
 	_lock_left = choice_lock_time
 	_sites[index]["used"] = true
 	_cleansing_side = -1
+	_replace_ids.clear()
+	for i in drawn.size():
+		_replace_ids.append(_upgrades.get_offer_replacement(i))
 	if _trinkets and drawn.size() >= 2 \
 			and _trinkets.should_offer_cleansing(
 				int(_sites[index]["step"]), get_shrine_steps()):
@@ -491,7 +548,23 @@ func choose(side: int) -> void:
 		_cleansing_side = -1
 	else:
 		chosen_item = _choices[side]
-		_upgrades.add_item(chosen_item)
+		var replace_id := ""
+		if side < _replace_ids.size():
+			replace_id = _replace_ids[side]
+		if not replace_id.is_empty():
+			var lost := _upgrades.get_item_by_id(replace_id)
+			if _upgrades.replace_item(chosen_item, replace_id):
+				_confirmation.text = "%s lost, %s gained" % [
+					lost.display_name if lost else replace_id,
+					chosen_item.display_name]
+			else:
+				_upgrades.add_item(chosen_item)
+				_confirmation.text = "GOT: %s\n%s" % [
+					chosen_item.display_name, chosen_item.description]
+		else:
+			_upgrades.add_item(chosen_item)
+			_confirmation.text = "GOT: %s\n%s" % [
+				chosen_item.display_name, chosen_item.description]
 
 	if _choices_root:
 		_choices_root.visible = false
@@ -499,9 +572,6 @@ func choose(side: int) -> void:
 		_confirmation.visible = true
 		if is_cleansing:
 			_confirmation.text = "CLEANSED: %s\nRestored to INTACT" % cleansing_name
-		else:
-			_confirmation.text = "GOT: %s\n%s" % [
-				chosen_item.display_name, chosen_item.description]
 
 	_turn_back()
 	await get_tree().create_timer(confirmation_time).timeout
@@ -516,6 +586,7 @@ func choose(side: int) -> void:
 	if _ui:
 		_ui.visible = false
 	_cleansing_side = -1
+	_replace_ids.clear()
 	# Force a level forward view before the player regains control.
 	_refs.events.shrine_finished.emit()
 	_active = false
@@ -539,14 +610,32 @@ func _set_choice_text(side: int, name_label: Label, desc_label: Label) -> void:
 		desc_label.text = "Restore your trinket"
 		return
 	if side < _choices.size():
-		name_label.text = _choices[side].display_name
-		desc_label.text = _choices[side].description
+		var item := _choices[side]
+		var replacement := ""
+		if side < _replace_ids.size():
+			replacement = _replace_ids[side]
+		if not replacement.is_empty():
+			var lost := _upgrades.get_item_by_id(replacement) if _upgrades else null
+			name_label.text = "%s (replaces %s)" % [
+				item.display_name, lost.display_name if lost else replacement]
+		else:
+			name_label.text = item.display_name
+		desc_label.text = item.description
 	else:
 		name_label.text = ""
 		desc_label.text = ""
 
 func get_cleansing_side() -> int:
 	return _cleansing_side
+
+func get_choice_replacements() -> Array[String]:
+	return _replace_ids.duplicate()
+
+func get_run_seed() -> int:
+	return _run_seed
+
+func get_confirmation_text() -> String:
+	return _confirmation.text if _confirmation else ""
 
 func _set_countdown_text(text: String) -> void:
 	if _title == null:
@@ -591,6 +680,7 @@ func reset_shrine() -> void:
 	_lock_left = 0.0
 	_last_step_event = 0
 	_choices.clear()
+	_replace_ids.clear()
 	_checkpoint_saved = false
 	_checkpoint_step = 0
 	_checkpoint_items = {}
@@ -615,6 +705,7 @@ func prepare_checkpoint_restart(step: int) -> void:
 	_locked = false
 	_lock_left = 0.0
 	_choices.clear()
+	_replace_ids.clear()
 	for site in _sites:
 		site["used"] = int(site["step"]) <= step
 	if _ui:

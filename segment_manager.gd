@@ -174,6 +174,8 @@ func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 	for index in _loaded_indices:
 		_unload_segment_content(index)
 	_remove_obstacles_near_splits()
+	if _spawner and _spawner.has_method("enforce_wind_boulder_clearance"):
+		_spawner.call("enforce_wind_boulder_clearance")
 	_spawner.capture_plan_entries()
 	if _spawner.has_method("assign_plan_segments"):
 		_spawner.assign_plan_segments(_segments)
@@ -654,6 +656,8 @@ func _build_segments() -> void:
 	_finalize_segments()
 	_relocate_obstacles_for_landings()
 	_remove_obstacles_near_splits()
+	if _spawner and _spawner.has_method("enforce_wind_boulder_clearance"):
+		_spawner.call("enforce_wind_boulder_clearance")
 	# Explicit content order: splits are already chosen, now place remains,
 	# then push them off the new split landings.
 	if _remains and _remains.has_method("plan_for_run"):
@@ -852,6 +856,12 @@ func _is_step_free_for_obstacle(step: int, ignore: Obstacle) -> bool:
 		for target in _remains.remain_target_steps:
 			if absi(step - int(target)) <= landing_clearance:
 				return false
+	if _spawner and _spawner.has_method("is_wind_boulder_blocked"):
+		var scene_name := str(ignore.scene_file_path).get_file().get_basename()
+		if scene_name in ["wind_gust", "swinging_boulder"] \
+				and bool(_spawner.call("is_wind_boulder_blocked",
+					scene_name, step, -1)):
+			return false
 	for obstacle in _all_obstacles():
 		if obstacle == ignore or not is_instance_valid(obstacle):
 			continue

@@ -13,6 +13,7 @@ var _stepping: Stepping
 var _lanes: Lanes
 var _shrine: Shrine
 var _remains: RemainsManager
+var _upgrades: Upgrades
 var _debug: Node
 var _darkness: Darkness
 var _stamina: Stamina
@@ -34,6 +35,7 @@ func _ready() -> void:
 	_lanes = _main.get_node("Lanes") as Lanes
 	_shrine = _main.get_node("Shrine") as Shrine
 	_remains = _main.get_node("RemainsManager") as RemainsManager
+	_upgrades = _main.get_node("Upgrades") as Upgrades
 	_debug = _main.get_node("DebugTools")
 	_darkness = _main.get_node("DarknessLayer") as Darkness
 	_stamina = _main.get_node("Stamina") as Stamina
@@ -84,6 +86,7 @@ func _expect(ok: bool, message: String) -> void:
 	else:
 		_failed = true
 		_lines.append("FAIL %s" % message)
+		print("verify_split: FAIL - %s" % message)
 
 func _expect_world_matches(target: Transform3D, label: String) -> void:
 	var world := _segments.get_world()
@@ -291,10 +294,10 @@ func _check_content_clearances() -> void:
 	_expect(absi(save_step - Stairs.STEP_COUNT / 2) <= 70,
 		"save shrine %d is not roughly in the middle" % save_step)
 	var shrine_steps := _shrine.get_shrine_steps()
+	var min_gap := int(_shrine.get("shrine_min_gap"))
 	for i in range(1, shrine_steps.size()):
-		_expect(shrine_steps[i] - shrine_steps[i - 1] >= 60 \
-			and shrine_steps[i] - shrine_steps[i - 1] <= 80,
-			"shrines are not roughly 70 steps apart at %d" % shrine_steps[i])
+		_expect(shrine_steps[i] - shrine_steps[i - 1] >= min_gap,
+			"shrines are closer than %d at %d" % [min_gap, shrine_steps[i]])
 	for landing in landings:
 		for shrine_step in shrine_steps:
 			_expect(absi(int(landing) - int(shrine_step)) \
@@ -561,12 +564,16 @@ func _check_seed_determinism() -> void:
 	for seed_value in [SEED, -8754458537966122500, 7]:
 		await _reset_run(seed_value)
 		var first := _plan_signature()
+		var first_offers := _offer_signature(seed_value)
 		# Immediate repeat, as used by the debug run loader.
 		_spawner.debug_prepare_run(seed_value, _spawner.first_step)
 		await _wait(5)
 		var repeated := _plan_signature()
+		var repeated_offers := _offer_signature(seed_value)
 		_expect(str(first) == str(repeated),
 			"seed %d changed after an immediate reload" % seed_value)
+		_expect(str(first_offers) == str(repeated_offers),
+			"seed %d offers changed after an immediate reload" % seed_value)
 		# Reload repeatedly with different seeds in between.
 		var stable := true
 		for other in [SEED + 41, SEED + 123, 99]:
@@ -577,9 +584,34 @@ func _check_seed_determinism() -> void:
 				stable = false
 				_lines.append("INFO determinism seed %d after %d: %s" % [
 					seed_value, other, str(after_other)])
+			var offers_after := _offer_signature(seed_value)
+			if str(first_offers) != str(offers_after):
+				stable = false
+				_lines.append("INFO offer determinism seed %d after %d" % [
+					seed_value, other])
 		_expect(stable,
 			"seed %d changed after another seed" % seed_value)
+	_upgrades.reset_upgrades()
 	await _reset_run(SEED)
+
+func _offer_signature(seed_value: int) -> Array:
+	_upgrades.reset_upgrades()
+	var selected: Array[ItemData] = []
+	for item in _upgrades.item_pool:
+		if selected.size() >= 3:
+			break
+		selected.append(item)
+	for item in selected:
+		_upgrades.add_item(item)
+	var result: Array = []
+	for step in [100, 300, 600, 1000]:
+		_upgrades.prepare_offers(seed_value, step, 2)
+		var choices: Array[String] = []
+		for item in _upgrades.get_offer_choices():
+			choices.append(str(item.id))
+		result.append([choices, _upgrades.get_offer_replacements()])
+	_upgrades.reset_upgrades()
+	return result
 
 func _plan_signature() -> Dictionary:
 	var segments: Array = []

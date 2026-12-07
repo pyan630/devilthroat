@@ -350,14 +350,20 @@ func _draw_choice_ids() -> Array[String]:
 	return ids
 
 func _check_cleansing() -> void:
+	var shrine_steps := _shrine.get_shrine_steps()
+	var first_step := int(shrine_steps[1])
+	var second_step := int(shrine_steps[2])
+	var no_crack_step := int(shrine_steps[3])
+	var decline_step := int(shrine_steps[4])
+	var second_decline_step := int(shrine_steps[6])
 	_trinkets.crack_chance = 1.0
 	_trinkets.reset_run()
 	_trinkets.debug_equip("old_compass")
 	_trinkets.debug_set_state(0, TrinketManager.State.BROKEN)
 	_shrine.reset_shrine()
-	_trinkets.debug_force_cleansing_target(260)
-	_main.call("debug_teleport", 260, 0)
-	_shrine.call("on_step_reached", 260)
+	_trinkets.debug_force_cleansing_target(first_step)
+	_main.call("debug_teleport", first_step, 0)
+	_shrine.call("on_step_reached", first_step)
 	await _wait(110)
 	_expect(bool(_shrine.call("is_active")), "cleansing shrine did not open")
 	var cleansing_side := int(_shrine.call("get_cleansing_side"))
@@ -377,8 +383,8 @@ func _check_cleansing() -> void:
 		== "Warnings come 1 s earlier", "cleansing notice effect missing")
 
 	_trinkets.try_crack("probe")
-	_main.call("debug_teleport", 330, 0)
-	_shrine.call("on_step_reached", 330)
+	_main.call("debug_teleport", second_step, 0)
+	_shrine.call("on_step_reached", second_step)
 	await _wait(110)
 	_expect(int(_shrine.call("get_cleansing_side")) < 0,
 		"cleansing appeared a second time")
@@ -387,9 +393,9 @@ func _check_cleansing() -> void:
 
 	_trinkets.reset_run()
 	_trinkets.debug_equip("old_compass")
-	_trinkets.debug_force_cleansing_target(400)
-	_main.call("debug_teleport", 400, 0)
-	_shrine.call("on_step_reached", 400)
+	_trinkets.debug_force_cleansing_target(no_crack_step)
+	_main.call("debug_teleport", no_crack_step, 0)
+	_shrine.call("on_step_reached", no_crack_step)
 	await _wait(110)
 	_expect(int(_shrine.call("get_cleansing_side")) < 0,
 		"cleansing appeared without a cracked trinket")
@@ -400,17 +406,17 @@ func _check_cleansing() -> void:
 	_trinkets.reset_run()
 	_trinkets.debug_equip("old_compass")
 	_trinkets.debug_set_state(0, TrinketManager.State.BROKEN)
-	_trinkets.debug_force_cleansing_target(540)
-	_main.call("debug_teleport", 540, 0)
-	_shrine.call("on_step_reached", 540)
+	_trinkets.debug_force_cleansing_target(decline_step)
+	_main.call("debug_teleport", decline_step, 0)
+	_shrine.call("on_step_reached", decline_step)
 	await _wait(110)
 	var offered_side := int(_shrine.call("get_cleansing_side"))
 	_expect(offered_side >= 0, "cleansing did not appear before decline test")
 	_shrine.call("choose", 0 if offered_side != 0 else 1)
 	await _wait(260)
-	_trinkets.debug_force_cleansing_target(610)
-	_main.call("debug_teleport", 610, 0)
-	_shrine.call("on_step_reached", 610)
+	_trinkets.debug_force_cleansing_target(second_decline_step)
+	_main.call("debug_teleport", second_decline_step, 0)
+	_shrine.call("on_step_reached", second_decline_step)
 	await _wait(110)
 	_expect(int(_shrine.call("get_cleansing_side")) < 0,
 		"declined cleansing appeared again")
@@ -520,8 +526,9 @@ func _check_debug_remains() -> void:
 	_debug.call("refresh")
 	var rows := label.text.split("\n")
 	var shrine_count := _shrine.get_shrine_steps().size()
-	var shift_rows := "Shift+1-%d: shrine 10-%d (-3)" % [
-		mini(9, shrine_count - 9), shrine_count]
+	var shift_rows := "Shift+1: shrine 10 (-3)" if shrine_count == 10 \
+		else "Shift+1-%d: shrine 10-%d (-3)" % [
+			mini(9, shrine_count - 9), shrine_count]
 	for expected in ["0: start", "1-9: shrine 1-9 (-3)",
 			shift_rows, "PgUp: step %d" % (Stairs.STEP_COUNT - 3),
 			"Arrow Up/Down: next/previous remains"]:
@@ -575,6 +582,7 @@ func _expect(ok: bool, message: String) -> void:
 	else:
 		_failed = true
 		_lines.append("FAIL %s" % message)
+		print("verify_remains: FAIL - %s" % message)
 
 func _wait(frames: int) -> void:
 	for i in frames:

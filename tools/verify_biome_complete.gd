@@ -93,6 +93,7 @@ func _expect(condition: bool, message: String) -> void:
 		return
 	_failed = true
 	push_error("verify_biome_complete: " + message)
+	print("verify_biome_complete: FAIL - " + message)
 
 func _wait(frames: int) -> void:
 	for i in frames:

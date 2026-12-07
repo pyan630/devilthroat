@@ -46,21 +46,33 @@ func _check_stairs() -> void:
 
 func _check_shrines() -> void:
 	var steps: Array = _shrine.call("get_shrine_steps")
-	var expected: Array[int] = []
-	var step := 50
-	while step <= Stairs.STEP_COUNT:
-		expected.append(step)
-		step += 70
-	_expect(str(steps) == str(expected), "shrine steps %s" % str(steps))
-	var targets: Array = _shrine.get("save_shrine_target_steps")
-	_expect(str(targets) == str([600]),
-		"save targets %s" % str(targets))
+	var base: Array = _shrine.get("shrine_base_steps")
+	var shift_min := int(_shrine.get("shrine_shift_min"))
+	var shift_max := int(_shrine.get("shrine_shift_max"))
+	var min_gap := int(_shrine.get("shrine_min_gap"))
+	var min_block := int(_shrine.get("section_one_last_step")) \
+		+ int(_shrine.get("section_one_clearance"))
+	var min_step := maxi(int(_shrine.get("shrine_min_step")), min_block)
+	_expect(steps.size() == 10, "expected 10 shrines, got %d" % steps.size())
+	_expect(steps[0] >= min_step, "first shrine %d is before %d" % [
+		steps[0], min_step])
+	for i in range(1, steps.size()):
+		_expect(steps[i] - steps[i - 1] >= min_gap,
+			"shrine gap %d-%d is under %d" % [
+				steps[i - 1], steps[i], min_gap])
+	for i in mini(steps.size(), base.size()):
+		var shift := absi(int(steps[i]) - int(base[i]))
+		_expect(shift >= shift_min and shift <= shift_max,
+			"shrine %d shift %d outside %d-%d" % [
+				i, shift, shift_min, shift_max])
 	var save_steps: Array[int] = []
 	for site in _shrine.get("_sites"):
 		if bool(site["save"]):
 			save_steps.append(int(site["step"]))
-	_expect(str(save_steps) == str([610]),
-		"save shrine steps %s" % str(save_steps))
+	var save_index := int(_shrine.get("save_shrine_index"))
+	_expect(save_steps.size() == 1, "expected one save shrine")
+	_expect(int(save_steps[0]) == int(steps[save_index]),
+		"save shrine is not the base-610 shrine (index %d)" % save_index)
 
 func _check_save_shrines() -> void:
 	# Before the single save shrine, a death always returns to the bottom.
@@ -70,8 +82,11 @@ func _check_save_shrines() -> void:
 	_expect(_main.get_step_count() == 0,
 		"pre-save restart landed at %d" % _main.get_step_count())
 
-	# The former save shrines near 250/750 are now normal shrines.
-	for step in [260, 750]:
+	# Two ordinary shrines still create no checkpoint.
+	var shrine_steps: Array = _shrine.call("get_shrine_steps")
+	var save_index := int(_shrine.get("save_shrine_index"))
+	for index in [2, 7]:
+		var step := int(shrine_steps[index])
 		_main.debug_teleport(step, 0)
 		_shrine.call("on_step_reached", step)
 		await _wait(10)
@@ -183,6 +198,7 @@ func _expect(condition: bool, message: String) -> void:
 		return
 	_failed = true
 	push_error("verify_biome: " + message)
+	print("verify_biome: FAIL - " + message)
 
 func _wait(frames: int) -> void:
 	for i in frames:
