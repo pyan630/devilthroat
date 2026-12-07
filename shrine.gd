@@ -24,6 +24,9 @@ const Stairs := preload("res://stairs.gd")
 ## Shrine dressing stays hidden until the player is this many steps away.
 @export var shrine_reveal_steps := 4
 @export var shrine_reveal_fade := 0.3
+## Safety net for a missed exact-step shrine event (big step, knockback,
+## teleport): open an unused shrine once the player is at/just past it.
+@export var auto_activate_skipped_shrine := true
 
 @export_group("Hidden alcove")
 @export var wall_width := 3.4
@@ -56,6 +59,7 @@ var _right_desc: Label
 var _sites: Array[Dictionary] = []
 var _active := false
 var _active_index := -1
+var _last_step_event := 0
 var _chosen := false
 var _choices: Array[ItemData] = []
 var _cleansing_side := -1
@@ -101,6 +105,16 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_update_site_reveals()
+	if auto_activate_skipped_shrine and not _active and _player:
+		var player_step := roundi(_player.global_position.y / Stairs.STEP_HEIGHT)
+		if player_step - _last_step_event > 1:
+			player_step = -1
+		for i in _sites.size():
+			var site_step := int(_sites[i]["step"])
+			if not bool(_sites[i]["used"]) and player_step >= site_step \
+					and player_step - site_step <= shrine_reveal_steps:
+				_begin(i)
+				break
 	if not _active or not _locked:
 		return
 	_lock_left = maxf(0.0, _lock_left - delta)
@@ -399,6 +413,7 @@ func checkpoint_items() -> Dictionary:
 
 ## Called by main.gd after a step lands.
 func on_step_reached(step_count: int) -> void:
+	_last_step_event = step_count
 	if _active:
 		return
 	var index := _site_index_at(step_count)

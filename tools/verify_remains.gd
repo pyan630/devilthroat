@@ -38,6 +38,7 @@ func _ready() -> void:
 	_remains = _main.get_node("RemainsManager") as RemainsManager
 	_trinkets = _main.get_node("TrinketManager") as TrinketManager
 	_shrine = _main.get_node("Shrine") as Shrine
+	_shrine.auto_activate_skipped_shrine = false
 	_fork = _main.get_node("ForkManager") as ForkManager
 	_note = _main.get_node("UI/ClimberNote") as Label
 	_trinket_ui = _main.get_node("UI/TrinketUI") as TrinketUI

@@ -29,6 +29,7 @@ func _ready() -> void:
 	_section = _main.get_node("SectionOne") as SectionOne
 	_fork = _main.get_node("ForkManager") as ForkManager
 	_shrine = _main.get_node("Shrine") as Shrine
+	_shrine.auto_activate_skipped_shrine = false
 	_remains = _main.get_node("RemainsManager") as RemainsManager
 	_stepping = _main.get_node("Stepping") as Stepping
 	_spawner.debug_prepare_run(SEED, _spawner.first_step)
