@@ -118,6 +118,13 @@ func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 		_rebuild_sites(seed_value)
 	else:
 		_revalidate_sites()
+	# The segment manager may already have chosen this run's permanent split
+	# landings during the same signal. Keep remains off their wide platforms.
+	if _segments and _segments.has_method("get_split_landing_steps"):
+		var landings: Array[int] = []
+		landings.assign(_segments.call("get_split_landing_steps"))
+		if not landings.is_empty():
+			revalidate_for_splits(landings, maxi(0, _segments.split_clearance))
 
 func debug_prepare_run(seed_value: int) -> void:
 	_rebuild_sites(seed_value)
@@ -160,6 +167,12 @@ func _rebuild_sites(seed_value: int) -> void:
 			"trinket_node": null,
 		})
 	_assign_trinket_site()
+	# Keep the plan reproducible when called again with the same seed.
+	if _segments and _segments.has_method("get_split_landing_steps"):
+		var landings: Array[int] = []
+		landings.assign(_segments.call("get_split_landing_steps"))
+		if not landings.is_empty():
+			revalidate_for_splits(landings, maxi(0, _segments.split_clearance))
 	if _segments and _segments.is_built():
 		_segments.refresh_remains_content()
 
@@ -198,17 +211,42 @@ func _site_step_needs_move(step: int) -> bool:
 		return true
 	return step < 1 or step > Stairs.STEP_COUNT
 
-## The split paths must never contain a climber remain, and their wide landings
-## have no side ledge, so keep the whole range (plus a margin) clear.
+## Split landings have no side ledge; keep every remain clear of all of them.
+var _split_landings: Array[int] = []
+var _split_clearance := 5
+
 func _near_split(step: int) -> bool:
-	if _segments == null or not _segments.has_method("get_split_landing_step"):
-		return false
-	var landing := int(_segments.get_split_landing_step())
-	var rejoin := int(_segments.get_split_rejoin_step())
-	if landing <= 0 or rejoin <= 0:
-		return false
-	var clearance := maxi(0, fork_clearance)
-	return step >= landing - clearance and step <= rejoin + clearance
+	for landing in _split_landings:
+		if absi(step - int(landing)) <= _split_clearance:
+			return true
+	return false
+
+## Called by SegmentManager once the permanent split landings for this run are
+## chosen, before segment roots are built.
+func revalidate_for_splits(landings: Array[int], clearance: int) -> void:
+	_split_landings = landings.duplicate()
+	_split_clearance = maxi(0, clearance)
+	if _sites.is_empty():
+		return
+	var used: Array[int] = []
+	for i in _sites.size():
+		var site: Dictionary = _sites[i]
+		var step := int(site["step"])
+		if _near_split(step) or _site_step_needs_move(step):
+			var moved := _find_site_step(int(site["target"]), used)
+			if moved >= 0:
+				step = moved
+				site["step"] = step
+				site["fork_index"] = _fork.get_fork_index_at(step) \
+					if _fork else -1
+				if int(site["fork_index"]) >= 0:
+					var fork_side := int(_rng.randi_range(0, 1))
+					site["fork_side"] = fork_side
+					site["side"] = fork_side
+				else:
+					site["fork_index"] = -1
+					site["fork_side"] = -1
+		used.append(step)
 
 func _find_site_step(target: int, used: Array[int]) -> int:
 	# Prefer a normal side ledge outside forks, so the single trinket is

@@ -208,10 +208,8 @@ func _teleport_split(direction: int) -> bool:
 	var landing := landings[chosen]
 	var target := maxi(0, landing - 3)
 	var reset_after := false
-	if _refs.segments.has_method("is_split_committed") \
-			and bool(_refs.segments.call("is_split_committed")) \
-			and int(_refs.segments.call("get_split_landing_step")) == landing:
-		reset_after = true
+	if _refs.segments.has_method("split_needs_reset"):
+		reset_after = bool(_refs.segments.call("split_needs_reset", landing))
 	teleport(target, 0, "Teleported to split %d (step %d)" % [
 		chosen + 1, target])
 	if reset_after \

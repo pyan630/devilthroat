@@ -235,6 +235,9 @@ func _step_node(step: int) -> MeshInstance3D:
 	return _stairs.get_step_node(step)
 
 func _step_top(node: MeshInstance3D) -> float:
+	if node == null or node.mesh == null:
+		push_warning("[Obstacle] missing stair mesh at step %d" % step_number)
+		return node.position.y if node else 0.0
 	var box := node.mesh as BoxMesh
 	return node.position.y + box.size.y * 0.5
 
