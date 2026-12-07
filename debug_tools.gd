@@ -112,7 +112,7 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return true
 	var slot := digit
 	if event.shift_pressed:
-		if digit > 5:
+		if digit > 9:
 			return false
 		slot = 9 + digit
 	var steps: Array = _shrine.get_shrine_steps()
@@ -257,7 +257,11 @@ func refresh(_a = null, _b = null) -> void:
 	if OS.is_debug_build():
 		text += "\n0: start"
 		text += "\n1-9: shrine 1-9 (-3)"
-		text += "\nShift+1-5: shrine 10-14 (-3)"
+		if _shrine:
+			var total := _shrine.get_shrine_steps().size()
+			if total > 9:
+				text += "\nShift+1-%d: shrine 10-%d (-3)" % [
+					mini(9, total - 9), total]
 		text += "\nPgUp: step %d" % maxi(0, Stairs.STEP_COUNT - 3)
 		text += "\nArrow Up/Down: next/previous remains"
 		text += "\nArrow Left/Right: previous/next split (-3)"

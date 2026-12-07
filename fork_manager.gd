@@ -1,6 +1,6 @@
 class_name ForkManager
 extends Node3D
-## Path forks for the 1000-step biome.
+## Path forks for the 1200-step biome.
 ##
 ## Every ~100 steps (never within `shrine_clearance` of a shrine) the full-width
 ## staircase splits into two narrow paths around a rock wall. The player picks a

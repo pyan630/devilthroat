@@ -1,6 +1,6 @@
 class_name ObstacleSpawner
 extends Node
-## Random obstacle spawner for the 1000-step biome.
+## Random obstacle spawner for the 1200-step biome.
 ##
 ## The run seed is randomized every run. Obstacle type never repeats back to
 ## back. Obstacle spacing mixes quiet stretches with clusters and tightens with
@@ -30,7 +30,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 @export_group("Spawner")
 @export var enabled := true
 @export var first_step := 55
-@export var last_step := 1000
+@export var last_step := 1200
 @export var obstacle_scenes: Array[PackedScene] = []
 @export var spawn_parent_path: NodePath
 
@@ -81,10 +81,10 @@ const SMALL_SLIDING_ROCK_PATH := "res://obstacles/small_sliding_rock.tscn"
 @export_group("Difficulty")
 @export var section_length := 70
 ## Obstacle density stops ramping at this height.
-@export var difficulty_cap_step := 500
+@export var difficulty_cap_step := 600
 @export_range(0.0, 1.0, 0.01) var darkness_speed_per_section := 0.08
 ## Darkness keeps ramping past this step, but at the slower late rate.
-@export var darkness_late_ramp_step := 500
+@export var darkness_late_ramp_step := 600
 @export_range(0.0, 1.0, 0.01) var darkness_late_speed_per_section := 0.04
 
 @export_group("References")
@@ -206,7 +206,7 @@ func _spawn_from(from_step: int) -> void:
 			_gap_ranges.append(obstacle.get_reserved_range())
 
 	# Keep the original 1-500 gap/placement RNG pairing: build and place the
-	# capped section first, then extend. Otherwise generating the whole 1000-step
+	# capped section first, then extend. Otherwise generating the whole 1200-step
 	# plan up front would shift the placement stream for the first biome.
 	var chunks: Array[Vector2i] = []
 	if from_step <= difficulty_cap_step:

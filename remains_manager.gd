@@ -17,7 +17,7 @@ const FALLBACK_NOTES: Array[String] = [
 
 @export_group("Remains")
 ## Three sites, roughly quarter/half/three-quarter height.
-@export var remain_target_steps: Array[int] = [220, 520, 820]
+@export var remain_target_steps: Array[int] = [250, 550, 950]
 @export var remain_jitter_steps := 30
 @export var shrine_clearance := 5
 ## Keep the side ledge clear of the widened fork transitions.
@@ -124,7 +124,7 @@ func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 		var landings: Array[int] = []
 		landings.assign(_segments.call("get_split_landing_steps"))
 		if not landings.is_empty():
-			revalidate_for_splits(landings, maxi(0, _segments.split_clearance))
+			revalidate_for_splits(landings, maxi(0, _segments.split_content_clearance))
 
 func debug_prepare_run(seed_value: int) -> void:
 	_rebuild_sites(seed_value)
@@ -172,7 +172,7 @@ func _rebuild_sites(seed_value: int) -> void:
 		var landings: Array[int] = []
 		landings.assign(_segments.call("get_split_landing_steps"))
 		if not landings.is_empty():
-			revalidate_for_splits(landings, maxi(0, _segments.split_clearance))
+			revalidate_for_splits(landings, maxi(0, _segments.split_content_clearance))
 	if _segments and _segments.is_built():
 		_segments.refresh_remains_content()
 

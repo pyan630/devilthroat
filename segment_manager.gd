@@ -51,7 +51,7 @@ enum SplitSide { LEFT, RIGHT }
 @export var split_min_spacing := 150
 ## Each branch leaves the landing at this angle.
 @export_range(10.0, 45.0, 0.5) var split_angle_degrees := 35.0
-@export var split_arch_offset_x := 1.6
+@export var split_arch_offset_x := 2.0
 @export var split_landing_width := 7.2
 @export var split_landing_depth_steps := 3.2
 ## Visual-only steps shown through each archway before the choice.
@@ -59,9 +59,11 @@ enum SplitSide { LEFT, RIGHT }
 ## Each branch is a normal segment; short branches are allowed only when the
 ## normal plan cannot fit three 150-step split landings.
 @export var split_min_branch_steps := 30
-## Keep split landings this far from shrines and the save shrine.
-@export var split_shrine_clearance := 6
-## Keep split landings this far from remains and obstacles.
+## The first split landing never comes before this height.
+@export var split_min_step := 150
+## Shrines, the save shrine and remains stay this far from a split landing.
+@export var split_content_clearance := 10
+## Keep split landings this far from obstacles and forks.
 @export var split_clearance := 5
 
 @export_group("References")
@@ -293,6 +295,8 @@ func get_split_plan() -> Dictionary:
 		"count": _split_landings.size(),
 		"landings": get_split_landing_steps(),
 		"min_spacing": split_min_spacing,
+		"min_step": split_min_step,
+		"content_clearance": split_content_clearance,
 		"angle_degrees": split_angle_degrees,
 	}
 
@@ -864,7 +868,7 @@ func _revalidate_remains() -> void:
 		var landings: Array[int] = []
 		for split in _split_landings:
 			landings.append(int(split["landing"]))
-		_remains.revalidate_for_splits(landings, split_clearance)
+		_remains.revalidate_for_splits(landings, split_content_clearance)
 
 func _build_normal_entries(boundaries: Array[int]) -> void:
 	for j in range(0, boundaries.size() - 1):
@@ -943,12 +947,14 @@ func _pick_split_landings(min_after_steps: int) -> Array[int]:
 	var candidates: Array[int] = []
 	for i in _segments.size():
 		var segment: Dictionary = _segments[i]
-		if i == 0 or int(segment["landing"]) <= 1:
+		if int(segment["landing"]) <= 1:
 			continue
 		var length := int(segment["end"]) - int(segment["start"]) + 1
 		if length < min_after_steps + 1:
 			continue
 		var landing := int(segment["landing"])
+		if landing < split_min_step:
+			continue
 		if not _split_landing_allowed(landing):
 			continue
 		candidates.append(landing)
@@ -1001,7 +1007,7 @@ func _collect_split_combos(sorted: Array[int], start: int,
 
 func _split_landing_allowed(landing: int) -> bool:
 	for shrine_step in _shrine.get_shrine_steps() if _shrine else []:
-		if absi(landing - int(shrine_step)) <= split_shrine_clearance:
+		if absi(landing - int(shrine_step)) <= split_content_clearance:
 			return false
 	if _fork and _fork.is_enabled():
 		for fork in _fork.get_forks():
@@ -1490,7 +1496,7 @@ func _build_split_landing(index: int, root: Node3D) -> void:
 				arch_base_y + arch_height * 0.5, arch_z)
 			root.add_child(post)
 		var beam_mesh := BoxMesh.new()
-		beam_mesh.size = Vector3(Stairs.STEP_WIDTH + 0.7, 0.36, 0.52)
+		beam_mesh.size = Vector3(Stairs.STEP_WIDTH + 0.2, 0.36, 0.52)
 		beam_mesh.material = arch_material
 		var beam := MeshInstance3D.new()
 		beam.name = "SplitBeam%s" % ("L" if side == SplitSide.LEFT else "R")
@@ -1498,9 +1504,10 @@ func _build_split_landing(index: int, root: Node3D) -> void:
 		beam.position = Vector3(center_x, arch_base_y + arch_height, arch_z)
 		root.add_child(beam)
 		var roof_mesh := BoxMesh.new()
-		roof_mesh.size = Vector3(Stairs.STEP_WIDTH + 1.0, 0.24, 0.9)
+		roof_mesh.size = Vector3(Stairs.STEP_WIDTH + 0.4, 0.24, 0.9)
 		roof_mesh.material = arch_material
 		var roof := MeshInstance3D.new()
+		roof.name = "SplitRoof%s" % ("L" if side == SplitSide.LEFT else "R")
 		roof.mesh = roof_mesh
 		roof.position = Vector3(center_x,
 			arch_base_y + arch_height + 0.24, arch_z)
@@ -1522,6 +1529,7 @@ func _build_split_previews(index: int, root: Node3D) -> void:
 		preview_root.position = Vector3(side_sign * split_arch_offset_x,
 			Stairs.STEP_HEIGHT, -Stairs.STEP_DEPTH)
 		preview_root.rotation.y = -side_sign * theta
+		preview_root.set_meta("split_preview_root", true)
 		root.add_child(preview_root)
 		for step in range(landing + 1, landing + split_preview_steps + 1):
 			var source := _stairs.get_step_node(step) if _stairs else null
@@ -1529,9 +1537,13 @@ func _build_split_previews(index: int, root: Node3D) -> void:
 				continue
 			var preview := MeshInstance3D.new()
 			preview.name = "SplitPreviewStep%03d" % step
-			preview.mesh = source.mesh
+			# Every preview step is an independent, full-size stair block. Do
+			# not share the live stair's mesh resource, so nothing can shear or
+			# stretch both at once.
+			preview.mesh = source.mesh.duplicate()
 			preview.position = _path_step_local(step, landing + 1)
 			preview.visible = true
+			preview.set_meta("split_preview", true)
 			preview_root.add_child(preview)
 			preview_steps.append(preview)
 		preview_roots.append(preview_root)

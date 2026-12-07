@@ -1,6 +1,6 @@
 class_name Shrine
 extends Node3D
-## Shrine manager for the 1000-step biome.
+## Shrine manager for the 1200-step biome.
 ##
 ## Shrines appear every `shrine_interval` steps starting at `first_shrine_step`.
 ## Each has a hidden rock alcove, a locked countdown before choices, and its own
@@ -14,7 +14,7 @@ const Stairs := preload("res://stairs.gd")
 @export var first_shrine_step := 50
 @export var shrine_interval := 70
 ## Target heights for save shrines; each becomes the nearest shrine step.
-@export var save_shrine_target_steps: Array[int] = [500]
+@export var save_shrine_target_steps: Array[int] = [600]
 @export var choice_lock_time := 1.5
 @export var save_message_time := 2.0
 @export var landing_width := 6.0
