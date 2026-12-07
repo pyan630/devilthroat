@@ -154,12 +154,17 @@ func _check_ownership() -> void:
 				index, obstacle_step])
 
 func _check_streamed_sites(roots: Array) -> void:
+	if roots.is_empty() or _segments.get_segments().is_empty():
+		return
 	var loaded := _segments.get_loaded_segment_indices()
 	var world := _segments.get_world()
 	var player := _main.get_node("Player") as Node3D
 	_expect(world != null, "no World root")
 	_expect(world != null and not world.is_ancestor_of(player),
 		"player is under the World root")
+	var floor_node := world.get_node_or_null("Floor") as Node3D
+	_expect(floor_node != null and floor_node.get_parent() == world,
+		"Floor is not under the World root")
 	for site in _shrine.get_sites():
 		var index := _segment_index_for_step(int(site["step"]))
 		var root = site.get("root")
@@ -167,6 +172,8 @@ func _check_streamed_sites(roots: Array) -> void:
 			_expect(root is Node3D and is_instance_valid(root) \
 				and root.get_parent() == roots[index],
 				"loaded shrine %d is not owned by its segment" % int(site["step"]))
+			_expect(root is Node3D and root.is_visible_in_tree(),
+				"loaded shrine %d is not renderable" % int(site["step"]))
 			var cube = site.get("cube")
 			var step_node := _stairs.get_step_node(int(site["step"]))
 			if cube is Node3D and is_instance_valid(cube) \
@@ -184,6 +191,16 @@ func _check_streamed_sites(roots: Array) -> void:
 			_expect(root is Node3D and is_instance_valid(root) \
 				and root.get_parent() == roots[index],
 				"loaded remain %d is not owned by its segment" % int(site["step"]))
+			var remain_root := root as Node3D
+			var remain_step := _stairs.get_step_node(int(site["step"]))
+			var in_spot := remain_root != null and remain_step != null \
+				and Lighting.is_in_spotlight(
+					_main.get_node("Lighting/Spotlight") as SpotLight3D,
+					remain_root.global_position)
+			_expect(remain_root != null and remain_root.is_inside_tree() \
+				and (not in_spot or remain_root.is_visible_in_tree()),
+				"loaded remain %d is not renderable in its culling window"
+				% int(site["step"]))
 			var step_node := _stairs.get_step_node(int(site["step"]))
 			if root is Node3D and step_node and step_node.is_inside_tree():
 				_expect(absf((root as Node3D).global_position.z \
@@ -308,8 +325,21 @@ func _check_turns() -> void:
 		var feet_local := feet.transform
 		var head_local := head.transform
 		_place_step(start)
+		var landing_world := player.global_position
+		var world := _segments.get_world()
+		var landing_local := world.transform.affine_inverse() * landing_world
 		_segments.call("_on_step_taken", start)
-		await _wait(ceili(_segments.turn_duration * 60.0) + 8)
+		var max_drift := 0.0
+		while _segments.is_turning():
+			await get_tree().process_frame
+			var moved := (world.transform * landing_local).distance_to(
+				landing_world)
+			max_drift = maxf(max_drift, moved)
+		await _wait(2)
+		_lines.append("INFO turn_pivot index=%d max_drift=%.4f" % [
+			index, max_drift])
+		_expect(max_drift < 0.01,
+			"turn %d moved the landing point by %.3f m" % [index, max_drift])
 		_expect(not _segments.is_turning(), "turn %d did not finish" % index)
 		_expect(absf(player.rotation.y) < 0.001,
 			"player is not facing straight after turn %d" % index)
@@ -399,6 +429,9 @@ func _place_step(step: int) -> void:
 func _assert_loaded(step: int) -> void:
 	var expected := _expected_loaded(step)
 	var actual := _segments.get_loaded_segment_indices()
+	_expect(not expected.is_empty(), "step %d has no segment definitions" % step)
+	if expected.is_empty():
+		return
 	_expect(str(actual) == str(expected),
 		"step %d loaded %s expected %s" % [step, str(actual), str(expected)])
 	var count := _segments.get_segment_count()
@@ -407,6 +440,20 @@ func _assert_loaded(step: int) -> void:
 		var loaded := expected.has(i)
 		_expect(root != null and root.is_inside_tree() == loaded,
 			"segment %d tree state wrong at step %d" % [i, step])
+		if loaded:
+			_expect(root.visible and root.is_visible_in_tree(),
+				"loaded segment %d is not renderable at step %d" % [i, step])
+	for window_step in range(_stairs.get_window_from(),
+			_stairs.get_window_to() + 1):
+		if _stairs.is_step_hidden(window_step):
+			continue
+		var step_node := _stairs.get_step_node(window_step)
+		_expect(step_node != null and step_node.is_visible_in_tree(),
+			"step %d is not renderable at step %d" % [window_step, step])
+	for obstacle in _spawner.get_spawned():
+		_expect(obstacle.is_visible_in_tree(),
+			"obstacle %d is not renderable at step %d" % [
+				obstacle.step_number, step])
 	var loaded_range := _segments.get_loaded_step_range()
 	var from_step := int(_segments.get_segments()[expected[0]]["start"])
 	var to_step := int(_segments.get_segments()[expected[-1]]["end"])

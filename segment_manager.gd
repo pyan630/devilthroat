@@ -65,6 +65,10 @@ var _world_segment := -1
 var _turn_tween: Tween
 var _turning := false
 var _run_seed := 0
+var _turn_start_angle := 0.0
+var _turn_target_angle := 0.0
+var _turn_pivot_local := Vector3.ZERO
+var _turn_pivot_world := Vector3.ZERO
 var _loaded: Dictionary = {}
 var _loaded_indices: Array[int] = []
 var _current_index := -1
@@ -77,9 +81,7 @@ func _ready() -> void:
 	_world = Node3D.new()
 	_world.name = "World"
 	add_child(_world)
-	var floor_node := get_parent().get_node_or_null("Floor") as Node3D
-	if floor_node:
-		floor_node.reparent(_world, true)
+	call_deferred("_reparent_floor_into_world")
 	_refs = get_node_or_null(refs_path) as GameRefs
 	_stairs = get_node_or_null(stairs_path) as Stairs
 	_spawner = get_node_or_null(spawner_path)
@@ -92,18 +94,16 @@ func _ready() -> void:
 		_refs.events.step_taken.connect(_on_step_taken)
 		_refs.events.restarted.connect(_on_restarted)
 
+func _reparent_floor_into_world() -> void:
+	var floor_node := get_parent().get_node_or_null("Floor") as Node3D
+	if floor_node and floor_node.get_parent() != _world:
+		floor_node.reparent(_world, true)
+
 func _process(_delta: float) -> void:
 	if not _built:
 		return
 	_update_loaded()
 	_sync_world_for_step(_stairs.get_player_step(), false)
-	var spotlight := _refs.spotlight if _refs else null
-	for index in _loaded_indices:
-		var root := _roots[index]
-		if root == null or not root.is_inside_tree():
-			continue
-		root.visible = Lighting.is_in_spotlight(spotlight,
-			root.global_position + Vector3(0.0, arch_height * 0.5, -0.2))
 
 func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 	_run_seed = seed_value
@@ -221,16 +221,24 @@ func _begin_turn(target: Transform3D, index: int) -> void:
 	if _turn_tween and _turn_tween.is_valid():
 		_turn_tween.kill()
 	var start := _world.transform
+	var player := _refs.player if _refs else null
+	_turn_pivot_world = player.global_position if player else Vector3.ZERO
+	_turn_pivot_local = start.affine_inverse() * _turn_pivot_world
+	_turn_start_angle = start.basis.get_euler().y
+	var target_angle := target.basis.get_euler().y
+	_turn_target_angle = _turn_start_angle + wrapf(
+		target_angle - _turn_start_angle, -PI, PI)
 	_turning = true
 	_world_segment = index
 	_turn_tween = create_tween()
-	_turn_tween.tween_method(_set_world_interpolated.bind(start, target),
-		0.0, 1.0, turn_duration)
+	_turn_tween.tween_method(_set_turn_pose, 0.0, 1.0, turn_duration)
 	_turn_tween.tween_callback(_finish_turn)
 
-func _set_world_interpolated(t: float, start: Transform3D,
-		target: Transform3D) -> void:
-	_world.transform = start.interpolate_with(target, t)
+func _set_turn_pose(t: float) -> void:
+	var angle := lerpf(_turn_start_angle, _turn_target_angle, t)
+	var basis := Basis(Vector3.UP, angle)
+	_world.transform = Transform3D(basis,
+		_turn_pivot_world - basis * _turn_pivot_local)
 
 func _finish_turn() -> void:
 	_turning = false
@@ -485,7 +493,7 @@ func _build_segment_root(index: int, start_step: int,
 	root.position = Vector3(0.0,
 		(float(start_step) - 1.0) * Stairs.STEP_HEIGHT,
 		-(float(start_step) - 1.0) * Stairs.STEP_DEPTH)
-	root.visible = false
+	root.visible = true
 	if landing_step > 0:
 		_build_landing(root)
 		if _stairs:
@@ -595,8 +603,10 @@ func _update_loaded(force := false) -> void:
 		for index in desired:
 			_loaded[index] = true
 			var root := _roots[index]
-			if root and not root.is_inside_tree():
-				_world.add_child(root)
+			if root:
+				root.visible = true
+				if not root.is_inside_tree():
+					_world.add_child(root)
 			if not previous.has(index):
 				_load_segment_content(index)
 		var from_step := int(_segments[desired[0]]["start"])
