@@ -46,6 +46,7 @@ func _ready() -> void:
 	_check_plan_and_visuals()
 	await _check_teaser()
 	await _check_look_and_still_reading()
+	await _check_reading_distances()
 	await _check_slow_mo()
 	await _check_step_closes()
 	await _check_trinket_search()
@@ -120,6 +121,13 @@ func _force_step(step: int) -> void:
 		_stepping.call("prepare_restart_position", step)
 	await _wait(2)
 
+func _clear_wind_warnings() -> void:
+	for obstacle in _spawner.get_spawned():
+		if obstacle is WindGust:
+			obstacle.call("_reset_obstacle")
+	_main.get_node("GameEvents").wind_state_changed.emit("idle")
+	await _wait(1)
+
 # --- Teaser ---------------------------------------------------------------
 
 func _check_teaser() -> void:
@@ -161,13 +169,13 @@ func _check_look_and_still_reading() -> void:
 		return
 	var index := int(site["index"])
 	var side := int(site["side"])
-	_expect(int(_remains.get("read_level_steps")) == 1,
-		"reading range is not one level step")
+	_expect(int(_remains.get("read_distance_steps")) == 4,
+		"reading range is not four steps")
 	_expect(float(_remains.get("read_look_dot")) >= 0.84,
 		"reading look cone is too wide")
 	var camera := _main.get_node("Player/Head/CameraBob/Camera") as Camera3D
-	# Two and three steps before, straight ahead: never opens.
-	for lead in [3, 2]:
+	# Two, three and four steps before, straight ahead: never opens.
+	for lead in [4, 3, 2]:
 		await _force_step(int(site["step"]) - lead)
 		_activate_site(site)
 		await _wait(3)
@@ -191,7 +199,19 @@ func _check_look_and_still_reading() -> void:
 	await _wait(80)
 	_expect(not _remains.is_reading(),
 		"looking toward the other side opened the note")
+	# Other-side look at four steps and level is also inert.
+	for lead in [4, 0]:
+		await _force_step(int(site["step"]) - lead)
+		_activate_site(site)
+		await _wait(3)
+		_lanes.aim_at_point(camera.global_position + Vector3(other_x, 0.0, -10.0))
+		await _wait(70)
+		_expect(not _remains.is_reading(),
+			"other-side look opened the note at %d steps" % lead)
 	# Turn toward its side while level: hint first, then the note after 1 s.
+	await _force_step(int(site["step"]))
+	_activate_site(site)
+	await _wait(3)
 	_lanes.aim_at_point(_remains.get_site_world_position(index))
 	await _wait(5)
 	_expect(not _remains.is_reading(),
@@ -213,6 +233,28 @@ func _check_look_and_still_reading() -> void:
 		"reading opened the wrong body")
 	_remains.close_reading()
 	await _wait(2)
+
+# --- Reading distance -----------------------------------------------------
+
+func _check_reading_distances() -> void:
+	var site := _pick_site(false)
+	if site.is_empty():
+		return
+	var index := int(site["index"])
+	var max_distance := int(_remains.get("read_distance_steps"))
+	_expect(max_distance == 4, "reading distance is not four steps")
+	for lead in [4, 3, 2, 1, 0]:
+		await _force_step(int(site["step"]) - lead)
+		_activate_site(site)
+		await _wait(25)
+		_lanes.aim_at_point(_remains.get_site_world_position(index))
+		await _wait(70)
+		_expect(_remains.is_reading(),
+			"turned toward the body did not read at %d steps" % lead)
+		_expect(_panel.visible and _remains.get_reading_index() == index,
+			"reading panel did not open at %d steps" % lead)
+		_remains.close_reading()
+		await _wait(25)
 
 # --- Slow-mo darkness / stamina / audio ----------------------------------
 
@@ -347,6 +389,7 @@ func _check_trinket_search() -> void:
 		if trinket else ""
 	var held_name := str(trinket.id) if trinket else ""
 	# Taking a step closes the note; only then does the reveal appear.
+	await _clear_wind_warnings()
 	var start_step := int(_main.call("get_step_count"))
 	_main.call("request_step", 1, false)
 	var guard := 0
@@ -367,15 +410,48 @@ func _check_trinket_search() -> void:
 		"trinket reveal is missing the effect text")
 	_expect(trinket != null and found_desc.text.contains(trinket.description),
 		"trinket reveal is missing the flavor text")
-	# No other notice may replace or overlap the reveal.
-	hud.show_slip()
-	hud.show_treasure("Wrong", "Wrong")
-	hud.show_note("Wrong")
+	# Safety warning wins over the trinket reveal.
+	var safety_wind: Node = null
+	for obstacle in _spawner.get_spawned():
+		if obstacle is WindGust:
+			safety_wind = obstacle
+			break
+	if safety_wind:
+		safety_wind.call("_enter_warning")
+		await _wait(2)
+		_expect(not _main.get_node("UI/TreasureNotice").visible,
+			"trinket reveal stayed up when a wind warning started")
+		_expect(not bool(hud.get("_trinket_reveal_active")),
+			"trinket reveal lock survived the wind warning")
+		safety_wind.call("_update_notice", true, false)
+		_expect(wind.visible, "wind warning was hidden by the trinket reveal")
+		# A new reveal cannot start while the safety warning is active.
+		hud.show_trinket_found("Safety", "flavor", "effect")
+		await _wait(1)
+		_expect(not _main.get_node("UI/TreasureNotice").visible,
+			"trinket reveal started during a safety warning")
+		safety_wind.call("_reset_obstacle")
+	else:
+		hud.notify_safety_warning()
+		await _wait(2)
+		_expect(not _main.get_node("UI/TreasureNotice").visible,
+			"trinket reveal stayed up when a safety warning started")
+	_main.get_node("GameEvents").wind_state_changed.emit("idle")
+	hud.clear_safety_warning()
 	await _wait(2)
-	_expect(not slip.visible, "SLIP! overlapped the trinket reveal")
-	_expect(found_title.text == expected_title and found_desc.text.contains(effect),
-		"another notice replaced the trinket reveal")
-	_expect(not _note.visible, "teaser overlapped the trinket reveal")
+	await _clear_wind_warnings()
+	# Non-safety notices are not delayed by the trinket reveal; only the reading
+	# panel may delay them.
+	hud.show_trinket_found(trinket.display_name, trinket.description, effect)
+	await _wait(1)
+	_expect(_main.get_node("UI/TreasureNotice").visible,
+		"could not re-show the trinket reveal")
+	hud.show_treasure("Item notice", "item description")
+	await _wait(1)
+	_expect(found_title.text == "Found: Item notice",
+		"non-safety item notice was delayed by the trinket reveal")
+	_expect(not bool(hud.get("_trinket_reveal_active")),
+		"replaced trinket reveal kept the notice lock")
 	# Re-reading the same body cannot search it twice or replace the trinket.
 	await _force_step(int(site["step"]) - 1)
 	_activate_site(site)
