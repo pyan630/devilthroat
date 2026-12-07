@@ -46,6 +46,7 @@ func _ready() -> void:
 	await _check_all_sides()
 	await _check_center_lane()
 	await _check_full_route_content()
+	await _check_seed_determinism()
 	await _check_debug_navigation()
 	await _check_checkpoint_route()
 	await _check_stability()
@@ -551,6 +552,65 @@ func _check_split_content(route: Array[String]) -> void:
 			_expect(int(entry["step"]) >= int(after_segment["start"]) \
 				and int(entry["step"]) <= int(after_segment["end"]),
 				"split %d branch has an entry outside its range" % i)
+
+# --- Determinism ---------------------------------------------------------
+
+## Planning the same seed twice, and planning it again after another seed, must
+## produce byte-identical splits, landings, shrines and remains.
+func _check_seed_determinism() -> void:
+	for seed_value in [SEED, -8754458537966122500, 7]:
+		await _reset_run(seed_value)
+		var first := _plan_signature()
+		# Immediate repeat, as used by the debug run loader.
+		_spawner.debug_prepare_run(seed_value, _spawner.first_step)
+		await _wait(5)
+		var repeated := _plan_signature()
+		_expect(str(first) == str(repeated),
+			"seed %d changed after an immediate reload" % seed_value)
+		# Reload repeatedly with different seeds in between.
+		var stable := true
+		for other in [SEED + 41, SEED + 123, 99]:
+			await _reset_run(other)
+			await _reset_run(seed_value)
+			var after_other := _plan_signature()
+			if str(first) != str(after_other):
+				stable = false
+				_lines.append("INFO determinism seed %d after %d: %s" % [
+					seed_value, other, str(after_other)])
+		_expect(stable,
+			"seed %d changed after another seed" % seed_value)
+	await _reset_run(SEED)
+
+func _plan_signature() -> Dictionary:
+	var segments: Array = []
+	for segment in _segments.get_segments():
+		segments.append([
+			str(segment["id"]), int(segment["start"]), int(segment["end"]),
+			int(segment["landing"]), str(segment["kind"]),
+			int(segment["split_after"]),
+		])
+	var remain_steps: Array[int] = []
+	for site in _remains.get_sites():
+		remain_steps.append(int(site["step"]))
+	var obstacles: Array = []
+	for entry in _spawner.get_plan_entries():
+		obstacles.append([
+			str(entry.get("scene_path", "")), int(entry.get("step", 0)),
+			int(entry.get("reserved", Vector2i.ZERO).x),
+			int(entry.get("reserved", Vector2i.ZERO).y),
+			str(entry.get("segment_id", "")),
+			int(entry.get("target_lane", -1)),
+			int(entry.get("path_side", -1)),
+		])
+	return {
+		"splits": _segments.get_split_landing_steps(),
+		"landings": _segments.get_landing_steps(),
+		"segments": segments,
+		"shrines": _shrine.get_shrine_steps(),
+		"save": _shrine.get_save_shrine_steps(),
+		"remains": remain_steps,
+		"obstacles": obstacles,
+	}
 
 # --- Debug ---------------------------------------------------------------
 

@@ -71,8 +71,6 @@ func _ready() -> void:
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_segments = get_node_or_null(segments_path) as SegmentManager
 	_load_notes()
-	if _refs and _refs.events:
-		_refs.events.obstacles_planned.connect(_on_obstacles_planned)
 
 func _load_notes() -> void:
 	_notes.clear()
@@ -112,22 +110,28 @@ func _use_notes_fallback(reason: String) -> void:
 
 # --- Planning -------------------------------------------------------------
 
-func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
-	var first_step := int(_spawner.first_step) if _spawner else 55
-	if not _planned or from_step <= first_step:
-		_rebuild_sites(seed_value)
-	else:
-		_revalidate_sites()
-	# The segment manager may already have chosen this run's permanent split
-	# landings during the same signal. Keep remains off their wide platforms.
+func plan_for_run(seed_value: int) -> void:
+	_sync_split_state()
+	_rebuild_sites(seed_value)
+
+func revalidate_after_checkpoint() -> void:
+	_sync_split_state()
+	_revalidate_sites()
+
+## Planning must not read split landings from a previous run. SegmentManager
+## builds the current plan before this pass runs.
+func _sync_split_state() -> void:
 	if _segments and _segments.has_method("get_split_landing_steps"):
 		var landings: Array[int] = []
 		landings.assign(_segments.call("get_split_landing_steps"))
-		if not landings.is_empty():
-			revalidate_for_splits(landings, maxi(0, _segments.split_content_clearance))
+		_split_landings = landings
+		_split_clearance = maxi(0, _segments.split_content_clearance)
+	else:
+		_split_landings.clear()
+		_split_clearance = 5
 
 func debug_prepare_run(seed_value: int) -> void:
-	_rebuild_sites(seed_value)
+	plan_for_run(seed_value)
 
 func _rebuild_sites(seed_value: int) -> void:
 	_rng = RandomNumberGenerator.new()

@@ -180,6 +180,8 @@ func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 	_spawner.release_all_spawned()
 	if _remains:
 		_remains.detach_all_sites()
+		if _remains.has_method("revalidate_after_checkpoint"):
+			_remains.revalidate_after_checkpoint()
 	_generate_geometry_all()
 	_apply_roots_geometry()
 	_refresh_split_step_visibility()
@@ -652,6 +654,10 @@ func _build_segments() -> void:
 	_finalize_segments()
 	_relocate_obstacles_for_landings()
 	_remove_obstacles_near_splits()
+	# Explicit content order: splits are already chosen, now place remains,
+	# then push them off the new split landings.
+	if _remains and _remains.has_method("plan_for_run"):
+		_remains.plan_for_run(_run_seed)
 	_revalidate_remains()
 	if _spawner:
 		_spawner.capture_plan_entries()
@@ -762,10 +768,6 @@ func _is_landing_clear(step: int) -> bool:
 			if step >= int(fork["start"]) - clearance \
 					and step <= int(fork["end"]) + clearance:
 				return false
-	if _remains:
-		for site in _remains.get_sites():
-			if absi(step - int(site["step"])) <= clearance:
-				return false
 	for obstacle in _all_obstacles():
 		if not is_instance_valid(obstacle) or not _is_hard_obstacle(obstacle):
 			continue
@@ -773,6 +775,10 @@ func _is_landing_clear(step: int) -> bool:
 		if reserved.y >= step - segment_end_clear_steps \
 				and reserved.x <= step + segment_start_clear_steps:
 			return false
+	if _remains:
+		for target in _remains.remain_target_steps:
+			if absi(step - int(target)) <= clearance:
+				return false
 	return true
 
 func _is_hard_obstacle(obstacle: Obstacle) -> bool:
@@ -843,8 +849,8 @@ func _is_step_free_for_obstacle(step: int, ignore: Obstacle) -> bool:
 					and step <= int(fork["end"]) + landing_clearance:
 				return false
 	if _remains:
-		for site in _remains.get_sites():
-			if absi(step - int(site["step"])) <= landing_clearance:
+		for target in _remains.remain_target_steps:
+			if absi(step - int(target)) <= landing_clearance:
 				return false
 	for obstacle in _all_obstacles():
 		if obstacle == ignore or not is_instance_valid(obstacle):
@@ -1009,6 +1015,10 @@ func _split_landing_allowed(landing: int) -> bool:
 	for shrine_step in _shrine.get_shrine_steps() if _shrine else []:
 		if absi(landing - int(shrine_step)) <= split_content_clearance:
 			return false
+	if _remains:
+		for target in _remains.remain_target_steps:
+			if absi(landing - int(target)) <= split_content_clearance:
+				return false
 	if _fork and _fork.is_enabled():
 		for fork in _fork.get_forks():
 			if landing >= int(fork["start"]) - split_clearance \
