@@ -16,6 +16,7 @@ var _fade_tween: Tween
 var _elapsed := 0.0
 var _delay := START_DELAY
 var _ready_for_input := false
+var _selection_locked := false
 var _mode := ""
 
 func _ready() -> void:
@@ -69,7 +70,7 @@ func _spacer(height: float) -> Control:
 	return spacer
 
 func _process(delta: float) -> void:
-	if not visible or _ready_for_input:
+	if not visible or _ready_for_input or _selection_locked:
 		return
 	_elapsed += delta
 	if _elapsed < _delay:
@@ -98,14 +99,30 @@ func show_pause() -> void:
 	_secondary.visible = true
 	_show(DARK_PAUSE, PAUSE_DELAY)
 
+## Called as soon as the player commits to one menu action. The other hint is
+## removed and the screen cannot become input-ready again during its fade.
+func lock_selection(choice: String) -> void:
+	_selection_locked = true
+	_ready_for_input = false
+	if choice == "primary":
+		_secondary.visible = false
+	elif choice == "secondary":
+		_primary.visible = false
+
+func is_selection_locked() -> bool:
+	return _selection_locked
+
 func _show(background: Color, delay: float) -> void:
 	_fade.color = background
 	_content.modulate.a = 1.0
+	_primary.visible = true
+	_secondary.visible = not OS.has_feature("web") if _mode == "start" else true
 	_primary.modulate.a = 0.35
 	_secondary.modulate.a = 0.35
 	_elapsed = 0.0
 	_delay = delay
 	_ready_for_input = false
+	_selection_locked = false
 	visible = true
 	if _fade_tween and _fade_tween.is_valid():
 		_fade_tween.kill()
@@ -115,6 +132,7 @@ func _show(background: Color, delay: float) -> void:
 ## caller resumes it after this completes.
 func fade_out(duration: float) -> void:
 	_ready_for_input = false
+	_selection_locked = true
 	if _fade_tween and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = create_tween()
@@ -130,6 +148,7 @@ func hide_menu() -> void:
 	_fade_tween = null
 	visible = false
 	_ready_for_input = false
+	_selection_locked = false
 	_elapsed = 0.0
 	_content.modulate.a = 1.0
 

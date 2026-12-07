@@ -56,7 +56,17 @@ func _ready() -> void:
 	_expect(bool(_start.call("is_ready_for_input")), "start never unlocked")
 
 	_send("step_left")
-	await _wait(70)
+	# The fade lasts 0.8 s. Try the opposite button during the second half,
+	# after the ordinary delay would have re-enabled the menu.
+	await _wait(40)
+	_expect(not bool(_start.call("is_ready_for_input")),
+		"start screen re-enabled during the start fade")
+	_expect(bool(_start.call("is_selection_locked")),
+		"start selection was not locked")
+	_expect(not bool(_start.call("get_quit_visible")),
+		"quit hint stayed enabled after selecting play")
+	_send("step_right")
+	await _wait(40)
 	_expect(not bool(_start.get("visible")), "start screen did not close")
 	_expect(_main.get_step_count() == 0, "run did not start at step 0")
 	_expect(bool(_darkness.is_processing()), "darkness stayed frozen")
@@ -89,6 +99,8 @@ func _ready() -> void:
 	_expect(str(_start.call("get_title_text"))
 		== "Climbing Through Devil's Throat", "wrong returned title")
 	_expect(_main.get_step_count() == 0, "back did not reset to step 0")
+	_expect(bool(_start.call("get_quit_visible")),
+		"quit hint not restored on the returned title")
 	_expect(not bool(_darkness.is_processing()), "world not frozen at start")
 	_expect(absf(float(_clock.call("get_elapsed_time"))) < 0.05,
 		"clock not reset")

@@ -94,6 +94,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start_game()
 		elif event.is_action_pressed("step_right") \
 				and not OS.has_feature("web"):
+			start_screen.lock_selection("secondary")
 			get_tree().quit()
 		return
 
@@ -149,6 +150,7 @@ func _set_world_running(running: bool) -> void:
 func _start_game() -> void:
 	if _menu_mode != MenuMode.START:
 		return
+	start_screen.lock_selection("primary")
 	await start_screen.fade_out(0.8)
 	_menu_mode = MenuMode.NONE
 	_set_world_running(true)
@@ -165,6 +167,7 @@ func _show_pause() -> void:
 func _resume_game() -> void:
 	if _menu_mode != MenuMode.PAUSE:
 		return
+	start_screen.lock_selection("primary")
 	start_screen.hide_menu()
 	_menu_mode = MenuMode.NONE
 	_set_world_running(true)
@@ -173,6 +176,7 @@ func _resume_game() -> void:
 func _back_to_start() -> void:
 	if _menu_mode != MenuMode.PAUSE:
 		return
+	start_screen.lock_selection("secondary")
 	start_screen.hide_menu()
 	_menu_mode = MenuMode.START
 	_set_world_running(false)
