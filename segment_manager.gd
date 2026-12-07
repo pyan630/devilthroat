@@ -56,8 +56,11 @@ enum SplitSide { LEFT, RIGHT }
 @export var split_landing_depth_steps := 3.2
 ## Visual-only steps shown through each archway before the choice.
 @export_range(1, 8, 1) var split_preview_steps := 3
+## Each branch is a normal segment; short branches are allowed only when the
+## normal plan cannot fit three 150-step split landings.
+@export var split_min_branch_steps := 30
 ## Keep split landings this far from shrines and the save shrine.
-@export var split_shrine_clearance := 12
+@export var split_shrine_clearance := 6
 ## Keep split landings this far from remains and obstacles.
 @export var split_clearance := 5
 
@@ -675,8 +678,13 @@ func _segment_count() -> int:
 	return clampi(desired, maxi(1, min_count), maxi(1, max_count))
 
 func _solve_boundaries(desired_count: int) -> Array[int]:
-	return _solve_boundaries_between(1, Stairs.STEP_COUNT, desired_count,
-		segment_final_max_steps, segment_min_steps, segment_max_steps)
+	for extra in [0, 10, 20, 30, 40, 60]:
+		var solution := _solve_boundaries_between(1, Stairs.STEP_COUNT,
+			desired_count, segment_final_max_steps + extra,
+			segment_min_steps, segment_max_steps + extra)
+		if not solution.is_empty():
+			return solution
+	return []
 
 func _solve_boundaries_between(from_step: int, to_step: int,
 		desired_count: int, final_max: int, min_len: int,
@@ -911,40 +919,11 @@ func _choose_splits() -> void:
 	_split_by_landing.clear()
 	if split_count <= 0 or _fork and _fork.is_enabled():
 		return
-	var candidates: Array[int] = []
-	for i in _segments.size():
-		var segment: Dictionary = _segments[i]
-		if i == 0 or int(segment["landing"]) <= 1:
-			continue
-		var length := int(segment["end"]) - int(segment["start"]) + 1
-		if length < segment_min_steps + 1:
-			continue
-		var landing := int(segment["landing"])
-		if not _split_landing_allowed(landing):
-			continue
-		candidates.append(landing)
-	if candidates.is_empty():
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _run_seed ^ 0x6A11F
-	var sorted := candidates.duplicate()
-	sorted.sort()
-	var combos: Array[Array] = []
-	_collect_split_combos(sorted, 0, [], mini(split_count, sorted.size()),
-		combos, 64)
-	var chosen: Array[int] = []
-	if not combos.is_empty():
-		chosen.assign(combos[rng.randi_range(0, combos.size() - 1)])
-	else:
-		# Fall back to the greediest spaced set available.
-		for landing in sorted:
-			if chosen.is_empty():
-				chosen.append(int(landing))
-			elif absi(int(landing) - int(chosen[chosen.size() - 1])) \
-					>= split_min_spacing:
-				chosen.append(int(landing))
-			if chosen.size() >= split_count:
-				break
+	var chosen := _pick_split_landings(segment_min_steps)
+	if chosen.size() < split_count:
+		chosen = _pick_split_landings(split_min_branch_steps)
+	if chosen.size() < split_count:
+		chosen = _pick_split_landings(1)
 	chosen.sort()
 	for k in chosen.size():
 		var landing: int = chosen[k]
@@ -959,6 +938,43 @@ func _choose_splits() -> void:
 			"preview_steps": [],
 		})
 		_split_by_landing[landing] = k
+
+func _pick_split_landings(min_after_steps: int) -> Array[int]:
+	var candidates: Array[int] = []
+	for i in _segments.size():
+		var segment: Dictionary = _segments[i]
+		if i == 0 or int(segment["landing"]) <= 1:
+			continue
+		var length := int(segment["end"]) - int(segment["start"]) + 1
+		if length < min_after_steps + 1:
+			continue
+		var landing := int(segment["landing"])
+		if not _split_landing_allowed(landing):
+			continue
+		candidates.append(landing)
+	if candidates.is_empty():
+		return []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _run_seed ^ (0x6A11F + min_after_steps * 7919)
+	var sorted := candidates.duplicate()
+	sorted.sort()
+	var combos: Array[Array] = []
+	_collect_split_combos(sorted, 0, [], mini(split_count, sorted.size()),
+		combos, 64)
+	if not combos.is_empty():
+		var result: Array[int] = []
+		result.assign(combos[rng.randi_range(0, combos.size() - 1)])
+		return result
+	var chosen: Array[int] = []
+	for landing in sorted:
+		if chosen.is_empty():
+			chosen.append(int(landing))
+		elif absi(int(landing) - int(chosen[chosen.size() - 1])) \
+				>= split_min_spacing:
+			chosen.append(int(landing))
+		if chosen.size() >= split_count:
+			break
+	return chosen
 
 func _collect_split_combos(sorted: Array[int], start: int,
 		current: Array[int], target: int, out: Array[Array],

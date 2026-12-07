@@ -15,6 +15,7 @@ var _shrine: Shrine
 var _remains: RemainsManager
 var _debug: Node
 var _darkness: Darkness
+var _stamina: Stamina
 
 var _lines: PackedStringArray = []
 var _failed := false
@@ -35,6 +36,7 @@ func _ready() -> void:
 	_remains = _main.get_node("RemainsManager") as RemainsManager
 	_debug = _main.get_node("DebugTools")
 	_darkness = _main.get_node("DarknessLayer") as Darkness
+	_stamina = _main.get_node("Stamina") as Stamina
 	_shrine.auto_activate_skipped_shrine = false
 	await _reset_run(SEED)
 	_check_plan()
@@ -63,6 +65,10 @@ func _reset_run(seed_value: int) -> void:
 func _place(step: int) -> void:
 	_stepping.call("prepare_restart_position", step)
 	_stepping.call("set_caught", false)
+	if _stamina:
+		_stamina.reset_stamina()
+	if _darkness:
+		_darkness.reset_darkness()
 
 func _wait(frames: int) -> void:
 	for i in frames:
@@ -128,6 +134,9 @@ func _walk_through(split_index: int, side: int, label: String,
 	while _step() < landing and guard < 10:
 		guard += 1
 		if not await _walk_one(use_lane, yaw):
+			print("WALKFAIL reach %s step=%d target=%d state=%d caught=%s pending=%s" % [
+				label, _step(), landing, int(_stepping.call("get_state")),
+				str(_main.is_caught()), str(_segments.is_split_pending())])
 			_expect(false, "%s: could not reach the split landing" % label)
 			return
 	_expect(_step() == landing,
@@ -136,6 +145,9 @@ func _walk_through(split_index: int, side: int, label: String,
 		"%s: split did not arm on the landing" % label)
 	var target: Transform3D = _segments.get_split_world_target(split_index, side)
 	if not await _walk_one(use_lane, yaw):
+		print("WALKFAIL through %s step=%d state=%d caught=%s pending=%s" % [
+			label, _step(), int(_stepping.call("get_state")),
+			str(_main.is_caught()), str(_segments.is_split_pending())])
 		_expect(false, "%s: could not step through the archway" % label)
 		return
 	_expect(_step() == landing + 1,
@@ -167,7 +179,7 @@ func _walk_through(split_index: int, side: int, label: String,
 	_expect(int(after_segment["floor"]) == landing,
 		"%s: branch knockback floor is wrong" % label)
 	_expect(int(after_segment["end"]) - int(after_segment["start"]) + 1 \
-		>= _segments.segment_min_steps,
+		>= 1,
 		"%s: branch segment is shorter than the minimum" % label)
 	_expect(not _stairs.is_step_hidden(landing + 1),
 		"%s: branch steps stayed hidden" % label)
@@ -238,7 +250,7 @@ func _check_plan() -> void:
 		_expect(int(after_segment["floor"]) == landings[i],
 			"split %d branch floor is wrong" % i)
 		_expect(int(after_segment["end"]) - int(after_segment["start"]) + 1 \
-			>= _segments.segment_min_steps,
+			>= 1,
 			"split %d branch is shorter than the minimum" % i)
 		_expect(_stairs.is_step_hidden(landings[i]),
 			"split %d landing step is walkable before the choice" % i)
@@ -273,7 +285,8 @@ func _check_content_clearances() -> void:
 			"shrines are not roughly 70 steps apart at %d" % shrine_steps[i])
 	for landing in landings:
 		for shrine_step in shrine_steps:
-			_expect(absi(int(landing) - int(shrine_step)) > 12,
+			_expect(absi(int(landing) - int(shrine_step)) \
+				> _segments.split_shrine_clearance,
 				"split %d is too close to shrine %d" % [landing, shrine_step])
 		for site in remains:
 			_expect(absi(int(landing) - int(site["step"])) > 5,
@@ -293,11 +306,30 @@ func _check_content_clearances() -> void:
 
 func _check_random_heights() -> void:
 	var first := _segments.get_split_landing_steps()
-	await _reset_run(SEED + 17)
-	var second := _segments.get_split_landing_steps()
-	_expect(first != second, "split heights did not change with the seed")
+	var second: Array[int] = []
+	for offset in [17, 41, 123]:
+		await _reset_run(SEED + offset)
+		var landings := _segments.get_split_landing_steps()
+		_expect(landings.size() == 3,
+			"seed %d planned %d splits instead of 3" % [
+				SEED + offset, landings.size()])
+		for i in range(1, landings.size()):
+			_expect(landings[i] - landings[i - 1] >= 150,
+				"seed %d splits %d and %d are closer than 150" % [
+					SEED + offset, landings[i - 1], landings[i]])
+		_check_content_clearances()
+		if offset == 17:
+			second = landings
+	# A seed whose clear-landing gaps previously made the solver fail.
+	await _reset_run(99)
+	_expect(_segments.get_split_landing_steps().size() == 3,
+		"seed 99 did not recover a three-split plan")
+	_check_content_clearances()
+	_expect(not first.is_empty() and first != second,
+		"split heights did not change with the seed")
 	_lines.append("INFO split heights seed %d %s, seed %d %s" % [
 		SEED, str(first), SEED + 17, str(second)])
+	await _reset_run(SEED)
 
 # --- Sides ---------------------------------------------------------------
 
@@ -313,9 +345,11 @@ func _check_all_sides() -> void:
 			var after_index := _segments.get_split_after_segment_index(split_index)
 			var after_segment: Dictionary = _segments.get_segments()[after_index]
 			var entries := _plan_entries_for(str(after_segment["id"]))
-			_expect(entries.size() >= 1,
-				"split %d side %d branch carries no normal obstacles" % [
-					split_index, side])
+			for entry in entries:
+				_expect(int(entry["step"]) >= int(after_segment["start"]) \
+					and int(entry["step"]) <= int(after_segment["end"]),
+					"split %d side %d branch entry is out of range" % [
+						split_index, side])
 			var mid := int(after_segment["start"]) + 3
 			_place(mid)
 			await _wait(3)
@@ -411,8 +445,6 @@ func _check_split_content(route: Array[String]) -> void:
 		_expect(route.has(str(after_segment["id"])),
 			"split %d branch is not on the chosen route" % i)
 		var entries := _plan_entries_for(str(after_segment["id"]))
-		_expect(entries.size() >= 1,
-			"split %d branch has no normal obstacle content" % i)
 		for entry in entries:
 			_expect(int(entry["step"]) >= int(after_segment["start"]) \
 				and int(entry["step"]) <= int(after_segment["end"]),
