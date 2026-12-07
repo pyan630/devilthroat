@@ -366,7 +366,8 @@ func _spawn_signature(from_step: int, to_step: int) -> Array[String]:
 	return result
 
 func _check_teleport_loading() -> void:
-	for step in [250, 470, 750, 1000]:
+	var save_step := int(_shrine.call("get_save_shrine_steps")[0])
+	for step in [250, save_step, 900, Stairs.STEP_COUNT]:
 		_place_step(step)
 		_segments.call("_update_loaded", true)
 		_assert_loaded(step)
@@ -491,12 +492,13 @@ func _check_turns() -> void:
 		"teleport into turned segment does not face forward")
 
 func _check_checkpoint_loading() -> void:
-	_place_step(470)
-	_main.call("_on_checkpoint_restart", 470)
+	var save_step := int(_shrine.call("get_save_shrine_steps")[0])
+	_place_step(save_step)
+	_main.call("_on_checkpoint_restart", save_step)
 	await _wait(3)
-	_place_step(470)
+	_place_step(save_step)
 	_segments.call("_update_loaded", true)
-	_assert_loaded(470)
+	_assert_loaded(save_step)
 	var root := _segments.get_segment_root(
 		_segments.get_current_segment_index())
 	_expect((-root.global_transform.basis.z).dot(

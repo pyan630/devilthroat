@@ -1,4 +1,4 @@
-﻿extends Node
+extends Node
 ## Headless biome-complete screen probe.
 
 var _main: Node
@@ -24,7 +24,7 @@ func _ready() -> void:
 	await _wait(5)
 
 	var old_seed := int(_spawner.get("run_seed"))
-	_main.debug_teleport(999, 0)
+	_main.debug_teleport(Stairs.STEP_COUNT - 1, 0)
 	await _wait(5)
 	_main.press_foot(0)
 	await _wait(4)

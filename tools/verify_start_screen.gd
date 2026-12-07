@@ -111,7 +111,8 @@ func _ready() -> void:
 	page_up.physical_keycode = KEY_PAGEUP
 	page_up.pressed = true
 	_main.call("_unhandled_input", page_up)
-	_expect(_main.get_step_count() == 997, "debug PgUp did not work at title")
+	_expect(_main.get_step_count() == Stairs.STEP_COUNT - 3,
+		"debug PgUp did not work at title")
 
 	print("verify_start_screen: %s" % ("PASS" if not _failed else "FAIL"))
 	get_tree().quit(1 if _failed else 0)

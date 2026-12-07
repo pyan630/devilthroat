@@ -104,10 +104,13 @@ func _walk_one(lane: int, yaw := 0.0) -> bool:
 	_lanes.set_aim_lane(lane)
 	_lanes.set_look_yaw_degrees(yaw)
 	var guard := 0
-	while int(_stepping.call("get_state")) != 0 and guard < 90:
+	while (int(_stepping.call("get_state")) != 0 or _segments.is_turning()) \
+			and guard < 150:
 		await _wait(1)
 		guard += 1
 	var before := _step()
+	_stamina.reset_stamina()
+	_darkness.reset_darkness()
 	_stepping.call("request_step", _walk_foot, false)
 	_walk_foot = 1 - _walk_foot
 	await _wait(30)
@@ -220,6 +223,11 @@ func _check_plan() -> void:
 	var landings := _segments.get_split_landing_steps()
 	_expect(landings.size() == 3, "expected 3 permanent splits, got %d" % [
 		landings.size()])
+	_expect(not landings.is_empty() \
+		and landings[0] >= _segments.split_min_step,
+		"first split %d is before the minimum step %d" % [
+			landings[0] if not landings.is_empty() else 0,
+			_segments.split_min_step])
 	var plan := _segments.get_split_plan()
 	_expect(int(plan.get("count", 0)) == 3, "split plan count is not 3")
 	_expect(is_equal_approx(float(plan.get("angle_degrees", 0.0)), 35.0),
@@ -269,6 +277,7 @@ func _check_plan() -> void:
 		== "seg_00", "route should start at the first segment")
 	_expect(_stairs.is_step_hidden(first + 2),
 		"steps beyond the first split are visible before a choice")
+	_check_preview_structure("seed %d" % SEED)
 	_lines.append("INFO splits %s" % str(landings))
 
 func _check_content_clearances() -> void:
@@ -277,7 +286,9 @@ func _check_content_clearances() -> void:
 	_expect(remains.size() == 3, "expected 3 remains, got %d" % remains.size())
 	var save_steps := _shrine.get_save_shrine_steps()
 	_expect(save_steps.size() == 1, "expected one save shrine")
-	_expect(save_steps.has(470), "save shrine is not roughly in the middle")
+	var save_step := int(save_steps[0]) if not save_steps.is_empty() else 0
+	_expect(absi(save_step - Stairs.STEP_COUNT / 2) <= 70,
+		"save shrine %d is not roughly in the middle" % save_step)
 	var shrine_steps := _shrine.get_shrine_steps()
 	for i in range(1, shrine_steps.size()):
 		_expect(shrine_steps[i] - shrine_steps[i - 1] >= 60 \
@@ -286,10 +297,11 @@ func _check_content_clearances() -> void:
 	for landing in landings:
 		for shrine_step in shrine_steps:
 			_expect(absi(int(landing) - int(shrine_step)) \
-				> _segments.split_shrine_clearance,
+				> _segments.split_content_clearance,
 				"split %d is too close to shrine %d" % [landing, shrine_step])
 		for site in remains:
-			_expect(absi(int(landing) - int(site["step"])) > 5,
+			_expect(absi(int(landing) - int(site["step"])) \
+				> _segments.split_content_clearance,
 				"split %d is too close to remain %d" % [
 					landing, int(site["step"])])
 		for entry in _spawner.get_plan_entries():
@@ -298,33 +310,123 @@ func _check_content_clearances() -> void:
 				"obstacle %s is too close to split %d" % [
 					str(entry["scene_path"]).get_file(), landing])
 	for site in remains:
-		var shrine_step := int(site["step"])
-		_expect(absi(shrine_step - 470) > 5,
-			"remain %d is too close to the save shrine" % shrine_step)
+		var remain_step := int(site["step"])
+		_expect(absi(remain_step - save_step) > 5,
+			"remain %d is too close to the save shrine" % remain_step)
 	_lines.append("INFO remains %s save %s" % [
 		str(remains.map(func(s): return int(s["step"]))), str(save_steps)])
+
+## Every split must expose two real, full-size preview staircases and no other
+## slab/ramp geometry may sit on its landing.
+func _check_preview_structure(label: String) -> void:
+	var landings := _segments.get_split_landing_steps()
+	var expected := Vector3(Stairs.STEP_WIDTH, Stairs.STEP_BLOCK_HEIGHT,
+		Stairs.STEP_DEPTH)
+	var content: Array[int] = []
+	content.append_array(_shrine.get_shrine_steps())
+	content.append_array(_shrine.get_save_shrine_steps())
+	for site in _remains.get_sites():
+		content.append(int(site["step"]))
+	for split_index in landings.size():
+		var landing := landings[split_index]
+		_expect(landing >= _segments.split_min_step,
+			"%s: split %d is before step %d" % [
+				label, landing, _segments.split_min_step])
+		for side in [0, 1]:
+			var root := _segments.get_split_preview_root(split_index, side)
+			_expect(root != null,
+				"%s: split %d side %d has no preview root" % [
+					label, landing, side])
+			if root == null:
+				continue
+			_expect(root.get_child_count() == _segments.split_preview_steps,
+				"%s: split %d side %d has %d preview steps instead of %d" % [
+					label, landing, side, root.get_child_count(),
+					_segments.split_preview_steps])
+			var positions: Array[Vector3] = []
+			for child in root.get_children():
+				var mesh_instance := child as MeshInstance3D
+				_expect(mesh_instance != null and mesh_instance.mesh != null,
+					"%s: split %d side %d preview child is not a mesh" % [
+						label, landing, side])
+				if mesh_instance == null or mesh_instance.mesh == null:
+					continue
+				var box := mesh_instance.mesh as BoxMesh
+				_expect(box != null,
+					"%s: split %d side %d preview is not a box step" % [
+						label, landing, side])
+				if box:
+					_expect(box.size.distance_to(expected) < 0.001,
+						"%s: split %d side %d preview step size is %s" % [
+							label, landing, side, str(box.size)])
+				_expect(mesh_instance.scale.distance_to(Vector3.ONE) < 0.001,
+					"%s: split %d side %d preview step is scaled" % [
+						label, landing, side])
+				_expect(mesh_instance.rotation.length() < 0.001,
+					"%s: split %d side %d preview step is rotated/sheared" % [
+						label, landing, side])
+				positions.append(mesh_instance.position)
+			_expect(positions.size() == _segments.split_preview_steps,
+				"%s: split %d side %d preview step count is wrong" % [
+					label, landing, side])
+			for i in range(1, positions.size()):
+				_expect(positions[i].distance_to(positions[i - 1]) > 0.1,
+					"%s: split %d side %d preview steps overlap" % [
+						label, landing, side])
+		# Nothing else may occupy the approach: no other landing platform,
+		# shrine, save shrine or remain.
+		for other in _segments.get_landing_steps():
+			if other != landing \
+				and absi(int(other) - int(landing)) <= _segments.split_content_clearance:
+				_expect(false,
+					"%s: another landing %d is too close to split %d" % [
+						label, other, landing])
+		for step in content:
+			_expect(absi(int(landing) - int(step)) \
+				> _segments.split_content_clearance,
+				"%s: content %d is too close to split %d" % [
+					label, step, landing])
+		var root_index := _segments.get_split_landing_segment_index(split_index)
+		var landing_root := _segments.get_segment_root(root_index)
+		if landing_root:
+			for child in landing_root.get_children():
+				var mesh_instance := child as MeshInstance3D
+				if mesh_instance == null:
+					continue
+				var child_name := str(mesh_instance.name)
+				var allowed := child_name == "LandingPlatform" \
+					or child_name.begins_with("SplitPost") \
+					or child_name.begins_with("SplitBeam") \
+					or child_name.begins_with("SplitRoof") \
+					or child_name.begins_with("Step")
+				_expect(allowed,
+					"%s: unexpected slab/mesh %s on split %d" % [
+						label, child_name, landing])
 
 func _check_random_heights() -> void:
 	var first := _segments.get_split_landing_steps()
 	var second: Array[int] = []
-	for offset in [17, 41, 123]:
-		await _reset_run(SEED + offset)
+	var seeds: Array[int] = [SEED, SEED + 17, SEED + 41, SEED + 123,
+		-8754458537966122500, 1, 7, 99, 123, 777, 2026, 55555]
+	for seed_value in seeds:
+		await _reset_run(seed_value)
 		var landings := _segments.get_split_landing_steps()
 		_expect(landings.size() == 3,
 			"seed %d planned %d splits instead of 3" % [
-				SEED + offset, landings.size()])
+				seed_value, landings.size()])
+		_expect(not landings.is_empty() \
+			and landings[0] >= _segments.split_min_step,
+			"seed %d first split %d is before %d" % [
+				seed_value, landings[0] if not landings.is_empty() else 0,
+				_segments.split_min_step])
 		for i in range(1, landings.size()):
 			_expect(landings[i] - landings[i - 1] >= 150,
 				"seed %d splits %d and %d are closer than 150" % [
-					SEED + offset, landings[i - 1], landings[i]])
+					seed_value, landings[i - 1], landings[i]])
 		_check_content_clearances()
-		if offset == 17:
+		_check_preview_structure("seed %d" % seed_value)
+		if seed_value == SEED + 17:
 			second = landings
-	# A seed whose clear-landing gaps previously made the solver fail.
-	await _reset_run(99)
-	_expect(_segments.get_split_landing_steps().size() == 3,
-		"seed 99 did not recover a three-split plan")
-	_check_content_clearances()
 	_expect(not first.is_empty() and first != second,
 		"split heights did not change with the seed")
 	_lines.append("INFO split heights seed %d %s, seed %d %s" % [
@@ -498,15 +600,19 @@ func _check_debug_navigation() -> void:
 func _check_checkpoint_route() -> void:
 	await _reset_run(SEED)
 	var landings := _segments.get_split_landing_steps()
-	if landings[0] >= 470:
+	var save_steps := _shrine.get_save_shrine_steps()
+	if save_steps.is_empty():
+		return
+	var save_step := int(save_steps[0])
+	if landings.is_empty() or landings[0] >= save_step:
 		return
 	await _choose_prior(1)
 	# Choose the first split and stand on the save shrine.
 	_segments.debug_choose_split_side(0, 0)
 	await _wait(2)
-	_main.call("debug_teleport", 470, 0)
+	_main.call("debug_teleport", save_step, 0)
 	await _wait(2)
-	_shrine.call("on_step_reached", 470)
+	_shrine.call("on_step_reached", save_step)
 	await _wait(120)
 	if not _shrine.is_locked() and not _shrine.is_chosen():
 		_shrine.call("choose", 0)
@@ -516,11 +622,12 @@ func _check_checkpoint_route() -> void:
 	await _wait(3)
 	_main.call("restart_after_caught")
 	await _wait(10)
-	_expect(_step() == 470, "checkpoint restart did not return to the save shrine")
+	_expect(_step() == save_step,
+		"checkpoint restart did not return to the save shrine")
 	_expect(_segments.get_split_choice(0) >= 0,
 		"checkpoint restart lost the split before the save shrine")
 	for i in range(1, landings.size()):
-		if landings[i] > 470:
+		if landings[i] > save_step:
 			_expect(_segments.get_split_choice(i) == -1,
 				"checkpoint restart kept a future split choice")
 	_expect(_segments.get_split_preview_count() >= 2,
@@ -529,7 +636,7 @@ func _check_checkpoint_route() -> void:
 	_expect(route.size() > 0, "checkpoint restart left an empty route")
 	var first_future := -1
 	for i in landings.size():
-		if landings[i] > 470:
+		if landings[i] > save_step:
 			first_future = i
 			break
 	if first_future >= 0:
@@ -548,7 +655,7 @@ func _check_stability() -> void:
 	var baseline := 0
 	var baseline_orphans := 0
 	for cycle in 4:
-		for step in [0, 200, 400, 600, 800, 1000, 0]:
+		for step in [0, 200, 400, 600, 800, Stairs.STEP_COUNT, 0]:
 			_darkness.reset_darkness()
 			_place(step)
 			_segments.call("_update_loaded", true)

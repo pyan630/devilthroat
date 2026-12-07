@@ -10,6 +10,7 @@ const SETTLE_FRAMES := 130
 
 var _main: Node
 var _shrine: Node
+var _save_step := 0
 var _camera_bob: Node3D
 var _camera: Camera3D
 var _head: Node3D
@@ -31,6 +32,7 @@ func _ready() -> void:
 	if _main.has_method("start_for_probes"):
 		_main.call("start_for_probes")
 	_shrine = _main.get_node("Shrine")
+	_save_step = int(_shrine.call("get_save_shrine_steps")[0])
 	_camera_bob = _main.get_node("Player/Head/CameraBob") as Node3D
 	_camera = _main.get_node("Player/Head/CameraBob/Camera") as Camera3D
 	_head = _main.get_node("Player/Head") as Node3D
@@ -46,8 +48,8 @@ func _process(_delta: float) -> void:
 	match _phase:
 		0:
 			if _frame >= 4:
-				_teleport(470)
-				_shrine.call("on_step_reached", 470)
+				_teleport(_save_step)
+				_shrine.call("on_step_reached", _save_step)
 				_record("teleported_save")
 				_phase = 1
 				_wait = 0

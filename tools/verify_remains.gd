@@ -65,7 +65,7 @@ func _ready() -> void:
 func _check_plan() -> void:
 	var sites := _remains.get_sites()
 	_expect(sites.size() == 3, "expected 3 remains, got %d" % sites.size())
-	var targets := [220, 520, 820]
+	var targets: Array = _remains.get("remain_target_steps")
 	var used_steps: Array[int] = []
 	var trinket_count := 0
 	for i in sites.size():
@@ -434,7 +434,8 @@ func expect_choice_name(side: int, expected: String) -> void:
 func _check_catch_rules() -> void:
 	_trinkets.reset_run()
 	_trinkets.debug_equip("old_compass")
-	_main.call("_on_checkpoint_restart", 470)
+	_main.call("_on_checkpoint_restart",
+		int(_shrine.get_save_shrine_steps()[0]))
 	await _wait(3)
 	_expect(_trinkets.has_trinket(), "trinket was lost on a save-shrine catch")
 	_expect(_trinkets.get_active_state() == TrinketManager.State.SLIGHTLY_CRACKED,
@@ -518,8 +519,11 @@ func _check_debug_remains() -> void:
 	panel.visible = true
 	_debug.call("refresh")
 	var rows := label.text.split("\n")
+	var shrine_count := _shrine.get_shrine_steps().size()
+	var shift_rows := "Shift+1-%d: shrine 10-%d (-3)" % [
+		mini(9, shrine_count - 9), shrine_count]
 	for expected in ["0: start", "1-9: shrine 1-9 (-3)",
-			"Shift+1-5: shrine 10-14 (-3)", "PgUp: step 997",
+			shift_rows, "PgUp: step %d" % (Stairs.STEP_COUNT - 3),
 			"Arrow Up/Down: next/previous remains"]:
 		_expect(rows.has(expected), "debug panel missing row: %s" % expected)
 	_remains.notes_fallback = true

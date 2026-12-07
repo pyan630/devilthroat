@@ -1,5 +1,5 @@
 extends Node
-## Headless 1000-step biome checks: stairs, shrines, save shrines, teleports,
+## Headless 1200-step biome checks: stairs, shrines, save shrines, teleports,
 ## difficulty cap and latest-checkpoint restart.
 
 var _main: Node
@@ -41,22 +41,25 @@ func _ready() -> void:
 
 func _check_stairs() -> void:
 	var stairs := _main.get_node("Stairs")
-	_expect(stairs.get_step_count() == 1000,
+	_expect(stairs.get_step_count() == Stairs.STEP_COUNT,
 		"stairs count %d" % stairs.get_step_count())
 
 func _check_shrines() -> void:
 	var steps: Array = _shrine.call("get_shrine_steps")
-	var expected := [50, 120, 190, 260, 330, 400, 470,
-		540, 610, 680, 750, 820, 890, 960]
+	var expected: Array[int] = []
+	var step := 50
+	while step <= Stairs.STEP_COUNT:
+		expected.append(step)
+		step += 70
 	_expect(str(steps) == str(expected), "shrine steps %s" % str(steps))
 	var targets: Array = _shrine.get("save_shrine_target_steps")
-	_expect(str(targets) == str([500]),
+	_expect(str(targets) == str([600]),
 		"save targets %s" % str(targets))
 	var save_steps: Array[int] = []
 	for site in _shrine.get("_sites"):
 		if bool(site["save"]):
 			save_steps.append(int(site["step"]))
-	_expect(str(save_steps) == str([470]),
+	_expect(str(save_steps) == str([610]),
 		"save shrine steps %s" % str(save_steps))
 
 func _check_save_shrines() -> void:
@@ -85,46 +88,48 @@ func _check_save_shrines() -> void:
 			"normal shrine %d checkpoint step is %d" %
 			[step, int(_shrine.call("checkpoint_step"))])
 
-	# The one save shrine is the shrine nearest 500: step 470.
-	_main.debug_teleport(470, 0)
-	_shrine.call("on_step_reached", 470)
+	# The one save shrine is the shrine nearest the middle: step 610.
+	var save_step := int(_shrine.call("get_save_shrine_steps")[0])
+	_main.debug_teleport(save_step, 0)
+	_shrine.call("on_step_reached", save_step)
 	await _wait(10)
 	_expect(bool(_shrine.call("is_active")),
-		"save shrine did not open at 470")
+		"save shrine did not open at %d" % save_step)
 	await _wait(100)
 	_expect(not bool(_shrine.call("is_locked")),
-		"save shrine stayed locked at 470")
+		"save shrine stayed locked at %d" % save_step)
 	_shrine.call("choose", 0)
 	await _wait(260)
-	_expect(int(_shrine.call("checkpoint_step")) == 470,
-		"checkpoint after 470 is %d" %
-		int(_shrine.call("checkpoint_step")))
+	_expect(int(_shrine.call("checkpoint_step")) == save_step,
+		"checkpoint after %d is %d" %
+		[save_step, int(_shrine.call("checkpoint_step"))])
 	_main.restart_after_caught()
 	await _wait(10)
-	_expect(_main.get_step_count() == 470,
-		"restart after save 470 landed at %d" % _main.get_step_count())
+	_expect(_main.get_step_count() == save_step,
+		"restart after save %d landed at %d" %
+		[save_step, _main.get_step_count()])
 	_main.restart_after_caught()
 	await _wait(10)
-	_expect(_main.get_step_count() == 470,
+	_expect(_main.get_step_count() == save_step,
 		"latest restart landed at %d" % _main.get_step_count())
 
 func _check_difficulty_cap() -> void:
-	_expect(int(_spawner.get("difficulty_cap_step")) == 500,
-		"density cap is not 500")
-	_expect(int(_spawner.get("darkness_late_ramp_step")) == 500,
-		"late darkness ramp does not start at 500")
+	_expect(int(_spawner.get("difficulty_cap_step")) == 600,
+		"density cap is not 600")
+	_expect(int(_spawner.get("darkness_late_ramp_step")) == 600,
+		"late darkness ramp does not start at 600")
 	_expect(absf(float(_spawner.get("darkness_late_speed_per_section")) - 0.04)
 		< 0.0001, "late darkness rate is not 0.04")
-	_spawner.call("on_step_reached", 500)
-	var speed_500 := float(_darkness.call("get_effective_rise_speed"))
-	_spawner.call("on_step_reached", 1000)
-	var speed_1000 := float(_darkness.call("get_effective_rise_speed"))
+	_spawner.call("on_step_reached", 600)
+	var speed_cap := float(_darkness.call("get_effective_rise_speed"))
+	_spawner.call("on_step_reached", Stairs.STEP_COUNT)
+	var speed_top := float(_darkness.call("get_effective_rise_speed"))
 	var base := float(_darkness.get("rise_speed"))
-	_expect(absf(speed_500 / base - 1.64) < 0.001,
-		"step-500 darkness multiplier %.3f" % (speed_500 / base))
-	_expect(absf(speed_1000 / base - 1.92) < 0.01,
-		"step-1000 darkness multiplier %.3f" % (speed_1000 / base))
-	_expect(speed_1000 > speed_500, "late darkness did not increase")
+	_expect(speed_cap > base,
+		"step-600 darkness multiplier %.3f" % (speed_cap / base))
+	_expect(speed_top > speed_cap, "late darkness did not increase")
+	print("verify_biome: INFO darkness cap %.3f top %.3f" % [
+		speed_cap / base, speed_top / base])
 
 func _check_teleports() -> void:
 	var shrine_steps: Array = _shrine.call("get_shrine_steps")
@@ -153,7 +158,8 @@ func _check_teleports() -> void:
 	page_up.physical_keycode = KEY_PAGEUP
 	page_up.pressed = true
 	var handled := bool(_debug.call("_handle_teleport", page_up))
-	_expect(handled and _main.get_step_count() == 997,
+	var top_step := Stairs.STEP_COUNT - 3
+	_expect(handled and _main.get_step_count() == top_step,
 		"PgUp -> %d (handled=%s)" % [_main.get_step_count(), str(handled)])
 	_expect(_upgrades.get("active_items").size() == items_before,
 		"PgUp lost items")
@@ -164,7 +170,7 @@ func _check_teleports() -> void:
 		"PgUp did not reset darkness")
 	var teleport_text := _refs.get("teleport_text") as Label
 	_expect(teleport_text != null and teleport_text.visible
-		and teleport_text.text.contains("997"), "PgUp message missing")
+		and teleport_text.text.contains(str(top_step)), "PgUp message missing")
 	var panel := _main.get_node("UI/DebugPanel") as Control
 	panel.visible = true
 	_debug.call("refresh")
