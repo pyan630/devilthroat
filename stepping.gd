@@ -195,8 +195,12 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		_refs.feet.cancel_charge()
 		return
 
-	# Same foot twice in a row: stumble instead of climbing.
+	# Same foot twice in a row: stumble instead of climbing. With stumbles off,
+	# the press is simply ignored.
 	if foot == _last_foot:
+		if not Features.stumbles:
+			_refs.feet.cancel_charge()
+			return
 		# Sure Footing consumes a free stumble instead of locking input.
 		if _refs.upgrades.consume_sure_footing():
 			_refs.feet.cancel_charge()

@@ -73,6 +73,13 @@ func _ready() -> void:
 	_update_breathing()
 
 func _process(delta: float) -> void:
+	if not Features.stamina:
+		_stamina = get_effective_max_stamina()
+		_exhausted = false
+		_exhaust_timer = 0.0
+		_update_debug_bar()
+		_update_breathing()
+		return
 	_time_since_step += delta
 
 	# Forced catch-breath timer. Regeneration below continues during it.
@@ -134,6 +141,8 @@ func get_effective_regen_rate() -> float:
 
 ## 1.0 at normal stamina, up to low_step_time_scale at zero.
 func get_step_time_scale() -> float:
+	if not Features.stamina:
+		return 1.0
 	var limit := _low_limit()
 	if limit <= 0.0 or _stamina >= limit:
 		return 1.0
@@ -142,6 +151,8 @@ func get_step_time_scale() -> float:
 
 ## 0.0 at/above the threshold, up to 1.0 at zero stamina.
 func get_heaviness() -> float:
+	if not Features.stamina:
+		return 0.0
 	var limit := _low_limit()
 	if limit <= 0.0:
 		return 0.0
@@ -149,6 +160,8 @@ func get_heaviness() -> float:
 
 ## Cost of the next normal step at the current quick/normal cadence.
 func get_step_cost(multiplier: float = 1.0) -> float:
+	if not Features.stamina:
+		return 0.0
 	var quick := _time_since_step < quick_step_interval
 	var cost := quick_step_cost if quick else base_step_cost
 	return cost * maxf(0.0, multiplier)
@@ -161,6 +174,11 @@ func can_afford_step(multiplier: float = 1.0) -> bool:
 ## Spend stamina for one successful step. Starts the catch-breath at zero.
 ## `multiplier` lets the controller charge 2.5x for a big step.
 func consume_step(multiplier: float = 1.0) -> void:
+	if not Features.stamina:
+		_stamina = get_effective_max_stamina()
+		_update_debug_bar()
+		_update_breathing()
+		return
 	var cost := get_step_cost(multiplier)
 	_stamina = clampf(_stamina - cost, 0.0, get_effective_max_stamina())
 	_time_since_step = 0.0
@@ -170,6 +188,8 @@ func consume_step(multiplier: float = 1.0) -> void:
 
 ## Obstacle / trap penalty. Also restarts the regeneration delay.
 func drain(amount: float) -> void:
+	if not Features.stamina:
+		return
 	var loss := maxf(0.0, amount)
 	if loss > 0.0:
 		_stamina = maxf(0.0, _stamina - loss)

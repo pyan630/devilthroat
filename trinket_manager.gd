@@ -155,6 +155,8 @@ func debug_set_state(slot: int, state: int) -> void:
 # --- Pickup / crack -------------------------------------------------------
 
 func equip_random(slot: int = -1, show_notice := true) -> bool:
+	if not Features.remains_and_trinkets:
+		return false
 	if trinket_pool.is_empty():
 		return false
 	var target_slot := slot
@@ -178,6 +180,8 @@ func equip_random(slot: int = -1, show_notice := true) -> bool:
 
 ## Every hit, stumble or slip calls this once; the export controls the roll.
 func try_crack(_reason: String = "") -> bool:
+	if not Features.remains_and_trinkets:
+		return false
 	var slot := _first_occupied_slot()
 	if slot < 0 or _slot_states[slot] >= State.BROKEN:
 		return false
@@ -187,6 +191,8 @@ func try_crack(_reason: String = "") -> bool:
 
 ## Save-shrine catch: always one state, and the trinket is kept.
 func on_checkpoint_restart() -> void:
+	if not Features.remains_and_trinkets:
+		return
 	for i in slot_count:
 		if _slot_trinkets[i] != null:
 			_crack_slot(i)
@@ -338,6 +344,8 @@ func get_active_state_name() -> String:
 	return get_state_name(get_active_state())
 
 func get_warning_bonus() -> float:
+	if not Features.remains_and_trinkets:
+		return 0.0
 	var slot := _first_occupied_slot()
 	if slot < 0:
 		return 0.0
@@ -347,6 +355,8 @@ func get_warning_bonus() -> float:
 	return trinket.get_value(_slot_states[slot])
 
 func get_darkness_rise_multiplier() -> float:
+	if not Features.remains_and_trinkets:
+		return 1.0
 	var slot := _first_occupied_slot()
 	if slot < 0:
 		return 1.0
@@ -358,6 +368,8 @@ func get_darkness_rise_multiplier() -> float:
 ## Result for a gap fall. `ignore` means the fall has no effect at all.
 func handle_gap_fall(step: int, steps_back: int) -> Dictionary:
 	var result := {"ignore": false, "steps_back": steps_back}
+	if not Features.remains_and_trinkets:
+		return result
 	var slot := _first_occupied_slot()
 	if slot < 0:
 		return result
@@ -391,6 +403,9 @@ func _section_for_step(step: int) -> int:
 
 func _apply_darkness_effect() -> void:
 	if _darkness:
+		if not Features.remains_and_trinkets:
+			_darkness.set_trinket_rise_speed_multiplier(1.0)
+			return
 		_darkness.set_trinket_rise_speed_multiplier(
 			get_darkness_rise_multiplier())
 

@@ -19,6 +19,7 @@ extends Node
 @export_node_path("Node") var feet_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var remains_path: NodePath
+@export_node_path("Node") var features_panel_path: NodePath
 
 var _refs: GameRefs
 var _stepping: Stepping
@@ -31,8 +32,16 @@ var _darkness: Darkness
 var _feet: Feet
 var _hud: HudFeedback
 var _remains: RemainsManager
+var _features_panel: PanelContainer
+var _preset_select: OptionButton
+var _obstacle_select: OptionButton
+var _feature_checks: Dictionary = {}
+var _apply_button: Button
 var _refresh_left := 0.0
 var _wind_state := "idle"
+
+const PRESET_LABELS := ["Full", "Legs Lab", "Rhythm", "One Obstacle"]
+const PRESET_IDS := ["full", "legs_lab", "rhythm", "one_obstacle"]
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -46,8 +55,12 @@ func _ready() -> void:
 	_feet = get_node_or_null(feet_path) as Feet
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_remains = get_node_or_null(remains_path) as RemainsManager
+	_features_panel = get_node_or_null(features_panel_path) as PanelContainer
+	_build_features_panel()
 	_refs.debug_panel.visible = false
 	_refs.debug_panel.visibility_changed.connect(refresh)
+	_refs.debug_panel.visibility_changed.connect(_sync_features_panel_visibility)
+	_sync_features_panel_visibility()
 	refresh()
 
 func update(delta: float) -> void:
@@ -55,6 +68,133 @@ func update(delta: float) -> void:
 	if _refresh_left <= 0.0:
 		_refresh_left = 0.1
 		refresh()
+
+func _build_features_panel() -> void:
+	if _features_panel == null:
+		return
+	var box := _features_panel.get_node_or_null("Box") as VBoxContainer
+	if box == null:
+		return
+	for child in box.get_children():
+		child.queue_free()
+	var title := Label.new()
+	title.text = "Features"
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.55, 1))
+	box.add_child(title)
+	_preset_select = OptionButton.new()
+	for i in PRESET_LABELS.size():
+		_preset_select.add_item(PRESET_LABELS[i], i)
+	_preset_select.item_selected.connect(_on_preset_selected)
+	box.add_child(_preset_select)
+	var obstacle_label := Label.new()
+	obstacle_label.text = "One obstacle type"
+	obstacle_label.add_theme_font_size_override("font_size", 12)
+	box.add_child(obstacle_label)
+	_obstacle_select = OptionButton.new()
+	var type_labels := {
+		"boulders": "Boulders",
+		"falling_rocks": "Falling rocks",
+		"sliding_rocks": "Sliding rocks",
+		"wind": "Wind",
+		"breaking_steps": "Breaking steps",
+		"collapsing_stairs": "Collapsing stairs",
+		"gaps": "Gaps",
+		"wet_steps": "Wet steps",
+	}
+	for i in Features.OBSTACLE_SWITCHES.size():
+		var id: String = Features.OBSTACLE_SWITCHES[i]
+		_obstacle_select.add_item(str(type_labels.get(id, id)), i)
+	_obstacle_select.item_selected.connect(_on_obstacle_type_selected)
+	box.add_child(_obstacle_select)
+	var separator := HSeparator.new()
+	box.add_child(separator)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	for switch_name in Features.SWITCHES:
+		var check := CheckBox.new()
+		check.text = str(switch_name).capitalize()
+		check.add_theme_font_size_override("font_size", 12)
+		grid.add_child(check)
+		_feature_checks[switch_name] = check
+	_apply_button = Button.new()
+	_apply_button.text = "Apply & restart"
+	_apply_button.add_theme_font_size_override("font_size", 13)
+	_apply_button.pressed.connect(_apply_features)
+	box.add_child(_apply_button)
+	_sync_features_from_engine()
+
+func _sync_features_panel_visibility() -> void:
+	if _features_panel:
+		_features_panel.visible = _refs.debug_panel.visible
+	if _features_panel and _features_panel.visible:
+		_sync_features_from_engine()
+
+func _sync_features_from_engine() -> void:
+	if _preset_select:
+		var preset_index := PRESET_IDS.find(Features.active_preset)
+		_preset_select.select(preset_index if preset_index >= 0 else 0)
+	if _obstacle_select:
+		var type_index := Features.OBSTACLE_SWITCHES.find(
+			Features.one_obstacle_type)
+		_obstacle_select.select(type_index if type_index >= 0 else 0)
+	for switch_name in _feature_checks:
+		var check: CheckBox = _feature_checks[switch_name]
+		check.button_pressed = Features.is_enabled(str(switch_name))
+	_update_obstacle_visibility()
+
+func _selected_preset() -> String:
+	if _preset_select == null:
+		return "full"
+	var index := _preset_select.selected
+	return PRESET_IDS[clampi(index, 0, PRESET_IDS.size() - 1)]
+
+func _selected_obstacle_type() -> String:
+	if _obstacle_select == null:
+		return Features.one_obstacle_type
+	var index := _obstacle_select.selected
+	return Features.OBSTACLE_SWITCHES[
+		clampi(index, 0, Features.OBSTACLE_SWITCHES.size() - 1)]
+
+func _on_preset_selected(_index: int) -> void:
+	var state := Features.preset_state(_selected_preset(),
+		_selected_obstacle_type())
+	for switch_name in _feature_checks:
+		(_feature_checks[switch_name] as CheckBox).button_pressed = \
+			bool(state.get(switch_name, true))
+	_update_obstacle_visibility()
+
+func _on_obstacle_type_selected(_index: int) -> void:
+	if _selected_preset() == "one_obstacle":
+		_on_preset_selected(_preset_select.selected)
+
+func _update_obstacle_visibility() -> void:
+	if _obstacle_select:
+		_obstacle_select.visible = _selected_preset() == "one_obstacle"
+
+func _apply_features() -> void:
+	var preset := _selected_preset()
+	var obstacle_type := _selected_obstacle_type()
+	Features.apply_preset(preset, obstacle_type)
+	for switch_name in Features.SWITCHES:
+		var check: CheckBox = _feature_checks.get(switch_name)
+		if check == null:
+			continue
+		if preset == "one_obstacle":
+			if switch_name == "obstacles":
+				Features.set_switch(switch_name, true)
+			elif Features.OBSTACLE_SWITCHES.has(switch_name):
+				Features.set_switch(switch_name, switch_name == obstacle_type)
+			else:
+				Features.set_switch(switch_name, check.button_pressed)
+		else:
+			Features.set_switch(switch_name, check.button_pressed)
+	Features.active_preset = preset
+	_sync_features_from_engine()
+	refresh()
+	if _stepping:
+		_stepping.restart_run()
 
 # --- Event entry ----------------------------------------------------------
 

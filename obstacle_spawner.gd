@@ -120,6 +120,7 @@ var _spawned: Array[Obstacle] = []
 ## entries when their segment becomes current again.
 var _plan_entries: Array[Dictionary] = []
 var _scenes: Array[PackedScene] = []
+var _all_scenes: Array[PackedScene] = []
 ## Per scene file: min_spawn_step and the reserved-range offsets. Obstacle scenes
 ## never change these at runtime, so a probe instance is only ever built once.
 var _scene_info: Dictionary = {}
@@ -164,7 +165,11 @@ func _ready() -> void:
 	_context.is_step_wet_for_side = _section.is_step_wet_for_side
 	if _shrine:
 		_shrine_steps.assign(_shrine.get_shrine_steps())
-	_scenes = obstacle_scenes if not obstacle_scenes.is_empty() else DEFAULT_SCENES
+	var base_scenes := obstacle_scenes if not obstacle_scenes.is_empty() \
+		else DEFAULT_SCENES
+	_all_scenes = base_scenes.duplicate()
+	_scenes = []
+	_refresh_scenes()
 	_cache_scene_info()
 	if enabled:
 		spawn_plan.call_deferred()
@@ -174,7 +179,78 @@ func _ready() -> void:
 func spawn_plan() -> void:
 	_spawn_from(first_step)
 
-## Read the spawn requirements of every scene once instead of instantiating a
+## Rebuild the active scene list from the exported/all scene list. With every
+## feature on this is byte-for-byte the same list and order as before.
+func _refresh_scenes(full_plan := false) -> void:
+	_scenes.clear()
+	if not full_plan and not Features.obstacles:
+		return
+	for scene in _all_scenes:
+		if full_plan:
+			_scenes.append(scene)
+			continue
+		var feature := _feature_for_scene(_scene_name(scene))
+		if feature.is_empty() or Features.is_enabled(feature):
+			_scenes.append(scene)
+
+## New runs plan every obstacle type so segment boundaries and split landings
+## are identical to the full preset. Disabled obstacles are removed once the
+## split plan exists. Checkpoint rerolls use only the enabled scenes.
+func apply_feature_filter() -> void:
+	if Features.obstacles and _all_types_enabled():
+		_refresh_scenes(false)
+		return
+	for obstacle in _spawned.duplicate():
+		if _obstacle_enabled(obstacle):
+			continue
+		_remove_spawned_obstacle(obstacle)
+	_reserved_ranges.clear()
+	_gap_ranges.clear()
+	for obstacle in _spawned:
+		_reserved_ranges.append(obstacle.get_reserved_range())
+		if obstacle.scene_file_path == GAP_PATH:
+			_gap_ranges.append(obstacle.get_reserved_range())
+	_refresh_scenes(false)
+
+func _all_types_enabled() -> bool:
+	for switch_name in Features.OBSTACLE_SWITCHES:
+		if not Features.is_enabled(switch_name):
+			return false
+	return true
+
+func _obstacle_enabled(obstacle: Obstacle) -> bool:
+	if not Features.obstacles:
+		return false
+	var feature := _feature_for_scene(
+		str(obstacle.scene_file_path).get_file().get_basename())
+	return feature.is_empty() or Features.is_enabled(feature)
+
+func _feature_for_scene(scene_name: String) -> String:
+	match scene_name:
+		"breaking_step":
+			return "breaking_steps"
+		"swinging_boulder":
+			return "boulders"
+		"falling_rock":
+			return "falling_rocks"
+		"small_sliding_rock":
+			return "sliding_rocks"
+		"wind_gust":
+			return "wind"
+		"collapsing_stairs":
+			return "collapsing_stairs"
+		"gap":
+			return "gaps"
+		"wet_step":
+			return "wet_steps"
+	return ""
+
+func get_active_scene_names() -> Array[String]:
+	var names: Array[String] = []
+	for scene in _scenes:
+		names.append(_scene_name(scene))
+	return names
+
 ## probe for each scene at every spawn slot. `get_reserved_range()` is always
 ## the step number plus a constant offset, so caching it at step 0 is exact.
 func _cache_scene_info() -> void:
@@ -195,8 +271,12 @@ func _cache_scene_info() -> void:
 		_scene_info[path] = {"min_step": min_step, "low": low, "high": high}
 
 func _spawn_from(from_step: int) -> void:
-	if not enabled or _scenes.is_empty():
+	if not enabled:
 		return
+	# Plan the full obstacle set on a new run so split landings match the full
+	# preset; disabled types are filtered after the split plan is chosen.
+	_refresh_scenes(from_step <= first_step)
+	_cache_scene_info()
 	# A new run gets fresh seed-shifted shrine heights. The fork layout must see
 	# those heights before it chooses its ranges.
 	if from_step <= first_step:

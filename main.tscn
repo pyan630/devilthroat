@@ -197,6 +197,7 @@ darkness_path = NodePath("../DarknessLayer")
 feet_path = NodePath("../Player/Feet")
 hud_path = NodePath("../HudFeedback")
 remains_path = NodePath("../RemainsManager")
+features_panel_path = NodePath("../UI/FeaturesPanel")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_main")
@@ -935,6 +936,20 @@ text = ""
 autowrap_mode = 2
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="FeaturesPanel" type="PanelContainer" parent="UI"]
+visible = false
+offset_left = 16.0
+offset_top = 240.0
+offset_right = 430.0
+offset_bottom = 760.0
+mouse_filter = 1
+theme_override_styles/panel = SubResource("StyleBoxFlat_debug_panel")
+
+[node name="Box" type="VBoxContainer" parent="UI/FeaturesPanel"]
+layout_mode = 2
+mouse_filter = 1
+theme_override_constants/separation = 4
 
 [node name="CaughtDim" type="ColorRect" parent="UI"]
 visible = false

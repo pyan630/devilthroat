@@ -98,6 +98,16 @@ func _ready() -> void:
 	_update_dread_audio()
 
 func _process(delta: float) -> void:
+	if not Features.darkness:
+		_caught = false
+		_darkness = 0.0
+		_stumble_pulse = 0.0
+		if caught_ui:
+			caught_ui.visible = false
+		_apply_visuals()
+		_update_debug_label()
+		_update_dread_audio()
+		return
 	_time += delta * (_reading_pulse_scale if _reading else 1.0)
 	if _stumble_pulse > 0.0:
 		_stumble_pulse = maxf(0.0, _stumble_pulse - delta / maxf(0.01, stumble_pulse_time))
@@ -145,7 +155,7 @@ func add_hit_penalty(amount: float) -> void:
 	_add_instant_penalty(amount)
 
 func _add_instant_penalty(amount: float) -> void:
-	if _caught:
+	if _caught or not Features.darkness:
 		return
 	_darkness = minf(catch_threshold, _darkness + maxf(0.0, amount))
 	_stumble_pulse = 1.0
@@ -204,6 +214,8 @@ func get_reading_pulse_scale() -> float:
 	return _reading_pulse_scale if _reading else 1.0
 
 func get_effective_rise_speed() -> float:
+	if not Features.darkness:
+		return 0.0
 	var reading := _reading_rise_scale if _reading else 1.0
 	return get_base_rise_speed() * reading
 
@@ -252,6 +264,8 @@ func _set_darkness_value(value: float) -> void:
 	_update_dread_audio()
 
 func _set_caught() -> void:
+	if not Features.darkness:
+		return
 	_caught = true
 	_darkness = catch_threshold
 	caught_ui.visible = true

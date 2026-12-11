@@ -300,7 +300,7 @@ func get_split_landing_step() -> int:
 	return _split_plan_landing(0)
 
 func get_split_angle_degrees() -> float:
-	return split_angle_degrees
+	return split_angle_degrees if Features.turns else 0.0
 
 func get_split_plan() -> Dictionary:
 	return {
@@ -309,7 +309,7 @@ func get_split_plan() -> Dictionary:
 		"min_spacing": split_min_spacing,
 		"min_step": split_min_step,
 		"content_clearance": split_content_clearance,
-		"angle_degrees": split_angle_degrees,
+		"angle_degrees": get_split_angle_degrees(),
 	}
 
 func get_split_choice(index: int = -1) -> int:
@@ -427,7 +427,7 @@ func get_split_world_target(index: int, side: int) -> Transform3D:
 	var branch_origin := landing_origin + Basis(Vector3.UP, landing_angle) \
 		* Vector3(_split_arch_center_x(side), Stairs.STEP_HEIGHT,
 			-Stairs.STEP_DEPTH)
-	var branch_angle := landing_angle - side_sign * deg_to_rad(split_angle_degrees)
+	var branch_angle := landing_angle - side_sign * deg_to_rad(get_split_angle_degrees())
 	var segment: Dictionary = _segments[after_index]
 	var p := Vector3(0.0,
 		(float(segment["start"]) - 1.0) * Stairs.STEP_HEIGHT,
@@ -441,7 +441,7 @@ func get_split_branch_angle_degrees(index: int, side: int) -> float:
 	var split_index := int(_split_landings[index]["split_segment"])
 	var side_sign := -1.0 if clampi(side, 0, 1) == SplitSide.LEFT else 1.0
 	return rad_to_deg(_segment_angles[split_index] \
-		- side_sign * deg_to_rad(split_angle_degrees))
+		- side_sign * deg_to_rad(get_split_angle_degrees()))
 
 func get_split_step_local(index: int, side: int, step: int) -> Vector3:
 	if index < 0 or index >= _split_landings.size():
@@ -466,7 +466,7 @@ func get_split_step_world(index: int, side: int, step: int) -> Vector3:
 	var branch_origin := landing_origin + Basis(Vector3.UP, landing_angle) \
 		* Vector3(_split_arch_center_x(side), Stairs.STEP_HEIGHT,
 			-Stairs.STEP_DEPTH)
-	var branch_angle := landing_angle - side_sign * deg_to_rad(split_angle_degrees)
+	var branch_angle := landing_angle - side_sign * deg_to_rad(get_split_angle_degrees())
 	var start := int(_segments[after_index]["start"])
 	return branch_origin + Basis(Vector3.UP, branch_angle) \
 		* _path_step_local(step, start)
@@ -690,6 +690,12 @@ func _build_segments() -> void:
 	_choose_splits()
 	_convert_splits()
 	_finalize_segments()
+	# Split landings/boundaries were chosen from the full layout. Now drop the
+	# obstacle types whose switches are off before content is placed.
+	if _spawner and _spawner.has_method("apply_feature_filter"):
+		_spawner.call("apply_feature_filter")
+	if _section and _section.has_method("apply_feature_filter"):
+		_section.call("apply_feature_filter")
 	_relocate_obstacles_for_landings()
 	_remove_obstacles_near_splits()
 	if _spawner and _spawner.has_method("enforce_wind_boulder_clearance"):
@@ -949,6 +955,11 @@ func _build_normal_entries(boundaries: Array[int]) -> void:
 
 func _plan_planned_deltas() -> void:
 	_planned_deltas.clear()
+	if not Features.turns:
+		for i in _segments.size():
+			_segments[i]["planned_delta"] = 0.0
+			_planned_deltas.append(0.0)
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _run_seed ^ 0x51A7C3
 	var same_direction := 0.0
@@ -1200,7 +1211,7 @@ func _generate_geometry_all() -> void:
 					* Vector3(_split_arch_center_x(choice),
 						Stairs.STEP_HEIGHT, -Stairs.STEP_DEPTH)
 				angle = landing_angle \
-					- side_sign * deg_to_rad(split_angle_degrees)
+					- side_sign * deg_to_rad(get_split_angle_degrees())
 			else:
 				angle = landing_angle
 				origin = previous_end
@@ -1212,6 +1223,10 @@ func _generate_geometry_all() -> void:
 		_segment_angles[i] = angle
 		_segment_origins[i] = origin
 		_turn_deltas[i] = delta
+
+## Probe API: per-segment turn angles, zero when turns are disabled.
+func get_segment_turn_angles() -> Array[float]:
+	return _segment_angles.duplicate()
 
 func _segment_origin_endpoint(index: int) -> Vector3:
 	var length := int(_segments[index]["end"]) - int(_segments[index]["start"]) + 1
@@ -1580,7 +1595,7 @@ func _build_split_previews(index: int, root: Node3D) -> void:
 	var landing := int(split["landing"])
 	var preview_roots: Array = []
 	var preview_steps: Array = []
-	var theta := deg_to_rad(split_angle_degrees)
+	var theta := deg_to_rad(get_split_angle_degrees())
 	for side in 2:
 		var side_sign := -1.0 if side == SplitSide.LEFT else 1.0
 		var preview_root := Node3D.new()
