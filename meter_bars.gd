@@ -62,6 +62,7 @@ func _ready() -> void:
 	_darkness_display = _darkness_target
 	_was_stamina_positive = _stamina_target > 0.001
 	_initialized = true
+	visible = Features.hud_meters
 	_apply_layout()
 
 func _apply_layout() -> void:
@@ -77,6 +78,10 @@ func _apply_layout() -> void:
 
 func _process(delta: float) -> void:
 	if not _initialized:
+		return
+	if visible != Features.hud_meters:
+		visible = Features.hud_meters
+	if not Features.hud_meters:
 		return
 	_stamina_target = _read_stamina()
 	_darkness_target = _read_darkness()

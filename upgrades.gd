@@ -85,6 +85,8 @@ func _load_pool() -> void:
 
 ## Draw up to `count` different random items from the pool.
 func draw_choices(count := 2) -> Array[ItemData]:
+	if not Features.items:
+		return []
 	var pool: Array[ItemData] = []
 	for item in item_pool:
 		if _item_count(str(item.id)) < _max_stacks(item):
@@ -99,6 +101,10 @@ func draw_choices(count := 2) -> Array[ItemData]:
 ## is full each new-item choice carries a held item it would replace; stackable
 ## items already in a slot stay stackable without a replacement.
 func prepare_offers(seed_value: int, shrine_step: int, count := 2) -> void:
+	_offer_choices.clear()
+	_offer_replacements.clear()
+	if not Features.items:
+		return
 	_offer_rng.seed = seed_value ^ (shrine_step * 0x9E3779B1) ^ 0x5A17C0DE
 	var pool: Array[ItemData] = []
 	for item in item_pool:
@@ -227,7 +233,7 @@ func on_collapsing_stairs_triggered() -> void:
 
 ## Add one item. Returns false when the item is maxed or every slot is full.
 func add_item(item: ItemData) -> bool:
-	if item == null:
+	if not Features.items or item == null:
 		return false
 	var id := str(item.id)
 	if _item_count(id) >= _max_stacks(item):
@@ -245,6 +251,8 @@ func add_item(item: ItemData) -> bool:
 
 ## Replace one held item slot with a new item, preserving the slot position.
 func replace_item(item: ItemData, replace_id: String) -> bool:
+	if not Features.items:
+		return false
 	if item == null or replace_id.is_empty():
 		return false
 	if str(item.id) == replace_id or _item_count(str(item.id)) > 0:
@@ -450,6 +458,13 @@ func get_wet_big_slip_chance(base: float) -> float:
 	return clampf(result, 0.0, 1.0)
 
 func _apply_effects() -> void:
+	if not Features.items:
+		if _stamina:
+			_stamina.set_max_stamina_multiplier(1.0)
+			_stamina.set_regen_multiplier(1.0)
+		if _darkness:
+			_darkness.set_rise_speed_multiplier(1.0)
+		return
 	var max_multiplier := 1.0
 	var darkness_multiplier := 1.0
 	var regen_multiplier := 1.0

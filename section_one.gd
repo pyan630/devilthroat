@@ -65,6 +65,7 @@ var _context: HazardContext
 var _fixed_obstacles: Array[Obstacle] = []
 var _segment_loaded := true
 var _frozen := false
+var _planning_full := false
 var _spawn_root: Node3D
 
 func _ready() -> void:
@@ -88,11 +89,16 @@ func _ready() -> void:
 	_context.is_step_wet = is_step_wet
 	_context.is_step_wet_for_side = is_step_wet_for_side
 
+	_planning_full = true
 	_spawn_breaking_step()
 	_spawn_boulder()
 	_spawn_rock()
+	_planning_full = false
 
 func _spawn_breaking_step() -> void:
+	if not _planning_full \
+			and (not Features.obstacles or not Features.breaking_steps):
+		return
 	var obstacle := BreakScene.instantiate() as BreakingStep
 	obstacle.break_drop_delay = break_drop_delay
 	obstacle.break_knockback = break_knockback
@@ -101,6 +107,9 @@ func _spawn_breaking_step() -> void:
 	_configure_fixed(obstacle, break_step)
 
 func _spawn_boulder() -> void:
+	if not _planning_full \
+			and (not Features.obstacles or not Features.boulders):
+		return
 	var obstacle := BoulderScene.instantiate() as SwingingBoulder
 	obstacle.boulder_swing_period = boulder_swing_period
 	obstacle.boulder_swing_angle_deg = boulder_swing_angle_deg
@@ -112,6 +121,9 @@ func _spawn_boulder() -> void:
 	_configure_fixed(obstacle, boulder_step)
 
 func _spawn_rock() -> void:
+	if not _planning_full \
+			and (not Features.obstacles or not Features.falling_rocks):
+		return
 	var obstacle := RockScene.instantiate() as FallingRock
 	obstacle.rock_trigger_range = rock_trigger_range
 	obstacle.rock_fall_delay = rock_fall_delay
@@ -147,6 +159,25 @@ func clear_fixed_obstacles() -> void:
 		if is_instance_valid(obstacle):
 			obstacle.queue_free()
 	_fixed_obstacles.clear()
+
+## Remove handcrafted obstacles that are switched off after the split plan has
+## been chosen from the full layout.
+func apply_feature_filter() -> void:
+	for obstacle in _fixed_obstacles.duplicate():
+		var name := str(obstacle.scene_file_path).get_file().get_basename()
+		var keep := Features.obstacles
+		if keep:
+			match name:
+				"breaking_step":
+					keep = Features.breaking_steps
+				"swinging_boulder":
+					keep = Features.boulders
+				"falling_rock":
+					keep = Features.falling_rocks
+		if keep:
+			continue
+		_fixed_obstacles.erase(obstacle)
+		obstacle.queue_free()
 
 func rebuild_fixed_obstacles(root: Node3D = null) -> void:
 	clear_fixed_obstacles()

@@ -258,6 +258,12 @@ func _on_shrine_entered(_step: int, _cube_x: float) -> void:
 # --- Frame update ---------------------------------------------------------
 
 func _process(delta: float) -> void:
+	if not Features.whispers:
+		if _label:
+			_label.visible = false
+		_active = false
+		_pending.clear()
+		return
 	_elapsed += delta
 	if _active:
 		if not _environment_ok() or _notice_blocked():

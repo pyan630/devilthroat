@@ -56,6 +56,10 @@ func _ready() -> void:
 # --- Frame shake ----------------------------------------------------------
 
 func update_shake() -> void:
+	if not Features.camera_effects:
+		_camera.position = _camera_base_position
+		_camera.rotation = _camera_base_rotation
+		return
 	if _hazard_shake > 0.0:
 		var strength := _hazard_shake
 		_camera.position = _camera_base_position + Vector3(
@@ -71,6 +75,9 @@ func update_shake() -> void:
 		_camera.rotation = _camera_base_rotation
 
 func set_hazard_shake(strength: float) -> void:
+	if not Features.camera_effects:
+		_hazard_shake = 0.0
+		return
 	_hazard_shake = clampf(strength, 0.0, 1.0)
 
 ## Cancel the hazard shake and return the Camera3D to its neutral transform.
@@ -83,6 +90,11 @@ func clear_shake() -> void:
 
 func play_step_bob(foot: int, duration: float, heaviness: float,
 		is_big_step: bool) -> void:
+	if not Features.camera_effects:
+		_camera_bob.position = Vector3.ZERO
+		_camera_bob.rotation = Vector3.ZERO
+		reset_fov()
+		return
 	# Big strides get a lunge: push forward/up, then dip and settle heavily.
 	if is_big_step:
 		play_big_step_bob(foot, duration)
@@ -115,6 +127,11 @@ func play_step_bob(foot: int, duration: float, heaviness: float,
 		_bob_tween.tween_property(_camera_bob, "position:y", 0.0, settle_time)
 
 func play_big_step_bob(foot: int, duration: float) -> void:
+	if not Features.camera_effects:
+		_camera_bob.position = Vector3.ZERO
+		_camera_bob.rotation = Vector3.ZERO
+		reset_fov()
+		return
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
 	reset_fov()
@@ -160,6 +177,10 @@ func reset_fov() -> void:
 # --- Hold / big-step charge pose -----------------------------------------
 
 func begin_charge_lean() -> void:
+	if not Features.camera_effects:
+		_camera_bob.position = Vector3.ZERO
+		_camera_bob.rotation = Vector3.ZERO
+		return
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
 	reset_fov()
@@ -187,6 +208,8 @@ func end_hold_cue_pose() -> void:
 # --- Stumble / slip / hit -------------------------------------------------
 
 func play_stumble_wobble(foot: int) -> void:
+	if not Features.camera_effects:
+		return
 	# A quick side-to-side wobble with a small dip.
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
@@ -203,6 +226,8 @@ func play_stumble_wobble(foot: int) -> void:
 	_bob_tween.tween_property(_camera_bob, "rotation:z", 0.0, 0.12)
 
 func play_slip_camera(foot: int) -> void:
+	if not Features.camera_effects:
+		return
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
 	var direction := 1.0 if foot == 0 else -1.0
@@ -221,6 +246,8 @@ func play_slip_camera(foot: int) -> void:
 	_bob_tween.parallel().tween_property(_camera_bob, "rotation:z", 0.0, 0.22)
 
 func play_camera_jolt() -> void:
+	if not Features.camera_effects:
+		return
 	if _bob_tween and _bob_tween.is_valid():
 		_bob_tween.kill()
 
@@ -234,6 +261,8 @@ func play_camera_jolt() -> void:
 # --- Catch-breath sag -----------------------------------------------------
 
 func on_stamina_exhausted() -> void:
+	if not Features.camera_effects:
+		return
 	# Forced catch-breath: sag the camera and hold it while stamina refills.
 	if _sag_tween and _sag_tween.is_valid():
 		_sag_tween.kill()

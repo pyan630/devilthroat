@@ -171,6 +171,8 @@ func _minimum_shrine_step() -> int:
 		section_one_last_step + section_one_clearance)
 
 func _process(delta: float) -> void:
+	if not Features.shrines:
+		return
 	_update_site_reveals()
 	if auto_activate_skipped_shrine and not _active and _player:
 		var player_step := roundi(_player.global_position.y / Stairs.STEP_HEIGHT)
@@ -474,6 +476,8 @@ func on_player_teleported(step_count: int) -> void:
 	_last_step_event = step_count
 
 func on_step_reached(step_count: int) -> void:
+	if not Features.shrines:
+		return
 	_last_step_event = step_count
 	if _active:
 		return
@@ -483,6 +487,8 @@ func on_step_reached(step_count: int) -> void:
 	_begin(index)
 
 func _begin(index: int) -> void:
+	if not Features.shrines or not Features.items:
+		return
 	if _player == null or _camera_bob == null or _upgrades == null:
 		return
 	var shrine_step := int(_sites[index]["step"])
@@ -528,6 +534,8 @@ func _begin(index: int) -> void:
 	_turn_to_site(_sites[index])
 
 func choose(side: int) -> void:
+	if not Features.shrines or not Features.items:
+		return
 	if not _active or _chosen or _locked:
 		return
 	var choice_count := maxi(_choices.size(), _cleansing_side + 1)

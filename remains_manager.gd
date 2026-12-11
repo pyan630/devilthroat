@@ -197,6 +197,12 @@ func debug_prepare_run(seed_value: int) -> void:
 	plan_for_run(seed_value)
 
 func _rebuild_sites(seed_value: int) -> void:
+	if not Features.remains_and_trinkets:
+		_clear_site_nodes()
+		_sites.clear()
+		_planned = true
+		_trinket_site_index = -1
+		return
 	_rng = RandomNumberGenerator.new()
 	_rng.seed = seed_value
 	_trinket_site_rng = RandomNumberGenerator.new()
@@ -540,6 +546,8 @@ func _clear_site_nodes() -> void:
 # --- Per-frame reveal, teaser and reading --------------------------------
 
 func _process(delta: float) -> void:
+	if not Features.remains_and_trinkets:
+		return
 	if _sites.is_empty() or _main == null:
 		return
 	var player_step := int(_main.get_step_count())
