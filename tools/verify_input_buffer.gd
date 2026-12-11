@@ -14,6 +14,9 @@ var _failed := false
 
 func _ready() -> void:
 	await _check_interrupt()
+	await _check_press_late_release()
+	await _check_press_big_charge()
+	await _check_press_early_warning()
 	await _check_early_mash()
 	await _check_mash_stumble()
 	await _check_mash_warning_spacing()
@@ -65,6 +68,60 @@ func _check_interrupt() -> void:
 		"late click interrupted into a stumble")
 	_expect(_input.get_mash_warning_count() == 0,
 		"late click was mashed")
+	await _drop_main()
+
+func _check_press_late_release() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _wait(14) # press ~0.23 s into L's step
+	_main.press_foot(1)
+	_expect(_stepping.get_step_count() == 1,
+		"late press did not act immediately on press")
+	await _wait(2) # release after L's natural step end
+	_main.release_foot(1)
+	await _wait(30)
+	_expect(_stepping.get_step_count() == 2,
+		"late press released after the step was dropped (step=%d)" \
+		% _stepping.get_step_count())
+	_expect(_input.get_mash_warning_count() == 0,
+		"late press was mashed")
+	_expect(_stepping.get_stumble_count() == 0,
+		"late press stumbled")
+	await _drop_main()
+
+func _check_press_big_charge() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _wait(9) # press ~0.15 s into L's step
+	_main.press_foot(1)
+	await _wait(24) # > big-step hold time
+	_main.release_foot(1)
+	await _wait(30)
+	_expect(_stepping.get_step_count() == 3,
+		"late held press did not become a big step (step=%d)" \
+		% _stepping.get_step_count())
+	_expect(_input.get_mash_warning_count() == 0,
+		"late held press was mashed")
+	_expect(_stepping.get_stumble_count() == 0,
+		"late held press stumbled")
+	await _drop_main()
+
+func _check_press_early_warning() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _wait(3) # press ~0.05 s into L's step
+	_main.press_foot(1)
+	_expect(_input.get_mash_warning_count() == 1,
+		"early press did not warn on press")
+	_expect(_stepping.get_step_count() == 1,
+		"early press produced a step")
+	await _wait(30) # L's step ends
+	_main.release_foot(1)
+	await _wait(10)
+	_expect(_stepping.get_step_count() == 1,
+		"early press released after the step still stepped")
+	_expect(_stepping.get_stumble_count() == 0,
+		"single early press stumbled")
 	await _drop_main()
 
 func _check_early_mash() -> void:

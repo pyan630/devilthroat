@@ -45,11 +45,6 @@ var _brace_windup_left := 0.0
 var _skip_mouse_motion := false # ignore the warp event when capturing
 var _clock := 0.0
 
-## A normal click made while a step is playing.
-var _step_click_foot := -1
-var _step_click_time := 0.0
-var _step_click_step := -1
-
 ## Roll second button: held or released after the first button's step starts.
 var _step_press_foot := -1
 var _step_press_time := 0.0
@@ -254,10 +249,15 @@ func press_foot(foot: int) -> void:
 	if _main.get_state() == 1: # STEPPING
 		if not Features.input_assist:
 			return
-		# Remember the click until release; it is never played after this step.
-		_step_click_foot = foot
-		_step_click_time = _clock
-		_step_click_step = _main.get_step_count()
+		if _main.is_big_step() \
+				or _main.get_step_elapsed() < get_effective_interrupt_after():
+			_mash(foot)
+			return
+		# Act at press time: finish the current step now and start a normal
+		# hold for the new foot, so release still performs the step.
+		if _main.get_state() == 1 and not _main.interrupt_step_now():
+			return
+		_start_hold(foot)
 		return
 	if _hold_active:
 		return
@@ -314,22 +314,7 @@ func release_foot(foot: int) -> void:
 				_main.request_step(foot, false)
 		return
 
-	# A click made while a normal step is playing.
-	if _step_click_foot == foot:
-		var step_number := _step_click_step
-		_step_click_foot = -1
-		_step_click_step = -1
-		if not Features.input_assist or _main.get_state() != 1 \
-				or _main.get_step_count() != step_number:
-			return
-		if _main.is_big_step() \
-				or _main.get_step_elapsed() < get_effective_interrupt_after():
-			_mash(foot)
-			return
-		if _main.interrupt_step_now():
-			_main.request_step(foot, false)
-		return
-
+	# A normal hold: release performs its step.
 	if not _hold_active or _hold_foot != foot:
 		return
 
@@ -436,10 +421,6 @@ func _start_hold(foot: int) -> void:
 
 func _resolve_step_edges() -> void:
 	var state := _main.get_state()
-	if _step_click_foot >= 0 and state != 1:
-		# The click was not released before the step ended. Never save it.
-		_step_click_foot = -1
-		_step_click_step = -1
 	if _step_press_held:
 		if state == 2 or _main.is_caught() or _main.is_shrine_active() \
 				or _main.get_step_count() >= Stairs.STEP_COUNT:
@@ -513,8 +494,6 @@ func cancel_hold() -> void:
 	_brace_pending = false
 	_brace_windup_done = false
 	_brace_windup_left = 0.0
-	_step_click_foot = -1
-	_step_click_step = -1
 	_step_press_foot = -1
 	_step_press_held = false
 	_step_press_roll_second = false
