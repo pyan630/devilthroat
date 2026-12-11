@@ -22,6 +22,12 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return -1
 
+func allow_any_foot_once() -> void:
+	pass
+
+func force_stumble(_foot: int) -> void:
+	pass
+
 func get_lane() -> int:
 	return 1
 

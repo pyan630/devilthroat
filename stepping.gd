@@ -109,6 +109,14 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return _last_foot
 
+## Input assist: after a too-fast warning, either foot may start the next step.
+func allow_any_foot_once() -> void:
+	_last_foot = -1
+
+## Input assist: a repeated too-fast click is a full stumble with normal cost.
+func force_stumble(foot: int) -> void:
+	_stumble(foot)
+
 func is_holding_charge() -> bool:
 	return _big_charge_active
 

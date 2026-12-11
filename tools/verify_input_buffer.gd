@@ -14,6 +14,11 @@ var _failed := false
 
 func _ready() -> void:
 	await _check_buffer_two_steps()
+	await _check_buffer_two_clicks()
+	await _check_too_fast_warning()
+	await _check_too_fast_stumble()
+	await _check_too_fast_repeat_reset()
+	await _check_too_fast_free_foot()
 	await _check_roll()
 	await _check_anchor_roll()
 	await _check_brace()
@@ -71,6 +76,97 @@ func _check_buffer_two_steps() -> void:
 		% _stepping.get_step_count())
 	_expect(_stepping.get_stumble_count() == 0,
 		"buffered second step counted as a stumble")
+	await _drop_main()
+
+func _check_buffer_two_clicks() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _tap(1, 1)
+	await _tap(0, 1)
+	_expect(_input.get_buffered_feet() == [1, 0],
+		"two early clicks were not buffered in order")
+	await _wait(60)
+	_expect(_stepping.get_step_count() == 3,
+		"buffer of two produced %d steps instead of 3" \
+		% _stepping.get_step_count())
+	_expect(_stepping.get_stumble_count() == 0,
+		"buffer of two caused a stumble")
+	_expect(_input.get_too_fast_warning_count() == 0,
+		"buffer of two warned without a third click")
+	await _drop_main()
+
+func _check_too_fast_warning() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _tap(1, 1)
+	await _tap(0, 1)
+	await _tap(1, 1) # third early click: too fast
+	_expect(_input.get_buffered_feet() == [1, 0],
+		"too-fast click changed the buffered pair")
+	_expect(_input.get_too_fast_warning_count() == 1,
+		"too-fast click did not increment the warning counter")
+	_expect(_stepping.get_last_foot() == -1,
+		"too-fast warning did not free the next foot")
+	_panel.visible = true
+	_debug.call("refresh")
+	await _wait(2)
+	var label := _panel.get_node("DebugLabel") as Label
+	_expect(label.text.contains("Buffered: R, L"),
+		"debug panel did not show buffer contents R, L")
+	_expect(label.text.contains("Too fast: 1"),
+		"debug panel did not count the too-fast warning")
+	_panel.visible = false
+	await _wait(60)
+	_expect(_stepping.get_step_count() == 3,
+		"too-fast warning disrupted the buffered steps")
+	_expect(_stepping.get_stumble_count() == 0,
+		"a single too-fast warning caused a stumble")
+	await _drop_main()
+
+func _check_too_fast_stumble() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _tap(1, 1)
+	await _tap(0, 1)
+	await _tap(1, 1) # warning
+	await _tap(0, 1) # second too-fast inside 1.0 s
+	await _wait(60)
+	_expect(_stepping.get_stumble_count() == 1,
+		"second too-fast click was not a real stumble")
+	_expect(_input.get_too_fast_warning_count() == 2,
+		"second too-fast click was not counted")
+	_expect(not _input.is_buffered(),
+		"second too-fast click did not clear the buffer")
+	await _drop_main()
+
+func _check_too_fast_repeat_reset() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _tap(1, 1)
+	await _tap(0, 1)
+	await _tap(1, 1) # warning one
+	await _wait(90) # more than too_fast_repeat_window
+	await _tap(1, 1) # start a fresh step
+	await _tap(0, 1)
+	await _tap(1, 1)
+	await _tap(0, 1) # warning two, outside the repeat window
+	_expect(_input.get_too_fast_warning_count() == 2,
+		"second warning outside the repeat window was not counted")
+	_expect(_stepping.get_stumble_count() == 0,
+		"warnings 1.5 s apart became a stumble")
+	await _drop_main()
+
+func _check_too_fast_free_foot() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _tap(0, 1) # buffered, same as the current step foot
+	await _tap(1, 1) # second buffered click
+	await _tap(0, 1) # too fast, frees the next foot
+	await _wait(60)
+	_expect(_stepping.get_step_count() == 3,
+		"same-foot buffered step was not allowed after a warning")
+	_expect(_stepping.get_stumble_count() == 0,
+		"next step after a warning still stumbled")
 	await _drop_main()
 
 func _check_roll() -> void:
@@ -253,6 +349,10 @@ func _check_input_assist_off() -> void:
 		and is_equal_approx(_input.roll_window, 0.0) \
 		and is_equal_approx(_stepping.rest_free_foot_time, 0.0),
 		"input_assist off did not zero the three exports")
+	_expect(_input.input_buffer_size == 0,
+		"input_assist off left the buffer size enabled")
+	_expect(is_equal_approx(_input.too_fast_repeat_window, 0.0),
+		"input_assist off left the too-fast window enabled")
 	await _drop_main()
 	await _new_main(false)
 	await _tap(0, 1)

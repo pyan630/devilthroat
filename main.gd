@@ -301,6 +301,14 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return stepping.get_last_foot() if stepping else -1
 
+func allow_any_foot_once() -> void:
+	if stepping:
+		stepping.allow_any_foot_once()
+
+func force_stumble(foot: int) -> void:
+	if stepping:
+		stepping.force_stumble(foot)
+
 func get_lane() -> int:
 	return lanes.get_current_lane()
 
