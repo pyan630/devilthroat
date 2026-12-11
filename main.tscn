@@ -197,6 +197,7 @@ darkness_path = NodePath("../DarknessLayer")
 feet_path = NodePath("../Player/Feet")
 hud_path = NodePath("../HudFeedback")
 remains_path = NodePath("../RemainsManager")
+player_input_path = NodePath("../PlayerInput")
 features_panel_path = NodePath("../UI/FeaturesPanel")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]

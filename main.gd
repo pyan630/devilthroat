@@ -250,6 +250,7 @@ func _on_bottom_restart() -> void:
 	stepping.reset_run_stats()
 	clock.reset()
 	obstacle_spawner.on_step_reached(0)
+	input.cancel_hold()
 	input.capture_mouse()
 	events.restarted.emit(false, 0)
 
@@ -264,6 +265,7 @@ func _on_checkpoint_restart(checkpoint: int) -> void:
 	stamina.reset_stamina()
 	darkness.reset_darkness()
 	obstacle_spawner.on_step_reached(checkpoint)
+	input.cancel_hold()
 	input.capture_mouse()
 	events.restarted.emit(true, checkpoint)
 

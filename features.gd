@@ -25,6 +25,7 @@ const SWITCHES: Array[String] = [
 	"turns",
 	"camera_effects",
 	"hud_meters",
+	"input_assist",
 ]
 
 const OBSTACLE_SWITCHES: Array[String] = [
@@ -59,6 +60,7 @@ var whispers := true
 var turns := true
 var camera_effects := true
 var hud_meters := true
+var input_assist := true
 
 ## Type used by the one_obstacle preset. Must be one of OBSTACLE_SWITCHES.
 var one_obstacle_type := "boulders"
@@ -122,6 +124,8 @@ func preset_state(name: String, obstacle_type := "") -> Dictionary:
 			else one_obstacle_type
 		if OBSTACLE_SWITCHES.has(type):
 			state[type] = true
+	# Input assist belongs to stepping, so it stays available in every preset.
+	state["input_assist"] = true
 	return state
 
 ## True when the master obstacle switch and at least one type are on.
