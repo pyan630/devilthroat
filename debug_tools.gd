@@ -404,17 +404,14 @@ func refresh(_a = null, _b = null) -> void:
 	text += "Lane: %s\n" % _lanes.lane_name(_lanes.get_current_lane())
 	text += "Seed: %d\n" % run_seed
 	if _player_input and _stepping:
-		var buffered_names: Array[String] = []
-		for foot in _player_input.get_buffered_feet():
-			buffered_names.append("L" if foot == 0 else "R")
-		var buffered := ", ".join(buffered_names) \
-			if not buffered_names.is_empty() else "-"
-		text += "Buffer: %.2fs  Roll: %.2fs  Rest: %.2fs\n" % [
-			_player_input.get_effective_input_buffer_time(),
+		text += "Interrupt: %.2fs  Mash: %.2fs  Roll: %.2fs  Rest: %.2fs\n" % [
+			_player_input.get_effective_interrupt_after(),
+			_player_input.get_effective_mash_repeat_window(),
 			_player_input.get_effective_roll_window(),
 			_stepping.get_effective_rest_free_foot_time()]
-		text += "Buffered: %s  Too fast: %d\n" % [
-			buffered, _player_input.get_too_fast_warning_count()]
+		text += "Mashes: %d warnings / %d stumbles\n" % [
+			_player_input.get_mash_warning_count(),
+			_player_input.get_mash_stumble_count()]
 	text += "Active items: %s" % items
 	if OS.is_debug_build():
 		text += "\n0: start"

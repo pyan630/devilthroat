@@ -1,6 +1,6 @@
 class_name PlayerInput
 extends Node
-## Raw step-button, hold, brace and mouse-capture input.
+## Raw step-button, hold, brace, roll and mouse-capture input.
 ##
 ## This node owns the button state machine. Stepping owns what a press means;
 ## Lanes owns look state. Main routes events here after debug and shrine modal
@@ -9,12 +9,11 @@ extends Node
 enum Foot { LEFT, RIGHT }
 
 @export_group("Input assist")
-## How long a press+release made during a step remains buffered.
-@export_range(0.0, 1.0, 0.01) var input_buffer_time := 0.25
-## How many early press+release clicks can wait behind the current step.
-@export_range(0, 4, 1) var input_buffer_size := 2
-## A second too-fast click inside this window becomes a real stumble.
-@export_range(0.0, 5.0, 0.05) var too_fast_repeat_window := 1.0
+## A click this long into a normal step finishes it immediately and starts the
+## next step. Earlier clicks are mashed and dropped.
+@export_range(0.0, 1.0, 0.01) var interrupt_after := 0.1
+## A second mash inside this window becomes a real stumble.
+@export_range(0.0, 5.0, 0.05) var mash_repeat_window := 1.0
 ## Both buttons held while the first is released inside this window is a roll,
 ## not a brace.
 @export_range(0.0, 0.5, 0.01) var roll_window := 0.12
@@ -45,29 +44,36 @@ var _brace_windup_done := false
 var _brace_windup_left := 0.0
 var _skip_mouse_motion := false # ignore the warp event when capturing
 var _clock := 0.0
-var _buffered_clicks: Array[Dictionary] = []
-var _too_fast_warning_count := 0
-var _last_too_fast_time := -100.0
-var _scuff_player: AudioStreamPlayer
+
+## A normal click made while a step is playing.
+var _step_click_foot := -1
+var _step_click_time := 0.0
+var _step_click_step := -1
+
+## Roll second button: held or released after the first button's step starts.
 var _step_press_foot := -1
 var _step_press_time := 0.0
 var _step_press_held := false
-var _step_press_ignored := false
 var _step_press_roll_second := false
+
 var _roll_pending := false
 var _roll_first := -1
 var _roll_second := -1
 var _roll_left := 0.0
-var _base_input_buffer_time := 0.25
-var _base_input_buffer_size := 2
-var _base_too_fast_repeat_window := 1.0
+
+var _mash_last_time := -100.0
+var _mash_warning_count := 0
+var _mash_stumble_count := 0
+var _scuff_player: AudioStreamPlayer
+
+var _base_interrupt_after := 0.1
+var _base_mash_repeat_window := 1.0
 var _base_roll_window := 0.12
 var _last_input_assist := true
 
 func _ready() -> void:
-	_base_input_buffer_time = input_buffer_time
-	_base_input_buffer_size = input_buffer_size
-	_base_too_fast_repeat_window = too_fast_repeat_window
+	_base_interrupt_after = interrupt_after
+	_base_mash_repeat_window = mash_repeat_window
 	_base_roll_window = roll_window
 	_refs = get_node_or_null(refs_path) as GameRefs
 	_main = get_node_or_null(main_path) as GameHost
@@ -101,48 +107,33 @@ func update(delta: float) -> void:
 		_main.update_hold_charge(_hold_foot, _hold_time)
 	_resolve_step_edges()
 
-func get_effective_input_buffer_time() -> float:
-	return input_buffer_time if Features.input_assist else 0.0
+func get_effective_interrupt_after() -> float:
+	return interrupt_after if Features.input_assist else 0.0
 
-func get_effective_input_buffer_size() -> int:
-	if not Features.input_assist or input_buffer_time <= 0.0:
-		return 0
-	return int(input_buffer_size)
-
-func get_buffered_foot() -> int:
-	return int(_buffered_clicks[0]["foot"]) if not _buffered_clicks.is_empty() else -1
-
-func get_buffered_feet() -> Array[int]:
-	var feet: Array[int] = []
-	for click in _buffered_clicks:
-		feet.append(int(click["foot"]))
-	return feet
-
-func get_too_fast_warning_count() -> int:
-	return _too_fast_warning_count
-
-func is_buffered() -> bool:
-	return not _buffered_clicks.is_empty()
-
+func get_effective_mash_repeat_window() -> float:
+	return mash_repeat_window if Features.input_assist else 0.0
 
 func get_effective_roll_window() -> float:
 	return roll_window if Features.input_assist else 0.0
+
+func get_mash_warning_count() -> int:
+	return _mash_warning_count
+
+func get_mash_stumble_count() -> int:
+	return _mash_stumble_count
 
 func _sync_input_assist() -> void:
 	if Features.input_assist == _last_input_assist:
 		return
 	_last_input_assist = Features.input_assist
 	if _last_input_assist:
-		input_buffer_time = _base_input_buffer_time
-		input_buffer_size = _base_input_buffer_size
-		too_fast_repeat_window = _base_too_fast_repeat_window
+		interrupt_after = _base_interrupt_after
+		mash_repeat_window = _base_mash_repeat_window
 		roll_window = _base_roll_window
 	else:
-		input_buffer_time = 0.0
-		input_buffer_size = 0
-		too_fast_repeat_window = 0.0
+		interrupt_after = 0.0
+		mash_repeat_window = 0.0
 		roll_window = 0.0
-
 
 # --- Public state ---------------------------------------------------------
 
@@ -256,25 +247,20 @@ func press_foot(foot: int) -> void:
 
 	if _main.is_caught() or _main.is_shrine_active() \
 			or _main.get_step_count() >= Stairs.STEP_COUNT:
-		_step_press_ignored = true
 		return
 
 	if _main.get_state() == 2: # STUMBLING
-		_step_press_ignored = true
 		return
 	if _main.get_state() == 1: # STEPPING
 		if not Features.input_assist:
-			_step_press_ignored = true
 			return
-		_step_press_foot = foot
-		_step_press_time = _clock
-		_step_press_held = true
-		_step_press_ignored = false
-		_step_press_roll_second = false
+		# Remember the click until release; it is never played after this step.
+		_step_click_foot = foot
+		_step_click_time = _clock
+		_step_click_step = _main.get_step_count()
 		return
 	if _hold_active:
 		return
-	_buffered_clicks.clear()
 	_start_hold(foot)
 
 func release_foot(foot: int) -> void:
@@ -315,26 +301,33 @@ func release_foot(foot: int) -> void:
 		_refs.events.debug_refresh_requested.emit()
 		return
 
-	# A press made while a step was playing.
+	# The roll's second button is a held continuation of the first step.
 	if _step_press_foot == foot:
-		var ignored := _step_press_ignored
-		var press_time := _clock if _step_press_roll_second else _step_press_time
-		var held_for := _clock - _step_press_time
+		var roll_second := _step_press_roll_second
 		_step_press_foot = -1
 		_step_press_held = false
-		_step_press_ignored = false
 		_step_press_roll_second = false
-		if not ignored and _main.get_state() == 1:
-			_buffer_press(foot, press_time, held_for)
-		elif not ignored and _main.get_state() == 0 \
-				and not _main.is_caught() and not _main.is_shrine_active() \
-				and _main.get_step_count() < Stairs.STEP_COUNT \
-				and not _brace_active and not _brace_pending \
-				and _brace_windup_left <= 0.0 \
-				and not _roll_pending:
-			# The step ended between the press and this release, before the
-			# resolve pass could promote the held press into a normal hold.
-			_main.request_step(foot, held_for >= _main.get_hold_needed())
+		if roll_second and Features.input_assist:
+			if _main.get_state() == 1 and _main.interrupt_step_now():
+				_main.request_step(foot, false)
+			elif _main.get_state() == 0:
+				_main.request_step(foot, false)
+		return
+
+	# A click made while a normal step is playing.
+	if _step_click_foot == foot:
+		var step_number := _step_click_step
+		_step_click_foot = -1
+		_step_click_step = -1
+		if not Features.input_assist or _main.get_state() != 1 \
+				or _main.get_step_count() != step_number:
+			return
+		if _main.is_big_step() \
+				or _main.get_step_elapsed() < get_effective_interrupt_after():
+			_mash(foot)
+			return
+		if _main.interrupt_step_now():
+			_main.request_step(foot, false)
 		return
 
 	if not _hold_active or _hold_foot != foot:
@@ -355,6 +348,8 @@ func release_foot(foot: int) -> void:
 		_refs.feet.cancel_charge()
 		return
 	_main.request_step(foot, held_for >= hold_needed)
+
+# --- Brace / roll helpers -------------------------------------------------
 
 func _start_brace_pending() -> void:
 	_brace_pending = true
@@ -393,83 +388,6 @@ func _cancel_brace_for_roll() -> void:
 	_brace_windup_done = false
 	_brace_windup_left = 0.0
 
-func cancel_hold() -> void:
-	_lanes.cancel_recenter()
-	_hold_active = false
-	_hold_foot = -1
-	_hold_time = 0.0
-	_left_held = false
-	_right_held = false
-	_brace_active = false
-	_brace_pending = false
-	_brace_windup_done = false
-	_brace_windup_left = 0.0
-	_buffered_clicks.clear()
-	_step_press_foot = -1
-	_step_press_held = false
-	_step_press_ignored = false
-	_step_press_roll_second = false
-	_roll_pending = false
-	_roll_left = 0.0
-	_last_too_fast_time = -100.0
-	_main.end_hold_cue()
-
-# --- Buffered/lifted input ------------------------------------------------
-
-func _start_hold(foot: int) -> void:
-	if _hold_active or _main.get_state() != 0:
-		return
-	if _brace_active or _brace_pending or _brace_windup_left > 0.0 \
-			or _roll_pending:
-		return
-	if _main.is_caught() or _main.is_shrine_active() \
-			or _main.get_step_count() >= Stairs.STEP_COUNT:
-		return
-	if not _main.can_step():
-		return
-	_buffered_clicks.clear()
-	_hold_active = true
-	_hold_foot = foot
-	_hold_time = 0.0
-	_main.begin_hold_cue(foot)
-	_refs.events.debug_refresh_requested.emit()
-
-func _buffer_press(foot: int, press_time: float, held_for: float) -> void:
-	var capacity := get_effective_input_buffer_size()
-	if capacity <= 0:
-		return
-	# input_buffer_time is the age limit for accepting the click. Accepted
-	# clicks keep their order behind the current step even if two of them wait.
-	if _clock - press_time > get_effective_input_buffer_time() + 0.05:
-		return
-	if _buffered_clicks.size() >= capacity:
-		_too_fast(foot)
-		return
-	_buffered_clicks.append({
-		"foot": foot,
-		"press_time": press_time,
-		"wants_big": held_for >= _main.get_hold_needed(),
-	})
-	_refs.events.debug_refresh_requested.emit()
-
-func _too_fast(foot: int) -> void:
-	_too_fast_warning_count += 1
-	if too_fast_repeat_window > 0.0 and _last_too_fast_time >= 0.0 \
-			and _clock - _last_too_fast_time <= too_fast_repeat_window:
-		_last_too_fast_time = -100.0
-		_buffered_clicks.clear()
-		_main.force_stumble(foot)
-		_refs.events.debug_refresh_requested.emit()
-		return
-	_last_too_fast_time = _clock
-	# Drop the click, warn with a light wobble/scuff, and let the next step use
-	# either foot without turning into a same-foot stumble.
-	_main.allow_any_foot_once()
-	if _camera_fx:
-		_camera_fx.play_stumble_wobble(foot, 0.3)
-	_play_scuff()
-	_refs.events.debug_refresh_requested.emit()
-
 func _release_roll_first() -> void:
 	var first := _roll_first
 	var second := _roll_second
@@ -486,33 +404,75 @@ func _release_roll_first() -> void:
 				and not _main.is_shrine_active() \
 				and _main.get_step_count() < Stairs.STEP_COUNT:
 			_main.request_step(first, held_for >= hold_needed)
-		elif _main.get_state() == 1:
-			_buffer_press(first, _clock - held_for, held_for)
-	else:
-		# The first foot was itself a press made during a step.
-		if _step_press_foot == first:
-			var held_for := _clock - _step_press_time
-			var press_time := _step_press_time
-			_step_press_foot = -1
-			_step_press_held = false
-			_buffer_press(first, press_time, held_for)
 	# The second button remains a normal hold/step after the roll.
-	if _step_press_foot == second:
-		_step_press_foot = -1
-		_step_press_held = false
-		_step_press_roll_second = false
 	if second >= 0 and (_left_held if second == Foot.LEFT else _right_held):
 		if _main.get_state() == 1:
 			_step_press_foot = second
-			# The roll turns this into a normal hold starting at the first step,
-			# so its buffer age starts here rather than at the earlier press.
 			_step_press_time = _clock
 			_step_press_held = true
-			_step_press_ignored = false
 			_step_press_roll_second = true
 		elif _main.get_state() == 0:
 			_start_hold(second)
 	_refs.events.debug_refresh_requested.emit()
+
+# --- Step edges / mash ----------------------------------------------------
+
+func _start_hold(foot: int) -> void:
+	if _hold_active or _main.get_state() != 0:
+		return
+	if _brace_active or _brace_pending or _brace_windup_left > 0.0 \
+			or _roll_pending:
+		return
+	if _main.is_caught() or _main.is_shrine_active() \
+			or _main.get_step_count() >= Stairs.STEP_COUNT:
+		return
+	if not _main.can_step():
+		return
+	_hold_active = true
+	_hold_foot = foot
+	_hold_time = 0.0
+	_main.begin_hold_cue(foot)
+	_refs.events.debug_refresh_requested.emit()
+
+func _resolve_step_edges() -> void:
+	var state := _main.get_state()
+	if _step_click_foot >= 0 and state != 1:
+		# The click was not released before the step ended. Never save it.
+		_step_click_foot = -1
+		_step_click_step = -1
+	if _step_press_held:
+		if state == 2 or _main.is_caught() or _main.is_shrine_active() \
+				or _main.get_step_count() >= Stairs.STEP_COUNT:
+			_step_press_held = false
+			_step_press_foot = -1
+			_step_press_roll_second = false
+		elif state == 0 and not (_brace_active or _brace_pending
+				or _brace_windup_left > 0.0 or _roll_pending):
+			var foot := _step_press_foot
+			_step_press_held = false
+			_step_press_foot = -1
+			_step_press_roll_second = false
+			_start_hold(foot)
+
+func _mash(foot: int) -> void:
+	if mash_repeat_window > 0.0 and _mash_last_time >= 0.0 \
+			and _clock - _mash_last_time <= mash_repeat_window:
+		_mash_last_time = -100.0
+		_mash_stumble_count += 1
+		_main.force_stumble(foot)
+		_refs.events.debug_refresh_requested.emit()
+		return
+	_mash_last_time = _clock
+	_mash_warning_count += 1
+	# Drop the click, warn with a light wobble/scuff, and let the next step use
+	# either foot without turning into a same-foot stumble.
+	_main.allow_any_foot_once()
+	if _camera_fx:
+		_camera_fx.play_stumble_wobble(foot, 0.3)
+	_play_scuff()
+	_refs.events.debug_refresh_requested.emit()
+
+# --- Scuff audio ----------------------------------------------------------
 
 func _play_scuff() -> void:
 	if _scuff_player:
@@ -540,35 +500,25 @@ func _make_scuff_player() -> void:
 	_scuff_player.stream = wav
 	add_child(_scuff_player)
 
-func _resolve_step_edges() -> void:
-	var state := _main.get_state()
-	if _step_press_held:
-		if state == 2 or _main.is_caught() or _main.is_shrine_active() \
-				or _main.get_step_count() >= Stairs.STEP_COUNT:
-			_step_press_held = false
-			_step_press_foot = -1
-			_step_press_ignored = false
-			_step_press_roll_second = false
-		elif state == 0 and not _step_press_ignored:
-			if _brace_active or _brace_pending or _brace_windup_left > 0.0 \
-					or _roll_pending:
-				_step_press_held = false
-				_step_press_foot = -1
-				_step_press_roll_second = false
-			elif _buffered_clicks.is_empty():
-				var foot := _step_press_foot
-				_step_press_held = false
-				_step_press_foot = -1
-				_step_press_roll_second = false
-				_start_hold(foot)
-	if not _buffered_clicks.is_empty():
-		if state == 2 or _main.is_caught() or _main.is_shrine_active() \
-				or _main.get_step_count() >= Stairs.STEP_COUNT \
-				or _brace_active or _brace_pending \
-				or _brace_windup_left > 0.0 \
-				or _roll_pending:
-			_buffered_clicks.clear()
-		elif state == 0:
-			# Start one queued click. The next click waits for the next step.
-			var click: Dictionary = _buffered_clicks.pop_front()
-			_main.request_step(int(click["foot"]), bool(click["wants_big"]))
+# --- Cancel ---------------------------------------------------------------
+
+func cancel_hold() -> void:
+	_lanes.cancel_recenter()
+	_hold_active = false
+	_hold_foot = -1
+	_hold_time = 0.0
+	_left_held = false
+	_right_held = false
+	_brace_active = false
+	_brace_pending = false
+	_brace_windup_done = false
+	_brace_windup_left = 0.0
+	_step_click_foot = -1
+	_step_click_step = -1
+	_step_press_foot = -1
+	_step_press_held = false
+	_step_press_roll_second = false
+	_roll_pending = false
+	_roll_left = 0.0
+	_mash_last_time = -100.0
+	_main.end_hold_cue()

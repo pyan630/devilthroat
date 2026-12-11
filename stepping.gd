@@ -66,6 +66,7 @@ var _segments: SegmentManager
 var _step_count := 0
 var _last_foot := -1               # -1 = no step taken yet
 var _time_since_step := 999.0
+var _step_elapsed := 0.0
 var _base_rest_free_foot_time := 1.5
 var _last_input_assist := true
 var _state := State.IDLE
@@ -81,6 +82,8 @@ var _hit_count := 0
 func _process(delta: float) -> void:
 	_sync_input_assist()
 	_time_since_step += delta
+	if _state == State.STEPPING:
+		_step_elapsed += delta
 
 func _ready() -> void:
 	_base_rest_free_foot_time = rest_free_foot_time
@@ -108,6 +111,42 @@ func get_state() -> int:
 
 func get_last_foot() -> int:
 	return _last_foot
+
+func get_step_elapsed() -> float:
+	return _step_elapsed
+
+func is_big_step() -> bool:
+	return _is_big_step
+
+## Input assist: finish the current normal step immediately, snapping the
+## player, feet and camera to the landed position. The caller starts the new
+## step right after this returns true.
+func interrupt_step_now() -> bool:
+	if _state != State.STEPPING or _is_big_step:
+		return false
+	if _step_tween and _step_tween.is_valid():
+		_step_tween.kill()
+	_step_tween = null
+	_refs.player.position = _lanes.get_start_position() + Vector3(
+		_lanes.lane_offset(_lanes.get_current_lane()),
+		_step_count * Stairs.STEP_HEIGHT,
+		-_step_count * Stairs.STEP_DEPTH
+	)
+	_state = State.IDLE
+	_step_elapsed = 0.0
+	_is_big_step = false
+	_stride_start = -1
+	_stride_end = -1
+	_camera_fx.prepare_for_restart()
+	_refs.feet.reset_feet()
+	_target_preview.hide()
+	_sync_fork()
+	_refresh_target_preview(false, false)
+	if _step_count >= Stairs.STEP_COUNT:
+		_refs.darkness.set_paused(true)
+	_refs.events.step_taken.emit(_step_count)
+	_refs.events.debug_refresh_requested.emit()
+	return true
 
 ## Input assist: after a too-fast warning, either foot may start the next step.
 func allow_any_foot_once() -> void:
@@ -310,6 +349,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	_refs.darkness.set_overhold(false)
 	_target_preview.hide()
 	_state = State.STEPPING
+	_step_elapsed = 0.0
 	_step_count += step_size
 	_stride_start = _step_count - step_size
 	_stride_end = _step_count
@@ -359,6 +399,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 func _on_step_finished() -> void:
 	if _state == State.STEPPING:
 		_state = State.IDLE
+	_step_elapsed = 0.0
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1
@@ -549,6 +590,7 @@ func prepare_restart_position(step: int) -> void:
 	_step_count = step
 	_last_foot = -1
 	_state = State.IDLE
+	_step_elapsed = 0.0
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1

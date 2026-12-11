@@ -13,21 +13,18 @@ var _lines: PackedStringArray = []
 var _failed := false
 
 func _ready() -> void:
-	await _check_buffer_two_steps()
-	await _check_buffer_two_clicks()
-	await _check_too_fast_warning()
-	await _check_too_fast_stumble()
-	await _check_too_fast_repeat_reset()
-	await _check_too_fast_free_foot()
+	await _check_interrupt()
+	await _check_early_mash()
+	await _check_mash_stumble()
+	await _check_mash_warning_spacing()
+	await _check_big_step_mash()
 	await _check_roll()
 	await _check_anchor_roll()
 	await _check_brace()
 	await _check_brace_timing()
 	await _check_anchor_instant_brace()
-	await _check_three_step_chain()
 	await _check_stumble_and_rest()
 	await _check_press_during_stumble()
-	await _check_held_big_step()
 	await _check_input_assist_off()
 	_finish()
 
@@ -55,118 +52,99 @@ func _drop_main() -> void:
 		_main.queue_free()
 	await _wait(2)
 
-func _check_buffer_two_steps() -> void:
+func _check_interrupt() -> void:
 	await _new_main()
 	await _tap(0, 1)
-	await _wait(6)
+	await _wait(9) # ~0.15 s into L's step
 	await _tap(1, 1)
-	# The debug panel should report the most recent buffered press.
-	_panel.visible = true
-	_debug.call("refresh")
-	await _wait(2)
-	var label := _panel.get_node("DebugLabel") as Label
-	_expect(_input.is_buffered(), "R tap was not buffered during L's step")
-	_expect(label.text.contains("Buffered: R"),
-		"debug panel did not show the buffered press")
-	_expect(label.text.contains("Buffer:"), "debug panel lacks buffer values")
-	_panel.visible = false
-	await _wait(45)
+	await _wait(30)
 	_expect(_stepping.get_step_count() == 2,
-		"buffer did not produce a second step (step=%d)" \
+		"late click did not interrupt and start a second step (step=%d)" \
 		% _stepping.get_step_count())
 	_expect(_stepping.get_stumble_count() == 0,
-		"buffered second step counted as a stumble")
+		"late click interrupted into a stumble")
+	_expect(_input.get_mash_warning_count() == 0,
+		"late click was mashed")
 	await _drop_main()
 
-func _check_buffer_two_clicks() -> void:
+func _check_early_mash() -> void:
 	await _new_main()
 	await _tap(0, 1)
-	await _tap(1, 1)
-	await _tap(0, 1)
-	_expect(_input.get_buffered_feet() == [1, 0],
-		"two early clicks were not buffered in order")
-	await _wait(60)
-	_expect(_stepping.get_step_count() == 3,
-		"buffer of two produced %d steps instead of 3" \
-		% _stepping.get_step_count())
+	await _wait(1)
+	await _tap(1, 1) # ~0.03-0.05 s into L's step
+	_expect(_stepping.get_step_count() == 1,
+		"early click produced a step")
+	_expect(_input.get_mash_warning_count() == 1,
+		"early click did not produce a mash warning")
 	_expect(_stepping.get_stumble_count() == 0,
-		"buffer of two caused a stumble")
-	_expect(_input.get_too_fast_warning_count() == 0,
-		"buffer of two warned without a third click")
-	await _drop_main()
-
-func _check_too_fast_warning() -> void:
-	await _new_main()
-	await _tap(0, 1)
-	await _tap(1, 1)
-	await _tap(0, 1)
-	await _tap(1, 1) # third early click: too fast
-	_expect(_input.get_buffered_feet() == [1, 0],
-		"too-fast click changed the buffered pair")
-	_expect(_input.get_too_fast_warning_count() == 1,
-		"too-fast click did not increment the warning counter")
-	_expect(_stepping.get_last_foot() == -1,
-		"too-fast warning did not free the next foot")
+		"first mash caused a stumble")
 	_panel.visible = true
 	_debug.call("refresh")
 	await _wait(2)
 	var label := _panel.get_node("DebugLabel") as Label
-	_expect(label.text.contains("Buffered: R, L"),
-		"debug panel did not show buffer contents R, L")
-	_expect(label.text.contains("Too fast: 1"),
-		"debug panel did not count the too-fast warning")
+	_expect(label.text.contains("Interrupt:"),
+		"debug panel does not show interrupt_after")
+	_expect(label.text.contains("Mash:"),
+		"debug panel does not show mash_repeat_window")
+	_expect(label.text.contains("Mashes: 1 warnings / 0 stumbles"),
+		"debug panel does not show mash counters")
 	_panel.visible = false
-	await _wait(60)
-	_expect(_stepping.get_step_count() == 3,
-		"too-fast warning disrupted the buffered steps")
+	await _wait(30) # L's step finishes
+	await _tap(0, 1) # same foot is free after the mash warning
+	await _wait(30)
+	_expect(_stepping.get_step_count() == 2,
+		"step after a mash warning did not start")
 	_expect(_stepping.get_stumble_count() == 0,
-		"a single too-fast warning caused a stumble")
+		"step after a mash warning stumbled")
 	await _drop_main()
 
-func _check_too_fast_stumble() -> void:
+func _check_mash_stumble() -> void:
 	await _new_main()
 	await _tap(0, 1)
-	await _tap(1, 1)
-	await _tap(0, 1)
+	await _wait(1)
 	await _tap(1, 1) # warning
-	await _tap(0, 1) # second too-fast inside 1.0 s
-	await _wait(60)
+	await _wait(1)
+	await _tap(0, 1) # second mash within 1.0 s
+	await _wait(30)
+	_expect(_input.get_mash_warning_count() == 1,
+		"second mash was counted as another warning")
+	_expect(_input.get_mash_stumble_count() == 1,
+		"second mash was not a real stumble")
 	_expect(_stepping.get_stumble_count() == 1,
-		"second too-fast click was not a real stumble")
-	_expect(_input.get_too_fast_warning_count() == 2,
-		"second too-fast click was not counted")
-	_expect(not _input.is_buffered(),
-		"second too-fast click did not clear the buffer")
+		"second mash did not apply the normal stumble")
 	await _drop_main()
 
-func _check_too_fast_repeat_reset() -> void:
+func _check_mash_warning_spacing() -> void:
 	await _new_main()
 	await _tap(0, 1)
-	await _tap(1, 1)
-	await _tap(0, 1)
+	await _wait(1)
 	await _tap(1, 1) # warning one
-	await _wait(90) # more than too_fast_repeat_window
-	await _tap(1, 1) # start a fresh step
-	await _tap(0, 1)
-	await _tap(1, 1)
-	await _tap(0, 1) # warning two, outside the repeat window
-	_expect(_input.get_too_fast_warning_count() == 2,
+	await _wait(90) # 1.5 s
+	await _tap(0, 1) # a fresh step
+	await _wait(3)
+	await _tap(1, 1) # warning two, outside the repeat window
+	_expect(_input.get_mash_warning_count() == 2,
 		"second warning outside the repeat window was not counted")
-	_expect(_stepping.get_stumble_count() == 0,
+	_expect(_input.get_mash_stumble_count() == 0,
 		"warnings 1.5 s apart became a stumble")
+	_expect(_stepping.get_stumble_count() == 0,
+		"warnings 1.5 s apart caused a stumble")
 	await _drop_main()
 
-func _check_too_fast_free_foot() -> void:
+func _check_big_step_mash() -> void:
 	await _new_main()
-	await _tap(0, 1)
-	await _tap(0, 1) # buffered, same as the current step foot
-	await _tap(1, 1) # second buffered click
-	await _tap(0, 1) # too fast, frees the next foot
-	await _wait(60)
-	_expect(_stepping.get_step_count() == 3,
-		"same-foot buffered step was not allowed after a warning")
+	_main.press_foot(0)
+	await _wait(30)
+	_main.release_foot(0) # charged big step
+	await _wait(3)
+	await _tap(1, 1)
+	await _wait(30)
+	_expect(_input.get_mash_warning_count() == 1,
+		"click during a big step was not mashed")
 	_expect(_stepping.get_stumble_count() == 0,
-		"next step after a warning still stumbled")
+		"first big-step mash caused a stumble")
+	_expect(_stepping.get_step_count() == 2,
+		"big step was interrupted or replaced")
 	await _drop_main()
 
 func _check_roll() -> void:
@@ -184,6 +162,7 @@ func _check_roll() -> void:
 		% _stepping.get_step_count())
 	_expect(_stepping.get_stumble_count() == 0, "roll counted as a stumble")
 	_expect(not _input.is_bracing(), "roll started a brace")
+	_expect(_input.get_mash_warning_count() == 0, "roll mashed")
 	await _drop_main()
 
 func _check_anchor_roll() -> void:
@@ -261,21 +240,6 @@ func _check_anchor_instant_brace() -> void:
 	_main.release_foot(1)
 	await _drop_main()
 
-func _check_three_step_chain() -> void:
-	await _new_main()
-	await _tap(0, 1)
-	await _wait(6)
-	await _tap(1, 1)
-	await _wait(20)
-	await _tap(0, 1)
-	await _wait(45)
-	_expect(_stepping.get_step_count() == 3,
-		"three-click chain produced %d steps" \
-		% _stepping.get_step_count())
-	_expect(_stepping.get_stumble_count() == 0,
-		"three-click chain caused a stumble")
-	await _drop_main()
-
 func _check_stumble_and_rest() -> void:
 	await _new_main()
 	_expect(is_equal_approx(_stepping.get_effective_rest_free_foot_time(), 1.5),
@@ -311,58 +275,30 @@ func _check_press_during_stumble() -> void:
 	await _wait(30)
 	_expect(_stepping.get_step_count() == before,
 		"press during a stumble caused a step")
-	_expect(not _input.is_buffered(),
-		"press during a stumble left a buffer")
-	await _drop_main()
-
-func _check_held_big_step() -> void:
-	await _new_main()
-	await _tap(0, 1)
-	await _wait(3)
-	_main.press_foot(1)
-	await _wait(20)
-	await _wait(30)
-	_main.release_foot(1)
-	await _wait(30)
-	_expect(_stepping.get_step_count() == 3,
-		"held second foot did not become a big step (step=%d)" \
-		% _stepping.get_step_count())
-	_expect(_stepping.get_stumble_count() == 0,
-		"held second foot stumbled")
 	await _drop_main()
 
 func _check_input_assist_off() -> void:
 	await _new_main(false)
 	await _tap(0, 1)
-	await _wait(6)
+	await _wait(1)
 	await _tap(1, 1)
 	await _wait(45)
 	_expect(_stepping.get_step_count() == 1,
-		"input_assist off still buffered a second step")
-	_expect(is_equal_approx(_input.get_effective_input_buffer_time(), 0.0),
-		"input_assist off left a buffer time")
+		"input_assist off interrupted a step")
+	_expect(is_equal_approx(_input.get_effective_interrupt_after(), 0.0),
+		"input_assist off left interrupt_after")
+	_expect(is_equal_approx(_input.get_effective_mash_repeat_window(), 0.0),
+		"input_assist off left mash_repeat_window")
 	_expect(is_equal_approx(_input.get_effective_roll_window(), 0.0),
 		"input_assist off left a roll window")
 	_expect(is_equal_approx(_stepping.get_effective_rest_free_foot_time(), 0.0),
 		"input_assist off left a rest-free window")
-	_expect(is_equal_approx(_input.input_buffer_time, 0.0) \
-		and is_equal_approx(_input.roll_window, 0.0) \
-		and is_equal_approx(_stepping.rest_free_foot_time, 0.0),
-		"input_assist off did not zero the three exports")
-	_expect(_input.input_buffer_size == 0,
-		"input_assist off left the buffer size enabled")
-	_expect(is_equal_approx(_input.too_fast_repeat_window, 0.0),
-		"input_assist off left the too-fast window enabled")
-	await _drop_main()
-	await _new_main(false)
-	await _tap(0, 1)
-	await _wait(3)
-	_main.press_foot(1)
-	await _wait(30)
-	_main.release_foot(1)
-	await _wait(10)
-	_expect(_stepping.get_step_count() == 1,
-		"input_assist off still carried a held step press across a step")
+	_expect(_input.get_mash_warning_count() == 0,
+		"input_assist off mashed a click")
+	_expect(is_equal_approx(_input.interrupt_after, 0.0) \
+		and is_equal_approx(_input.mash_repeat_window, 0.0) \
+		and is_equal_approx(_input.roll_window, 0.0),
+		"input_assist off did not zero the input exports")
 	await _drop_main()
 
 func _tap(foot: int, frames: int) -> void:
