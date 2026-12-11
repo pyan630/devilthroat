@@ -17,6 +17,8 @@ func _ready() -> void:
 	await _check_roll()
 	await _check_anchor_roll()
 	await _check_brace()
+	await _check_brace_timing()
+	await _check_anchor_instant_brace()
 	await _check_three_step_chain()
 	await _check_stumble_and_rest()
 	await _check_press_during_stumble()
@@ -120,6 +122,47 @@ func _check_brace() -> void:
 	_main.release_foot(1)
 	await _wait(5)
 	_expect(not _input.is_bracing(), "brace latch stayed after release")
+	await _drop_main()
+
+func _check_brace_timing() -> void:
+	await _new_main()
+	_main.press_foot(0)
+	_main.press_foot(1)
+	await _wait(8)
+	_expect(_input.is_bracing(),
+		"both buttons did not brace within 0.14 s")
+	_expect(_stepping.get_step_count() == 0,
+		"brace timing check produced a step")
+	_main.release_foot(0)
+	_main.release_foot(1)
+	await _drop_main()
+
+	await _new_main()
+	# A longer roll window must delay activation until the window expires.
+	_input.roll_window = 0.30
+	_main.press_foot(0)
+	_main.press_foot(1)
+	await _wait(8)
+	_expect(not _input.is_bracing(),
+		"brace activated before max(roll_window, brace_windup)")
+	await _wait(12)
+	_expect(_input.is_bracing(),
+		"brace did not activate after max(roll_window, brace_windup)")
+	_main.release_foot(0)
+	_main.release_foot(1)
+	await _drop_main()
+
+func _check_anchor_instant_brace() -> void:
+	await _new_main()
+	Features.items = true
+	var upgrades := _main.get_node("Upgrades") as Upgrades
+	upgrades.add_item(load("res://items/anchor_boots.tres") as ItemData)
+	_main.press_foot(0)
+	_main.press_foot(1)
+	_expect(_input.is_bracing(),
+		"Anchor Boots brace was not active on the same frame")
+	_main.release_foot(0)
+	_main.release_foot(1)
 	await _drop_main()
 
 func _check_three_step_chain() -> void:

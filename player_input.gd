@@ -34,6 +34,8 @@ var _hold_active := false
 var _hold_foot := -1
 var _hold_time := 0.0
 var _brace_active := false
+var _brace_pending := false
+var _brace_windup_done := false
 var _brace_windup_left := 0.0
 var _skip_mouse_motion := false # ignore the warp event when capturing
 var _clock := 0.0
@@ -72,14 +74,16 @@ func update(delta: float) -> void:
 			_roll_left = maxf(0.0, _roll_left - delta)
 			if _roll_left <= 0.0:
 				_roll_pending = false
-				begin_brace()
+				_cancel_hold_for_brace()
+				_maybe_activate_brace()
 		else:
 			_roll_pending = false
-	if _brace_windup_left > 0.0:
-		_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
-		if _brace_windup_left <= 0.0:
-			_brace_active = true
-			_refs.events.debug_refresh_requested.emit()
+	if _brace_pending and not _brace_active:
+		if _brace_windup_left > 0.0:
+			_brace_windup_left = maxf(0.0, _brace_windup_left - delta)
+			if _brace_windup_left <= 0.0:
+				_brace_windup_done = true
+				_maybe_activate_brace()
 	if _hold_active:
 		_hold_time += delta
 		_main.update_hold_charge(_hold_foot, _hold_time)
@@ -203,14 +207,17 @@ func press_foot(foot: int) -> void:
 		_right_held = true
 
 	# Both buttons: a quick first-button release is a roll; holding both past
-	# the roll window is a brace exactly as before.
+	# the roll window is a brace. Wind the brace immediately so it can become
+	# active at max(roll_window, brace_windup), not after the roll window.
 	if _left_held and _right_held:
 		_roll_first = Foot.RIGHT if foot == Foot.LEFT else Foot.LEFT
 		_roll_second = foot
 		_roll_left = get_effective_roll_window()
+		_start_brace_pending()
 		if _roll_left <= 0.0:
 			_roll_pending = false
-			begin_brace()
+			_cancel_hold_for_brace()
+			_maybe_activate_brace()
 		else:
 			_roll_pending = true
 		return
@@ -249,19 +256,30 @@ func release_foot(foot: int) -> void:
 		if foot == _roll_first:
 			_roll_pending = false
 			_roll_left = 0.0
+			_cancel_brace_for_roll()
 			_release_roll_first()
 			return
 		if foot == _roll_second:
 			# The second button was released first: no roll and no brace.
 			_roll_pending = false
 			_roll_left = 0.0
+			_cancel_brace_for_roll()
 			_refs.events.debug_refresh_requested.emit()
 			return
 
 	# After a brace, releasing one or both buttons must not turn into a step.
-	if _brace_active or _brace_windup_left > 0.0:
+	if _brace_active or _brace_pending or _brace_windup_left > 0.0:
 		if not _left_held and not _right_held:
 			_brace_active = false
+			_brace_pending = false
+			_brace_windup_done = false
+			_brace_windup_left = 0.0
+		elif _brace_pending or _brace_windup_left > 0.0:
+			# A pending brace needs both buttons; a release before activation
+			# cancels it rather than letting one held button brace alone.
+			_brace_active = false
+			_brace_pending = false
+			_brace_windup_done = false
 			_brace_windup_left = 0.0
 		_refs.events.debug_refresh_requested.emit()
 		return
@@ -280,7 +298,8 @@ func release_foot(foot: int) -> void:
 		elif not ignored and _main.get_state() == 0 \
 				and not _main.is_caught() and not _main.is_shrine_active() \
 				and _main.get_step_count() < Stairs.STEP_COUNT \
-				and not _brace_active and _brace_windup_left <= 0.0 \
+				and not _brace_active and not _brace_pending \
+				and _brace_windup_left <= 0.0 \
 				and not _roll_pending:
 			# The step ended between the press and this release, before the
 			# resolve pass could promote the held press into a normal hold.
@@ -306,18 +325,42 @@ func release_foot(foot: int) -> void:
 		return
 	_main.request_step(foot, held_for >= hold_needed)
 
-func begin_brace() -> void:
+func _start_brace_pending() -> void:
+	_brace_pending = true
+	_brace_windup_done = false
+	_brace_active = false
+	if _refs.upgrades.has_instant_brace():
+		_brace_active = true
+		_brace_pending = false
+		_brace_windup_done = true
+		_brace_windup_left = 0.0
+	else:
+		_brace_windup_left = brace_windup
+		if _brace_windup_left <= 0.0:
+			_brace_windup_done = true
+	_refs.events.debug_refresh_requested.emit()
+
+func _maybe_activate_brace() -> void:
+	if not _brace_pending or _brace_active:
+		return
+	if _brace_windup_done and not _roll_pending:
+		_brace_active = true
+		_brace_pending = false
+		_refs.events.debug_refresh_requested.emit()
+
+func _cancel_hold_for_brace() -> void:
+	if not _hold_active:
+		return
 	_hold_active = false
 	_hold_foot = -1
 	_hold_time = 0.0
-	_main.end_hold_cue()
+	_main.end_hold_cue(false)
+
+func _cancel_brace_for_roll() -> void:
+	_brace_active = false
+	_brace_pending = false
+	_brace_windup_done = false
 	_brace_windup_left = 0.0
-	if _refs.upgrades.has_instant_brace():
-		_brace_active = true
-	else:
-		_brace_active = false
-		_brace_windup_left = brace_windup
-	_refs.events.debug_refresh_requested.emit()
 
 func cancel_hold() -> void:
 	_lanes.cancel_recenter()
@@ -327,6 +370,8 @@ func cancel_hold() -> void:
 	_left_held = false
 	_right_held = false
 	_brace_active = false
+	_brace_pending = false
+	_brace_windup_done = false
 	_brace_windup_left = 0.0
 	_buffer_active = false
 	_buffer_foot = -1
@@ -343,7 +388,8 @@ func cancel_hold() -> void:
 func _start_hold(foot: int) -> void:
 	if _hold_active or _main.get_state() != 0:
 		return
-	if _brace_active or _brace_windup_left > 0.0 or _roll_pending:
+	if _brace_active or _brace_pending or _brace_windup_left > 0.0 \
+			or _roll_pending:
 		return
 	if _main.is_caught() or _main.is_shrine_active() \
 			or _main.get_step_count() >= Stairs.STEP_COUNT:
@@ -436,7 +482,8 @@ func _resolve_step_edges() -> void:
 	if _buffer_active:
 		if state == 2 or _main.is_caught() or _main.is_shrine_active() \
 				or _main.get_step_count() >= Stairs.STEP_COUNT \
-				or _brace_active or _brace_windup_left > 0.0 \
+				or _brace_active or _brace_pending \
+				or _brace_windup_left > 0.0 \
 				or _roll_pending:
 			_buffer_active = false
 			_buffer_foot = -1
