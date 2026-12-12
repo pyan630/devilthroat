@@ -247,7 +247,7 @@ shadow_blur = 1.0
 position = Vector3(0, 0, 0.2)
 
 [node name="Head" type="Node3D" parent="Player"]
-position = Vector3(0, 1.6, 0.4)
+position = Vector3(0, 1.6, 0.0)
 
 [node name="CameraBob" type="Node3D" parent="Player/Head"]
 
@@ -310,10 +310,10 @@ mirror_leg_names_after_rotation = false
 [node name="Model" parent="Player/Legs" instance=ExtResource("33_legs_model")]
 
 [node name="LeftKneePole" type="Node3D" parent="Player"]
-position = Vector3(-0.141143, 0.72, -0.6)
+position = Vector3(-0.141143, 1.5, -0.6)
 
 [node name="RightKneePole" type="Node3D" parent="Player"]
-position = Vector3(0.141143, 0.72, -0.6)
+position = Vector3(0.141143, 1.5, -0.6)
 
 [node name="Stamina" type="Node" parent="."]
 script = ExtResource("5_stamina")

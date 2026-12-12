@@ -25,8 +25,8 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 @export_group("Big-step feel")
 @export_range(0.05, 0.4, 0.01) var big_step_trailing_drag_time := 0.14
 @export_range(0.05, 0.4, 0.01) var charge_return_time := 0.16
-@export_range(0.0, 2.0, 0.05) var charge_lift_steps := 1.0
-@export_range(0.0, 2.0, 0.05) var charge_reach_steps := 0.5
+@export_range(0.0, 2.0, 0.05) var charge_lift_steps := 2.0
+@export_range(0.0, 2.0, 0.05) var charge_reach_steps := 2.0
 
 @export_group("Feet scale")
 ## Scales the boot and ankle together. The rest positions are lifted so the
@@ -118,8 +118,7 @@ func update_charge(progress: float, ease_strength: float) -> void:
 func set_charge_target_x(local_x: float) -> void:
 	if not _charge_active:
 		return
-	_charge_hover.x = clampf(local_x,
-		_charge_rest.x - 0.04, _charge_rest.x + 0.04)
+	_charge_hover.x = local_x
 
 ## Cancel the charge: smoothly lower the boot back to its original stair.
 func cancel_charge() -> void:
