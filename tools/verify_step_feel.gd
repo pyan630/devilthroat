@@ -58,11 +58,15 @@ func _ready() -> void:
 	targets.L = main.find_child("LeftAnkleTarget", true, false)
 	targets.R = main.find_child("RightAnkleTarget", true, false)
 	_read_rest_heights()
+	var hip0 := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("L_hip")).origin
+	_w("START hip height error (m)", absf(hip0.y - _surface(player.global_position.z) - HIP_HEIGHT), 0.02)
 	var mods := sk.get_children().filter(func(c): return c is SkeletonModifier3D)
 	mods.back().modification_processed.connect(_measure)
 	await _f(2)
 	live = false
 
+	phase = "start"
+	await _f(30)
 	for gap in [0.6, 0.4, 0.3, 0.2]:
 		await _rest(40)
 		for k in 6:
@@ -185,6 +189,9 @@ func _measure() -> void:
 		_w("penetration into stairs (m)", -minf(minf(hg, tg), 0.0), MAX_PEN)
 		if phase == "rest":
 			_w("sole to tread at rest (m)", maxf(absf(hg), absf(tg)), REST_TOL)
+		if phase == "start":
+			_w("START sole to tread, standing before any step (m)", maxf(absf(hg), absf(tg)), REST_TOL)
+			_w("START ankle to IK target, before any step (m)", _bone(s, "ankle").distance_to((targets[s] as Node3D).global_position), MAX_IK_ERR)
 		var touch := absf(hg) <= GROUND or absf(tg) <= GROUND
 		any_touch = any_touch or touch
 		var sole := _sole(s)
