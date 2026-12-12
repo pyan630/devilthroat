@@ -136,6 +136,7 @@ func update_charge(progress: float, ease_strength: float,
 		return
 	if progress <= delay_fraction:
 		return
+	_normal_active = false
 	var visual := clampf((progress - delay_fraction)
 		/ maxf(0.001, 1.0 - delay_fraction), 0.0, 1.0)
 	var eased := 1.0 - pow(1.0 - visual, maxf(0.1, ease_strength))
@@ -262,8 +263,8 @@ func _begin_normal_step(foot: int, duration: float, target_player: Vector3) -> v
 		_landing_world(1 - foot, target_player))
 	_lead_state = FState.SWING
 	_trail_state = FState.PLANTED
-	_lead_swing_time = duration * 0.45
-	_trail_swing_time = duration * 0.50
+	_lead_swing_time = duration * 0.50
+	_trail_swing_time = duration * 0.80
 	_trail_swing_elapsed = 0.0
 	_trail_start_xf = _trail_xf
 	_trail_toe_local = _left_toe_local if 1 - foot == Foot.LEFT else _right_toe_local
@@ -274,24 +275,23 @@ func _begin_normal_step(foot: int, duration: float, target_player: Vector3) -> v
 	trail_boot.global_transform = _trail_xf
 
 func _swing_xf(start: Transform3D, end: Transform3D, t: float) -> Transform3D:
-	var peak_y := maxf(start.origin.y, end.origin.y) + 0.05
+	var peak_y := maxf(start.origin.y, end.origin.y) + 0.12
 	var pos: Vector3
-	if t < 0.35:
-		var u := smoothstep(0.0, 1.0, t / 0.35)
+	if t < 0.40:
+		var u := smoothstep(0.0, 1.0, t / 0.40)
 		pos = Vector3(start.origin.x, lerpf(start.origin.y, peak_y, u),
 			start.origin.z)
-	elif t < 0.75:
-		var u := smoothstep(0.0, 1.0, (t - 0.35) / 0.40)
+	elif t < 0.80:
+		var u := smoothstep(0.0, 1.0, (t - 0.40) / 0.40)
 		pos = Vector3(lerpf(start.origin.x, end.origin.x, u), peak_y,
 			lerpf(start.origin.z, end.origin.z, u))
 	else:
-		var u := smoothstep(0.0, 1.0, (t - 0.75) / 0.25)
+		var u := smoothstep(0.0, 1.0, (t - 0.80) / 0.20)
 		pos = Vector3(end.origin.x, lerpf(peak_y, end.origin.y, u),
 			end.origin.z)
 	var q := start.basis.get_rotation_quaternion().slerp(
 		end.basis.get_rotation_quaternion(), smoothstep(0.0, 1.0, t))
 	return Transform3D(Basis(q), pos)
-
 func _update_normal(delta: float) -> void:
 	_normal_elapsed += delta
 	var lead_boot := _foot(_normal_lead)
@@ -304,8 +304,12 @@ func _update_normal(delta: float) -> void:
 			lead_boot.global_transform = _lead_land
 	elif _lead_state == FState.PLANTED:
 		lead_boot.global_transform = _lead_land
-	var peel_end := _normal_duration * 0.45
-	if _normal_elapsed < peel_end:
+	var peel_end := _normal_duration * 0.50
+	if _normal_elapsed >= _normal_duration \
+			and _trail_state != FState.SWING:
+		_trail_state = FState.PLANTED
+		trail_boot.global_transform = _trail_land
+	elif _normal_elapsed < peel_end or _lead_state != FState.PLANTED:
 		_trail_state = FState.PLANTED
 		trail_boot.global_transform = _trail_start_xf
 	else:
@@ -322,15 +326,14 @@ func _update_normal(delta: float) -> void:
 			_trail_state = FState.PLANTED
 			trail_boot.global_transform = _trail_land
 	if _normal_elapsed >= _normal_duration:
-		_normal_active = false
 		lead_boot.global_transform = _lead_land
-		trail_boot.global_transform = _trail_land
-		_trail_state = FState.PLANTED
+		_lead_state = FState.PLANTED
 
 ## Big step: high, long arc; the trailing boot stays planted while the body
 ## moves, then drags up to the stair below the leading boot.
 func play_big_step(foot: int, duration: float, arc_height: float,
 		reach: float, step_size: int) -> void:
+	_normal_active = false
 	if _charge_active and _charge_foot == foot:
 		_release_charge_big(foot, duration, step_size)
 		return
