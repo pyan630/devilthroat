@@ -22,6 +22,10 @@ extends Node3D
 var _skeleton: Skeleton3D
 var _left_foot: Node3D
 var _right_foot: Node3D
+var _left_target: Node3D
+var _right_target: Node3D
+var _ankle_height := 0.1
+var _leg_length := 1.292
 var _left_ik: TwoBoneIK3D
 var _right_ik: TwoBoneIK3D
 var _left_copy: CopyTransformModifier3D
@@ -37,8 +41,10 @@ func _ready() -> void:
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D
 	_left_foot = get_node_or_null(left_foot_path) as Node3D
 	_right_foot = get_node_or_null(right_foot_path) as Node3D
-	var left_target := get_node_or_null(left_target_path) as Node3D
-	var right_target := get_node_or_null(right_target_path) as Node3D
+	_left_target = get_node_or_null(left_target_path) as Node3D
+	_right_target = get_node_or_null(right_target_path) as Node3D
+	var left_target := _left_target
+	var right_target := _right_target
 	var left_pole := get_node_or_null(left_pole_path) as Node3D
 	var right_pole := get_node_or_null(right_pole_path) as Node3D
 	var left_foot := _left_foot
@@ -50,6 +56,7 @@ func _ready() -> void:
 		return
 	if mirror_leg_names_after_rotation:
 		_swap_leg_bone_names()
+	_lower_hips_and_place_targets()
 	_left_ik = _add_ik("LeftLegIK", "L_hip", "L_knee", "L_ankle",
 		left_target, left_pole)
 	_right_ik = _add_ik("RightLegIK", "R_hip", "R_knee", "R_ankle",
@@ -102,6 +109,53 @@ func _apply_turn_out_pose() -> void:
 		var local := parent_basis.inverse() * desired_skel
 		_skeleton.set_bone_pose_rotation(ai, local.get_rotation_quaternion())
 
+func _lower_hips_and_place_targets() -> void:
+	var player := get_parent() as Node3D
+	var model := _skeleton.get_parent() as Node3D
+	var hip_i := _skeleton.find_bone("L_hip")
+	var knee_i := _skeleton.find_bone("L_knee")
+	var ankle_i := _skeleton.find_bone("L_ankle")
+	var hip_world := _skeleton.global_transform \
+		* _skeleton.get_bone_global_rest(hip_i).origin
+	var knee_world := _skeleton.global_transform \
+		* _skeleton.get_bone_global_rest(knee_i).origin
+	var ankle_world := _skeleton.global_transform \
+		* _skeleton.get_bone_global_rest(ankle_i).origin
+	_leg_length = hip_world.distance_to(knee_world) \
+		+ knee_world.distance_to(ankle_world)
+	if model and player:
+		model.position.y -= hip_world.y - player.global_position.y - 1.25
+	var min_y := INF
+	for node in _skeleton.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		var box := mesh.get_aabb()
+		for corner in 8:
+			var point := box.position + Vector3(
+				box.size.x if corner & 1 else 0.0,
+				box.size.y if corner & 2 else 0.0,
+				box.size.z if corner & 4 else 0.0)
+			min_y = minf(min_y, (mesh.global_transform * point).y)
+	var ankle_now := _skeleton.global_transform \
+		* _skeleton.get_bone_global_rest(ankle_i).origin
+	if is_finite(min_y):
+		_ankle_height = ankle_now.y - min_y
+	if player and _left_target and _right_target:
+		_left_target.position.y = _ankle_height \
+			- (_left_foot.global_position.y - player.global_position.y)
+		_right_target.position.y = _ankle_height \
+			- (_right_foot.global_position.y - player.global_position.y)
+
+func get_ankle_height() -> float:
+	return _ankle_height
+
+func get_leg_length(side: String) -> float:
+	return _leg_length
+
+func get_hip_world(side: String) -> Vector3:
+	var i := _skeleton.find_bone(side + "_hip")
+	if i < 0:
+		return Vector3.ZERO
+	return _skeleton.global_transform * _skeleton.get_bone_global_rest(i).origin
 func _swap_leg_bone_names() -> void:
 	_swap_bone_pair("L_hip", "R_hip")
 	_swap_bone_pair("L_knee", "R_knee")
