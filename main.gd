@@ -250,6 +250,7 @@ func _on_bottom_restart() -> void:
 	stepping.reset_run_stats()
 	clock.reset()
 	obstacle_spawner.on_step_reached(0)
+	input.cancel_hold()
 	input.capture_mouse()
 	events.restarted.emit(false, 0)
 
@@ -264,6 +265,7 @@ func _on_checkpoint_restart(checkpoint: int) -> void:
 	stamina.reset_stamina()
 	darkness.reset_darkness()
 	obstacle_spawner.on_step_reached(checkpoint)
+	input.cancel_hold()
 	input.capture_mouse()
 	events.restarted.emit(true, checkpoint)
 
@@ -298,6 +300,20 @@ func get_state() -> int:
 
 func get_last_foot() -> int:
 	return stepping.get_last_foot() if stepping else -1
+
+func is_big_step() -> bool:
+	return stepping.is_big_step() if stepping else false
+
+func interrupt_step_now() -> bool:
+	return stepping.interrupt_step_now() if stepping else false
+
+func allow_any_foot_once() -> void:
+	if stepping:
+		stepping.allow_any_foot_once()
+
+func force_stumble(foot: int) -> void:
+	if stepping:
+		stepping.force_stumble(foot)
 
 func get_lane() -> int:
 	return lanes.get_current_lane()

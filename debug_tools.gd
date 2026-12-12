@@ -19,6 +19,7 @@ extends Node
 @export_node_path("Node") var feet_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var remains_path: NodePath
+@export_node_path("Node") var player_input_path: NodePath
 @export_node_path("Node") var features_panel_path: NodePath
 
 var _refs: GameRefs
@@ -32,6 +33,7 @@ var _darkness: Darkness
 var _feet: Feet
 var _hud: HudFeedback
 var _remains: RemainsManager
+var _player_input: PlayerInput
 var _features_panel: PanelContainer
 var _preset_select: OptionButton
 var _obstacle_select: OptionButton
@@ -55,6 +57,7 @@ func _ready() -> void:
 	_feet = get_node_or_null(feet_path) as Feet
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_remains = get_node_or_null(remains_path) as RemainsManager
+	_player_input = get_node_or_null(player_input_path) as PlayerInput
 	_features_panel = get_node_or_null(features_panel_path) as PanelContainer
 	_build_features_panel()
 	_refs.debug_panel.visible = false
@@ -400,6 +403,15 @@ func refresh(_a = null, _b = null) -> void:
 		Stairs.STEP_COUNT]
 	text += "Lane: %s\n" % _lanes.lane_name(_lanes.get_current_lane())
 	text += "Seed: %d\n" % run_seed
+	if _player_input and _stepping:
+		text += "Mash gap: %.2fs  Repeat: %.2fs  Roll: %.2fs  Rest: %.2fs\n" % [
+			_player_input.get_effective_mash_gap(),
+			_player_input.get_effective_mash_repeat_window(),
+			_player_input.get_effective_roll_window(),
+			_stepping.get_effective_rest_free_foot_time()]
+		text += "Mashes: %d warnings / %d stumbles\n" % [
+			_player_input.get_mash_warning_count(),
+			_player_input.get_mash_stumble_count()]
 	text += "Active items: %s" % items
 	if OS.is_debug_build():
 		text += "\n0: start"

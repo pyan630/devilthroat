@@ -22,6 +22,18 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return -1
 
+func is_big_step() -> bool:
+	return false
+
+func interrupt_step_now() -> bool:
+	return false
+
+func allow_any_foot_once() -> void:
+	pass
+
+func force_stumble(_foot: int) -> void:
+	pass
+
 func get_lane() -> int:
 	return 1
 

@@ -32,6 +32,10 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_range(0.0, 2.0, 0.01) var wet_normal_slip_interval := 0.5
 @export_range(0.1, 2.0, 0.01) var big_step_time_multiplier := 1.5
 
+@export_group("Input assist")
+## After this long without a step, either foot may step without a stumble.
+@export_range(0.0, 5.0, 0.05) var rest_free_foot_time := 1.5
+
 @export_group("Big step feel")
 @export_range(0.0, 0.8, 0.01) var big_step_foot_arc_height := 0.30
 @export_range(0.0, 1.5, 0.01) var big_step_foot_reach := 0.44
@@ -61,6 +65,9 @@ var _segments: SegmentManager
 
 var _step_count := 0
 var _last_foot := -1               # -1 = no step taken yet
+var _time_since_step := 999.0
+var _base_rest_free_foot_time := 1.5
+var _last_input_assist := true
 var _state := State.IDLE
 var _caught := false
 var _step_tween: Tween
@@ -71,7 +78,13 @@ var _big_charge_active := false
 var _stumble_count := 0
 var _hit_count := 0
 
+func _process(delta: float) -> void:
+	_sync_input_assist()
+	_time_since_step += delta
+
 func _ready() -> void:
+	_base_rest_free_foot_time = rest_free_foot_time
+	_sync_input_assist()
 	_refs = get_node_or_null(refs_path) as GameRefs
 	_main = get_node_or_null(main_path) as GameHost
 	_lanes = get_node_or_null(lanes_path) as Lanes
@@ -96,6 +109,46 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return _last_foot
 
+func is_big_step() -> bool:
+	return _is_big_step
+
+## Input assist: finish the current normal step immediately, snapping the
+## player, feet and camera to the landed position. The caller starts the new
+## step right after this returns true.
+func interrupt_step_now() -> bool:
+	if _state != State.STEPPING or _is_big_step:
+		return false
+	if _step_tween and _step_tween.is_valid():
+		_step_tween.kill()
+	_step_tween = null
+	_refs.player.position = _lanes.get_start_position() + Vector3(
+		_lanes.lane_offset(_lanes.get_current_lane()),
+		_step_count * Stairs.STEP_HEIGHT,
+		-_step_count * Stairs.STEP_DEPTH
+	)
+	_state = State.IDLE
+	_is_big_step = false
+	_stride_start = -1
+	_stride_end = -1
+	_camera_fx.prepare_for_restart()
+	_refs.feet.reset_feet()
+	_target_preview.hide()
+	_sync_fork()
+	_refresh_target_preview(false, false)
+	if _step_count >= Stairs.STEP_COUNT:
+		_refs.darkness.set_paused(true)
+	_refs.events.step_taken.emit(_step_count)
+	_refs.events.debug_refresh_requested.emit()
+	return true
+
+## Input assist: after a too-fast warning, either foot may start the next step.
+func allow_any_foot_once() -> void:
+	_last_foot = -1
+
+## Input assist: a repeated too-fast click is a full stumble with normal cost.
+func force_stumble(foot: int) -> void:
+	_stumble(foot)
+
 func is_holding_charge() -> bool:
 	return _big_charge_active
 
@@ -116,6 +169,16 @@ func set_caught(value: bool) -> void:
 
 func get_hold_needed() -> float:
 	return big_step_hold_time + _refs.upgrades.get_big_step_charge_bonus()
+
+func get_effective_rest_free_foot_time() -> float:
+	return rest_free_foot_time if Features.input_assist else 0.0
+
+func _sync_input_assist() -> void:
+	if Features.input_assist == _last_input_assist:
+		return
+	_last_input_assist = Features.input_assist
+	rest_free_foot_time = _base_rest_free_foot_time \
+		if _last_input_assist else 0.0
 
 func can_step() -> bool:
 	return _refs.stamina.can_step()
@@ -195,19 +258,24 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		_refs.feet.cancel_charge()
 		return
 
-	# Same foot twice in a row: stumble instead of climbing. With stumbles off,
-	# the press is simply ignored.
+	# Same foot twice in a row: stumble instead of climbing, unless the player
+	# has rested long enough for either foot to start again.
 	if foot == _last_foot:
-		if not Features.stumbles:
-			_refs.feet.cancel_charge()
+		var rest_free := get_effective_rest_free_foot_time()
+		if rest_free > 0.0 \
+				and _time_since_step >= rest_free:
+			_last_foot = -1
+		else:
+			if not Features.stumbles:
+				_refs.feet.cancel_charge()
+				return
+			# Sure Footing consumes a free stumble instead of locking input.
+			if _refs.upgrades.consume_sure_footing():
+				_refs.feet.cancel_charge()
+				_refs.events.debug_refresh_requested.emit()
+				return
+			_stumble(foot)
 			return
-		# Sure Footing consumes a free stumble instead of locking input.
-		if _refs.upgrades.consume_sure_footing():
-			_refs.feet.cancel_charge()
-			_refs.events.debug_refresh_requested.emit()
-			return
-		_stumble(foot)
-		return
 
 	var use_big_step := false
 	if wants_big_step:
@@ -294,6 +362,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	var free_step := _refs.upgrades.consume_adrenaline_steps(step_size)
 	if not free_step:
 		_refs.stamina.consume_step(stamina_multiplier)
+	_time_since_step = 0.0
 	for i in step_size:
 		_refs.darkness.on_step_taken()
 	var step_time: float = STEP_TIME * _refs.stamina.get_step_time_scale()

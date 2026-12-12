@@ -207,7 +207,7 @@ func end_hold_cue_pose() -> void:
 
 # --- Stumble / slip / hit -------------------------------------------------
 
-func play_stumble_wobble(foot: int) -> void:
+func play_stumble_wobble(foot: int, strength: float = 1.0) -> void:
 	if not Features.camera_effects:
 		return
 	# A quick side-to-side wobble with a small dip.
@@ -215,11 +215,13 @@ func play_stumble_wobble(foot: int) -> void:
 		_bob_tween.kill()
 
 	var direction := 1.0 if foot == 0 else -1.0
-	var angle := deg_to_rad(STUMBLE_WOBBLE_DEG) * direction
+	var scale := clampf(strength, 0.0, 1.0)
+	var angle := deg_to_rad(STUMBLE_WOBBLE_DEG) * direction * scale
 	_bob_tween = create_tween()
 	_bob_tween.set_trans(Tween.TRANS_SINE)
 	_bob_tween.tween_property(_camera_bob, "rotation:z", angle, 0.08)
-	_bob_tween.parallel().tween_property(_camera_bob, "position:y", -STEP_LIFT, 0.08)
+	_bob_tween.parallel().tween_property(_camera_bob, "position:y",
+		-STEP_LIFT * scale, 0.08)
 	_bob_tween.tween_property(_camera_bob, "rotation:z", -angle * 0.8, 0.1)
 	_bob_tween.parallel().tween_property(_camera_bob, "position:y", 0.0, 0.1)
 	_bob_tween.tween_property(_camera_bob, "rotation:z", angle * 0.5, 0.1)
