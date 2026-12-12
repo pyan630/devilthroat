@@ -1,48 +1,39 @@
-[gd_scene load_steps=45 format=3]
+[gd_scene format=3 uid="uid://candttyb876nu"]
 
-[ext_resource type="Script" path="res://main.gd" id="1_main"]
-[ext_resource type="Script" path="res://stairs.gd" id="2_stairs"]
-[ext_resource type="Script" path="res://feet.gd" id="3_feet"]
-[ext_resource type="Script" path="res://lighting.gd" id="4_lighting"]
-[ext_resource type="Script" path="res://stamina.gd" id="5_stamina"]
-[ext_resource type="Script" path="res://darkness.gd" id="6_darkness"]
-[ext_resource type="Shader" path="res://vignette.gdshader" id="7_vignette"]
-[ext_resource type="Script" path="res://upgrades.gd" id="8_upgrades"]
-[ext_resource type="Script" path="res://section_one.gd" id="9_section"]
-[ext_resource type="Script" path="res://shrine.gd" id="10_shrine"]
-[ext_resource type="Script" path="res://obstacle_spawner.gd" id="11_spawner"]
-[ext_resource type="Script" path="res://meter_bars.gd" id="12_meter"]
-[ext_resource type="Script" path="res://warning_curves.gd" id="13_warning_curves"]
-[ext_resource type="Script" path="res://game_refs.gd" id="14_refs"]
-[ext_resource type="Script" path="res://lanes.gd" id="15_lanes"]
-[ext_resource type="Script" path="res://camera_fx.gd" id="16_camera_fx"]
-[ext_resource type="Script" path="res://target_preview.gd" id="17_target_preview"]
-[ext_resource type="Script" path="res://hud_feedback.gd" id="18_hud_feedback"]
-[ext_resource type="Script" path="res://player_input.gd" id="19_player_input"]
-[ext_resource type="Script" path="res://stepping.gd" id="20_stepping"]
-[ext_resource type="Script" path="res://run_clock.gd" id="21_run_clock"]
-[ext_resource type="Script" path="res://debug_tools.gd" id="22_debug_tools"]
-[ext_resource type="Script" path="res://game_events.gd" id="23_game_events"]
-[ext_resource type="Script" path="res://biome_complete.gd" id="24_biome_complete"]
-[ext_resource type="Script" path="res://start_screen.gd" id="25_start_screen"]
-[ext_resource type="Script" path="res://fork_manager.gd" id="26_fork"]
-[ext_resource type="Script" path="res://trinket_manager.gd" id="27_trinket_manager"]
-[ext_resource type="Script" path="res://remains_manager.gd" id="28_remains"]
-[ext_resource type="Script" path="res://trinket_ui.gd" id="29_trinket_ui"]
-[ext_resource type="Script" path="res://whisper_manager.gd" id="30_whispers"]
-[ext_resource type="Script" path="res://segment_manager.gd" id="31_segments"]
-[ext_resource type="Script" path="res://hud_dimmer.gd" id="32_hud_dimmer"]
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
-bg_color = Color(0.02, 0.02, 0.03, 0.64)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
-content_margin_left = 12.0
-content_margin_top = 9.0
-content_margin_right = 12.0
-content_margin_bottom = 9.0
+[ext_resource type="Script" uid="uid://d0efchosqrlcr" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" uid="uid://wpdi5jpgmoo8" path="res://stairs.gd" id="2_stairs"]
+[ext_resource type="Script" uid="uid://6oeddcu8q7wm" path="res://feet.gd" id="3_feet"]
+[ext_resource type="Script" uid="uid://dv3drxiwcnr1x" path="res://lighting.gd" id="4_lighting"]
+[ext_resource type="Script" uid="uid://bp2lq313gfimb" path="res://stamina.gd" id="5_stamina"]
+[ext_resource type="Script" uid="uid://dlms67tpoypp5" path="res://darkness.gd" id="6_darkness"]
+[ext_resource type="Shader" uid="uid://dxkwiebjhmetc" path="res://vignette.gdshader" id="7_vignette"]
+[ext_resource type="Script" uid="uid://cf4h6ybatqf0w" path="res://upgrades.gd" id="8_upgrades"]
+[ext_resource type="Script" uid="uid://bph6l2rdvpl00" path="res://section_one.gd" id="9_section"]
+[ext_resource type="Script" uid="uid://bs50tu28e2x50" path="res://shrine.gd" id="10_shrine"]
+[ext_resource type="Script" uid="uid://v5k0bjcru60p" path="res://obstacle_spawner.gd" id="11_spawner"]
+[ext_resource type="Script" uid="uid://bswwekb5yq5lx" path="res://meter_bars.gd" id="12_meter"]
+[ext_resource type="Script" uid="uid://d1uhh55to1nvg" path="res://warning_curves.gd" id="13_warning_curves"]
+[ext_resource type="Script" uid="uid://cy1qxrsw46ak1" path="res://game_refs.gd" id="14_refs"]
+[ext_resource type="Script" uid="uid://dcs15qv1x8q5t" path="res://lanes.gd" id="15_lanes"]
+[ext_resource type="Script" uid="uid://v7ds7vxmuyli" path="res://camera_fx.gd" id="16_camera_fx"]
+[ext_resource type="Script" uid="uid://buybbwh7xmkw" path="res://target_preview.gd" id="17_target_preview"]
+[ext_resource type="Script" uid="uid://bwh2yykb5n1oj" path="res://hud_feedback.gd" id="18_hud_feedback"]
+[ext_resource type="Script" uid="uid://cfcdpwgl0jl2m" path="res://player_input.gd" id="19_player_input"]
+[ext_resource type="Script" uid="uid://cr60y2ea4y266" path="res://stepping.gd" id="20_stepping"]
+[ext_resource type="Script" uid="uid://jp560bmdwlx0" path="res://run_clock.gd" id="21_run_clock"]
+[ext_resource type="Script" uid="uid://c3bypu1ana0n5" path="res://debug_tools.gd" id="22_debug_tools"]
+[ext_resource type="Script" uid="uid://dhg8olcw6b8em" path="res://game_events.gd" id="23_game_events"]
+[ext_resource type="Script" uid="uid://baxgai8e7cff6" path="res://biome_complete.gd" id="24_biome_complete"]
+[ext_resource type="Script" uid="uid://cvu80gi7f28n" path="res://start_screen.gd" id="25_start_screen"]
+[ext_resource type="Script" uid="uid://cpv03c3lhfl2m" path="res://fork_manager.gd" id="26_fork"]
+[ext_resource type="Script" uid="uid://bs7x0hj31udap" path="res://trinket_manager.gd" id="27_trinket_manager"]
+[ext_resource type="Script" uid="uid://c4pd8jg6mhaxf" path="res://remains_manager.gd" id="28_remains"]
+[ext_resource type="Script" uid="uid://hfkcuutuitm1" path="res://trinket_ui.gd" id="29_trinket_ui"]
+[ext_resource type="Script" uid="uid://b10suoigwmulq" path="res://whisper_manager.gd" id="30_whispers"]
+[ext_resource type="Script" uid="uid://c7tstmbpkjaaj" path="res://segment_manager.gd" id="31_segments"]
+[ext_resource type="Script" uid="uid://dlrrmpa8aci0b" path="res://hud_dimmer.gd" id="32_hud_dimmer"]
+[ext_resource type="PackedScene" uid="uid://bi5fka5dlofja" path="res://art/legs/legs.fbx" id="33_legs_model"]
+[ext_resource type="Script" uid="uid://brslmar3w4be0" path="res://model_legs.gd" id="34_model_legs"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -77,20 +68,23 @@ size = Vector3(0.18, 0.11, 0.32)
 material = SubResource("StandardMaterial3D_boot")
 size = Vector3(0.14, 0.15, 0.15)
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_leg"]
-albedo_color = Color(0.26, 0.2, 0.15, 1)
-roughness = 0.92
-
-[sub_resource type="BoxMesh" id="BoxMesh_leg"]
-material = SubResource("StandardMaterial3D_leg")
-size = Vector3(0.15, 0.5, 0.18)
-
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_vignette"]
 shader = ExtResource("7_vignette")
 shader_parameter/darkness = 0.0
 shader_parameter/desaturation = 0.0
 shader_parameter/pulse = 0.0
 shader_parameter/stumble_pulse = 0.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
+content_margin_left = 12.0
+content_margin_top = 9.0
+content_margin_right = 12.0
+content_margin_bottom = 9.0
+bg_color = Color(0.02, 0.02, 0.03, 0.64)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_wind_bg"]
 bg_color = Color(0.05, 0.06, 0.07, 0.85)
@@ -106,10 +100,10 @@ corner_radius_top_right = 4
 corner_radius_bottom_right = 4
 corner_radius_bottom_left = 4
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" unique_id=1021310934]
 script = ExtResource("1_main")
 
-[node name="GameRefs" type="Node" parent="."]
+[node name="GameRefs" type="Node" parent="." unique_id=990318628]
 script = ExtResource("14_refs")
 player_path = NodePath("../Player")
 head_path = NodePath("../Player/Head")
@@ -142,35 +136,35 @@ reading_text_path = NodePath("../UI/ReadingPanel/Panel/Margin/Body")
 hud_path = NodePath("../HudFeedback")
 segments_path = NodePath("../SegmentManager")
 
-[node name="GameEvents" type="Node" parent="."]
+[node name="GameEvents" type="Node" parent="." unique_id=1057706354]
 script = ExtResource("23_game_events")
 
-[node name="Lanes" type="Node" parent="."]
+[node name="Lanes" type="Node" parent="." unique_id=71223387]
 script = ExtResource("15_lanes")
 refs_path = NodePath("../GameRefs")
 fork_path = NodePath("../ForkManager")
 
-[node name="CameraFx" type="Node" parent="."]
+[node name="CameraFx" type="Node" parent="." unique_id=1505418016]
 script = ExtResource("16_camera_fx")
 refs_path = NodePath("../GameRefs")
 
-[node name="TargetPreview" type="Node" parent="."]
+[node name="TargetPreview" type="Node" parent="." unique_id=517989848]
 script = ExtResource("17_target_preview")
 refs_path = NodePath("../GameRefs")
 lanes_path = NodePath("../Lanes")
 
-[node name="HudFeedback" type="Node" parent="."]
+[node name="HudFeedback" type="Node" parent="." unique_id=1534995113]
 script = ExtResource("18_hud_feedback")
 refs_path = NodePath("../GameRefs")
 
-[node name="PlayerInput" type="Node" parent="."]
+[node name="PlayerInput" type="Node" parent="." unique_id=313424749]
 script = ExtResource("19_player_input")
 refs_path = NodePath("../GameRefs")
 main_path = NodePath("..")
 lanes_path = NodePath("../Lanes")
 camera_fx_path = NodePath("../CameraFx")
 
-[node name="Stepping" type="Node" parent="."]
+[node name="Stepping" type="Node" parent="." unique_id=377252408]
 script = ExtResource("20_stepping")
 refs_path = NodePath("../GameRefs")
 main_path = NodePath("..")
@@ -182,10 +176,10 @@ shrine_path = NodePath("../Shrine")
 fork_path = NodePath("../ForkManager")
 segments_path = NodePath("../SegmentManager")
 
-[node name="RunClock" type="Node" parent="."]
+[node name="RunClock" type="Node" parent="." unique_id=985190356]
 script = ExtResource("21_run_clock")
 
-[node name="DebugTools" type="Node" parent="."]
+[node name="DebugTools" type="Node" parent="." unique_id=183733707]
 script = ExtResource("22_debug_tools")
 refs_path = NodePath("../GameRefs")
 stepping_path = NodePath("../Stepping")
@@ -201,137 +195,148 @@ remains_path = NodePath("../RemainsManager")
 player_input_path = NodePath("../PlayerInput")
 features_panel_path = NodePath("../UI/FeaturesPanel")
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=149373447]
 environment = SubResource("Environment_main")
 
-[node name="Floor" type="MeshInstance3D" parent="."]
-position = Vector3(0, -0.25, -100)
+[node name="Floor" type="MeshInstance3D" parent="." unique_id=1999722262]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25, -100)
 mesh = SubResource("BoxMesh_floor")
 
-[node name="Stairs" type="Node3D" parent="."]
+[node name="Stairs" type="Node3D" parent="." unique_id=2056264107]
 script = ExtResource("2_stairs")
 player_path = NodePath("../Player")
 
-[node name="Lighting" type="Node3D" parent="."]
+[node name="Lighting" type="Node3D" parent="." unique_id=1522020554]
 script = ExtResource("4_lighting")
 target_path = NodePath("../Player")
 spotlight_path = NodePath("Spotlight")
 world_environment_path = NodePath("../WorldEnvironment")
-follow_offset = Vector3(0, 3.2, -0.6)
-spot_range_m = 12.0
-spot_angle_deg = 36.0
-spot_tilt_deg = 38.0
-spot_energy = 6.0
-spot_edge_softness = 1.6
-spot_range_softness = 1.4
-fog_density = 0.02
-flicker_amount = 0.06
-flicker_speed = 0.8
 
-[node name="Spotlight" type="SpotLight3D" parent="Lighting"]
-position = Vector3(0, 3.2, -0.4)
-rotation = Vector3(-0.9076, 0, 0)
+[node name="Spotlight" type="SpotLight3D" parent="Lighting" unique_id=788993960]
+transform = Transform3D(1, 0, 0, 0, 0.6156388, 0.7880285, 0, -0.7880285, 0.6156388, 0, 3.2, -0.4)
 light_color = Color(1, 0.78, 0.58, 1)
 light_energy = 6.0
 light_volumetric_fog_energy = 2.5
-spot_range = 12.0
-spot_angle = 36.0
-spot_attenuation = 1.4
-spot_angle_attenuation = 1.6
 shadow_enabled = true
-shadow_blur = 1.0
+spot_range = 12.0
+spot_attenuation = 1.4
+spot_angle = 36.0
+spot_angle_attenuation = 1.6
 
-[node name="Player" type="Node3D" parent="."]
-position = Vector3(0, 0, 0.2)
+[node name="Player" type="Node3D" parent="." unique_id=1336357852]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.2)
 
-[node name="Head" type="Node3D" parent="Player"]
-position = Vector3(0, 1.6, 0.4)
+[node name="Head" type="Node3D" parent="Player" unique_id=2146913677]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 
-[node name="CameraBob" type="Node3D" parent="Player/Head"]
+[node name="CameraBob" type="Node3D" parent="Player/Head" unique_id=705403355]
 
-[node name="Camera" type="Camera3D" parent="Player/Head/CameraBob"]
+[node name="Camera" type="Camera3D" parent="Player/Head/CameraBob" unique_id=946018799]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15048778, -0.054445684)
 current = true
-fov = 75.0
-near = 0.05
+fov = 90.0
 far = 500.0
 
-[node name="Feet" type="Node3D" parent="Player"]
+[node name="Feet" type="Node3D" parent="Player" unique_id=943017263]
 script = ExtResource("3_feet")
 feet_scale = 1.2
 forward_offset = 0.0
+model_legs_path = NodePath("../Legs")
 
-[node name="LeftFoot" type="MeshInstance3D" parent="Player/Feet"]
-position = Vector3(-0.15, 0.05, -0.02)
-rotation = Vector3(0, 0.10472, 0)
+[node name="LeftFoot" type="MeshInstance3D" parent="Player/Feet" unique_id=876834734]
+transform = Transform3D(0.99452186, 0, 0.1045287, 0, 1, 0, -0.1045287, 0, 0.99452186, -0.15, 0.05, -0.02)
 mesh = SubResource("BoxMesh_boot")
 
-[node name="Ankle" type="MeshInstance3D" parent="Player/Feet/LeftFoot"]
-position = Vector3(0, 0.12, 0.08)
+[node name="Ankle" type="MeshInstance3D" parent="Player/Feet/LeftFoot" unique_id=362569214]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0.08)
 mesh = SubResource("BoxMesh_ankle")
 
-[node name="RightFoot" type="MeshInstance3D" parent="Player/Feet"]
-position = Vector3(0.15, 0.05, 0.02)
-rotation = Vector3(0, -0.10472, 0)
+[node name="LeftAnkleTarget" type="Node3D" parent="Player/Feet/LeftFoot" unique_id=16092211]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0.08)
+
+[node name="RightFoot" type="MeshInstance3D" parent="Player/Feet" unique_id=863733617]
+transform = Transform3D(0.99452186, 0, -0.1045287, 0, 1, 0, 0.1045287, 0, 0.99452186, 0.15, 0.05, 0.02)
 mesh = SubResource("BoxMesh_boot")
 
-[node name="Ankle" type="MeshInstance3D" parent="Player/Feet/RightFoot"]
-position = Vector3(0, 0.12, 0.08)
+[node name="Ankle" type="MeshInstance3D" parent="Player/Feet/RightFoot" unique_id=1598106452]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0.08)
 mesh = SubResource("BoxMesh_ankle")
 
-[node name="LegFill" type="OmniLight3D" parent="Player/Feet"]
-position = Vector3(0, 0.85, 0.18)
+[node name="RightAnkleTarget" type="Node3D" parent="Player/Feet/RightFoot" unique_id=818435996]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.12, 0.08)
+
+[node name="LegFill" type="OmniLight3D" parent="Player/Feet" unique_id=1568022613]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.9792142, -0.22228332)
 light_color = Color(1, 0.72, 0.5, 1)
 light_energy = 0.7
 light_volumetric_fog_energy = 0.2
 omni_range = 2.0
-shadow_enabled = false
 
-[node name="Stamina" type="Node" parent="."]
+[node name="Legs" type="Node3D" parent="Player" unique_id=1780508326]
+script = ExtResource("34_model_legs")
+skeleton_path = NodePath("Model/Skeleton3D")
+left_foot_path = NodePath("../Feet/LeftFoot")
+right_foot_path = NodePath("../Feet/RightFoot")
+left_target_path = NodePath("../Feet/LeftFoot/LeftAnkleTarget")
+right_target_path = NodePath("../Feet/RightFoot/RightAnkleTarget")
+left_pole_path = NodePath("../LeftKneePole")
+right_pole_path = NodePath("../RightKneePole")
+
+[node name="Model" parent="Player/Legs" unique_id=1132879491 instance=ExtResource("33_legs_model")]
+
+[node name="LeftKneePole" type="Node3D" parent="Player" unique_id=281928689]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.20386, 1.5, -0.59671)
+
+[node name="RightKneePole" type="Node3D" parent="Player" unique_id=1108504538]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.20386, 1.5, -0.59671)
+
+[node name="Stamina" type="Node" parent="." unique_id=618383256]
 script = ExtResource("5_stamina")
+breath_player_path = NodePath("BreathPlayer")
 stamina_bar_path = NodePath("../UI/StaminaBar")
 debug_panel_path = NodePath("../UI/DebugPanel")
-breath_player_path = NodePath("BreathPlayer")
 
-[node name="BreathPlayer" type="AudioStreamPlayer" parent="Stamina"]
+[node name="BreathPlayer" type="AudioStreamPlayer" parent="Stamina" unique_id=1475425127]
 volume_db = -80.0
 
-[node name="DarknessLayer" type="CanvasLayer" parent="."]
-layer = 1
+[node name="DarknessLayer" type="CanvasLayer" parent="." unique_id=133283925]
 script = ExtResource("6_darkness")
+dread_player_path = NodePath("DreadPlayer")
 debug_label_path = NodePath("../UI/DarknessLabel")
 debug_panel_path = NodePath("../UI/DebugPanel")
 caught_ui_path = NodePath("../CaughtLayer/CaughtUI")
-dread_player_path = NodePath("DreadPlayer")
 
-[node name="Vignette" type="ColorRect" parent="DarknessLayer"]
+[node name="Vignette" type="ColorRect" parent="DarknessLayer" unique_id=1033990813]
 material = SubResource("ShaderMaterial_vignette")
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(1, 1, 1, 1)
 
-[node name="DreadPlayer" type="AudioStreamPlayer" parent="DarknessLayer"]
+[node name="DreadPlayer" type="AudioStreamPlayer" parent="DarknessLayer" unique_id=333050053]
 volume_db = -80.0
 
-[node name="CaughtLayer" type="CanvasLayer" parent="."]
+[node name="CaughtLayer" type="CanvasLayer" parent="." unique_id=751546053]
 layer = 4
 
-[node name="CaughtUI" type="Control" parent="CaughtLayer"]
+[node name="CaughtUI" type="Control" parent="CaughtLayer" unique_id=297212770]
 visible = false
+layout_mode = 3
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="CaughtLabel" type="Label" parent="CaughtLayer/CaughtUI"]
-anchor_right = 1.0
+[node name="CaughtLabel" type="Label" parent="CaughtLayer/CaughtUI" unique_id=1810987986]
+layout_mode = 0
 anchor_top = 0.38
+anchor_right = 1.0
 anchor_bottom = 0.5
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.85, 0.1, 0.08, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 10
@@ -340,12 +345,12 @@ text = "CAUGHT"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="CaughtHint" type="Label" parent="CaughtLayer/CaughtUI"]
-anchor_right = 1.0
+[node name="CaughtHint" type="Label" parent="CaughtLayer/CaughtUI" unique_id=228902591]
+layout_mode = 0
 anchor_top = 0.52
+anchor_right = 1.0
 anchor_bottom = 0.6
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.92, 0.86, 0.78, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
@@ -354,12 +359,12 @@ text = "Press any step button to restart"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="TrinketManager" type="Node" parent="."]
+[node name="TrinketManager" type="Node" parent="." unique_id=1470184712]
 script = ExtResource("27_trinket_manager")
 hud_path = NodePath("../HudFeedback")
 darkness_path = NodePath("../DarknessLayer")
 
-[node name="Upgrades" type="Node" parent="."]
+[node name="Upgrades" type="Node" parent="." unique_id=1904041912]
 script = ExtResource("8_upgrades")
 stamina_path = NodePath("../Stamina")
 darkness_path = NodePath("../DarknessLayer")
@@ -367,17 +372,17 @@ lighting_path = NodePath("../Lighting")
 debug_label_path = NodePath("../UI/ItemsLabel")
 trinkets_path = NodePath("../TrinketManager")
 
-[node name="SectionOne" type="Node3D" parent="."]
+[node name="SectionOne" type="Node3D" parent="." unique_id=1734439993]
 script = ExtResource("9_section")
 main_path = NodePath("..")
 refs_path = NodePath("../GameRefs")
 
-[node name="Shrine" type="Node3D" parent="."]
+[node name="Shrine" type="Node3D" parent="." unique_id=315455209]
 script = ExtResource("10_shrine")
 refs_path = NodePath("../GameRefs")
 camera_fx_path = NodePath("../CameraFx")
 
-[node name="ForkManager" type="Node3D" parent="."]
+[node name="ForkManager" type="Node3D" parent="." unique_id=1045713536]
 script = ExtResource("26_fork")
 refs_path = NodePath("../GameRefs")
 stairs_path = NodePath("../Stairs")
@@ -387,16 +392,15 @@ upgrades_path = NodePath("../Upgrades")
 events_path = NodePath("../GameEvents")
 hud_path = NodePath("../HudFeedback")
 
-[node name="ObstacleSpawner" type="Node" parent="."]
+[node name="ObstacleSpawner" type="Node" parent="." unique_id=510742061]
 script = ExtResource("11_spawner")
-enabled = true
 main_path = NodePath("..")
 refs_path = NodePath("../GameRefs")
 section_path = NodePath("../SectionOne")
 shrine_path = NodePath("../Shrine")
 segments_path = NodePath("../SegmentManager")
 
-[node name="RemainsManager" type="Node3D" parent="."]
+[node name="RemainsManager" type="Node3D" parent="." unique_id=84027286]
 script = ExtResource("28_remains")
 main_path = NodePath("..")
 refs_path = NodePath("../GameRefs")
@@ -410,7 +414,7 @@ trinkets_path = NodePath("../TrinketManager")
 hud_path = NodePath("../HudFeedback")
 segments_path = NodePath("../SegmentManager")
 
-[node name="SegmentManager" type="Node3D" parent="."]
+[node name="SegmentManager" type="Node3D" parent="." unique_id=21305553]
 script = ExtResource("31_segments")
 refs_path = NodePath("../GameRefs")
 stairs_path = NodePath("../Stairs")
@@ -422,10 +426,10 @@ remains_path = NodePath("../RemainsManager")
 lanes_path = NodePath("../Lanes")
 hud_path = NodePath("../HudFeedback")
 
-[node name="UI" type="CanvasLayer" parent="."]
+[node name="UI" type="CanvasLayer" parent="." unique_id=927844660]
 layer = 2
 
-[node name="DebugPanel" type="PanelContainer" parent="UI"]
+[node name="DebugPanel" type="PanelContainer" parent="UI" unique_id=964821674]
 offset_left = 16.0
 offset_top = 16.0
 offset_right = 640.0
@@ -433,13 +437,12 @@ offset_bottom = 160.0
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_debug_panel")
 
-[node name="DebugLabel" type="Label" parent="UI/DebugPanel"]
+[node name="DebugLabel" type="Label" parent="UI/DebugPanel" unique_id=1061486927]
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.9, 0.92, 0.95, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
-theme_override_constants/outline_size = 3
 theme_override_constants/line_spacing = 2
+theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 13
 text = "Step: 0 / 1000
 Lane: CENTER
@@ -447,7 +450,8 @@ Seed: 0
 Active items: none
 Teleport: 0 start | 1-9 shrine -3 | Shift+1-5 shrine 10-14 -3 | PgUp step 997"
 
-[node name="ControlsLabel" type="Label" parent="UI"]
+[node name="ControlsLabel" type="Label" parent="UI" unique_id=1418136107]
+anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
@@ -455,7 +459,6 @@ offset_top = -48.0
 offset_right = 900.0
 offset_bottom = -12.0
 grow_vertical = 0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
@@ -463,7 +466,9 @@ theme_override_font_sizes/font_size = 12
 text = "Left mouse / L1 = left foot   |   Right mouse / R1 = right foot
 Mouse = look   |   Esc = pause   |   Click = recapture"
 
-[node name="MeterBars" type="Control" parent="UI"]
+[node name="MeterBars" type="Control" parent="UI" unique_id=542092500]
+layout_mode = 3
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
@@ -476,7 +481,9 @@ events_path = NodePath("../../GameEvents")
 stamina_path = NodePath("../../Stamina")
 darkness_path = NodePath("../../DarknessLayer")
 
-[node name="TrinketUI" type="Control" parent="UI"]
+[node name="TrinketUI" type="Control" parent="UI" unique_id=1135122440]
+layout_mode = 3
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
@@ -489,7 +496,8 @@ trinkets_path = NodePath("../../TrinketManager")
 effect_label_path = NodePath("../TrinketEffect")
 upgrades_path = NodePath("../../Upgrades")
 
-[node name="TrinketEffect" type="Label" parent="UI"]
+[node name="TrinketEffect" type="Label" parent="UI" unique_id=774139219]
+anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
 anchor_right = 1.0
@@ -500,7 +508,6 @@ offset_right = -20.0
 offset_bottom = -166.0
 grow_horizontal = 0
 grow_vertical = 0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.8, 0.82, 0.8, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
@@ -510,17 +517,17 @@ horizontal_alignment = 2
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="WhisperText" type="Label" parent="UI"]
+[node name="WhisperText" type="Label" parent="UI" unique_id=1188456901]
 visible = false
+anchors_preset = -1
 anchor_left = 0.5
-anchor_top = 0.70
+anchor_top = 0.7
 anchor_right = 0.5
 anchor_bottom = 0.84
 offset_left = -480.0
 offset_right = 480.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.72, 0.38, 1, 0.78)
 theme_override_colors/font_outline_color = Color(0.05, 0.02, 0.08, 0.9)
 theme_override_constants/outline_size = 6
@@ -529,8 +536,9 @@ horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="ClimberNote" type="Label" parent="UI"]
+[node name="ClimberNote" type="Label" parent="UI" unique_id=1297244266]
 visible = false
+anchors_preset = 7
 anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
@@ -541,18 +549,17 @@ offset_right = 420.0
 offset_bottom = -110.0
 grow_horizontal = 2
 grow_vertical = 0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.82, 0.88, 0.9, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 5
 theme_override_font_sizes/font_size = 19
-text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 2
 
-[node name="StaminaLabel" type="Label" parent="UI"]
+[node name="StaminaLabel" type="Label" parent="UI" unique_id=681622334]
 visible = false
+anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -270.0
@@ -560,7 +567,6 @@ offset_top = 16.0
 offset_right = -16.0
 offset_bottom = 38.0
 grow_horizontal = 0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
@@ -568,8 +574,9 @@ theme_override_font_sizes/font_size = 15
 text = "STAMINA"
 horizontal_alignment = 2
 
-[node name="StaminaBar" type="ProgressBar" parent="UI"]
+[node name="StaminaBar" type="ProgressBar" parent="UI" unique_id=1397599551]
 visible = false
+anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -270.0
@@ -578,13 +585,12 @@ offset_right = -16.0
 offset_bottom = 62.0
 grow_horizontal = 0
 mouse_filter = 2
-max_value = 100.0
-value = 100.0
-show_percentage = true
 theme_override_font_sizes/font_size = 14
+value = 100.0
 
-[node name="DarknessLabel" type="Label" parent="UI"]
+[node name="DarknessLabel" type="Label" parent="UI" unique_id=1663864832]
 visible = false
+anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -270.0
@@ -592,7 +598,6 @@ offset_top = 68.0
 offset_right = -16.0
 offset_bottom = 92.0
 grow_horizontal = 0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
@@ -600,23 +605,25 @@ theme_override_font_sizes/font_size = 15
 text = "Darkness: 0.00"
 horizontal_alignment = 2
 
-[node name="ItemsLabel" type="Label" parent="UI"]
+[node name="ItemsLabel" type="Label" parent="UI" unique_id=903350269]
 visible = false
+anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 16.0
 offset_top = -38.0
 offset_right = 1000.0
 offset_bottom = -12.0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.95, 0.8, 0.55, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 14
 text = "Items: none"
 
-[node name="WarningCurves" type="Control" parent="UI"]
+[node name="WarningCurves" type="Control" parent="UI" unique_id=290062844]
 z_index = 5
+layout_mode = 3
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
@@ -624,18 +631,21 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("13_warning_curves")
 
-[node name="ShrineUI" type="Control" parent="UI"]
+[node name="ShrineUI" type="Control" parent="UI" unique_id=252739980]
 visible = false
+layout_mode = 3
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Panel" type="ColorRect" parent="UI/ShrineUI"]
+[node name="Panel" type="ColorRect" parent="UI/ShrineUI" unique_id=2048189794]
+layout_mode = 0
 anchor_left = 0.5
-anchor_right = 0.5
 anchor_top = 0.55
+anchor_right = 0.5
 anchor_bottom = 0.93
 offset_left = -480.0
 offset_right = 480.0
@@ -644,18 +654,19 @@ grow_vertical = 2
 mouse_filter = 2
 color = Color(0.02, 0.02, 0.035, 0.94)
 
-[node name="Choices" type="Control" parent="UI/ShrineUI/Panel"]
+[node name="Choices" type="Control" parent="UI/ShrineUI/Panel" unique_id=953322265]
+anchors_preset = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Title" type="Label" parent="UI/ShrineUI/Panel/Choices"]
+[node name="Title" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=339704322]
+layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 0.16
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.82, 0.55, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
@@ -664,12 +675,12 @@ text = "SHRINE - CHOOSE ONE"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="LeftHint" type="Label" parent="UI/ShrineUI/Panel/Choices"]
-anchor_right = 0.5
+[node name="LeftHint" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=7399038]
+layout_mode = 0
 anchor_top = 0.18
+anchor_right = 0.5
 anchor_bottom = 0.3
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.9, 0.65, 0.4, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
@@ -678,43 +689,42 @@ text = "LEFT CLICK / L1"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="LeftName" type="Label" parent="UI/ShrineUI/Panel/Choices"]
-anchor_right = 0.5
+[node name="LeftName" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=554982751]
+layout_mode = 0
 anchor_top = 0.3
+anchor_right = 0.5
 anchor_bottom = 0.44
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 26
-text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="LeftDesc" type="Label" parent="UI/ShrineUI/Panel/Choices"]
-anchor_right = 0.5
+[node name="LeftDesc" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=199537414]
+layout_mode = 0
 anchor_top = 0.45
+anchor_right = 0.5
 anchor_bottom = 0.86
 offset_left = 24.0
 offset_right = -12.0
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.82, 0.82, 0.8, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 14
-autowrap_mode = 3
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
 
-[node name="RightHint" type="Label" parent="UI/ShrineUI/Panel/Choices"]
+[node name="RightHint" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=1917685837]
+layout_mode = 0
 anchor_left = 0.5
-anchor_right = 1.0
 anchor_top = 0.18
+anchor_right = 1.0
 anchor_bottom = 0.3
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.9, 0.65, 0.4, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
@@ -723,40 +733,40 @@ text = "RIGHT CLICK / R1"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="RightName" type="Label" parent="UI/ShrineUI/Panel/Choices"]
+[node name="RightName" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=513795707]
+layout_mode = 0
 anchor_left = 0.5
-anchor_right = 1.0
 anchor_top = 0.3
+anchor_right = 1.0
 anchor_bottom = 0.44
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 26
-text = ""
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="RightDesc" type="Label" parent="UI/ShrineUI/Panel/Choices"]
+[node name="RightDesc" type="Label" parent="UI/ShrineUI/Panel/Choices" unique_id=1524707642]
+layout_mode = 0
 anchor_left = 0.5
-anchor_right = 1.0
 anchor_top = 0.45
+anchor_right = 1.0
 anchor_bottom = 0.86
 offset_left = 12.0
 offset_right = -24.0
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.82, 0.82, 0.8, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 14
-autowrap_mode = 3
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
 
-[node name="Confirmation" type="Label" parent="UI/ShrineUI/Panel"]
+[node name="Confirmation" type="Label" parent="UI/ShrineUI/Panel" unique_id=717579007]
 visible = false
+layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 30.0
@@ -765,17 +775,17 @@ offset_right = -30.0
 offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.85, 0.6, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 20
-autowrap_mode = 3
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
 
-[node name="WindNotice" type="Label" parent="UI"]
+[node name="WindNotice" type="Label" parent="UI" unique_id=303201663]
 visible = false
+anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
@@ -786,7 +796,6 @@ offset_right = 350.0
 offset_bottom = 35.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 8
@@ -795,8 +804,9 @@ text = "BRACE! Hold both buttons"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="WindTimer" type="ProgressBar" parent="UI"]
+[node name="WindTimer" type="ProgressBar" parent="UI" unique_id=322983381]
 visible = false
+anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
@@ -808,14 +818,14 @@ offset_bottom = 54.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-max_value = 100.0
-value = 100.0
-show_percentage = false
 theme_override_styles/background = SubResource("StyleBoxFlat_wind_bg")
 theme_override_styles/fill = SubResource("StyleBoxFlat_wind_fill")
+value = 100.0
+show_percentage = false
 
-[node name="SlipText" type="Label" parent="UI"]
+[node name="SlipText" type="Label" parent="UI" unique_id=373869913]
 visible = false
+anchors_preset = 8
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
@@ -826,7 +836,6 @@ offset_right = 180.0
 offset_bottom = 40.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.38, 0.18, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 8
@@ -835,8 +844,9 @@ text = "SLIP!"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="TeleportText" type="Label" parent="UI"]
+[node name="TeleportText" type="Label" parent="UI" unique_id=1191179190]
 visible = false
+anchors_preset = -1
 anchor_left = 0.5
 anchor_top = 0.34
 anchor_right = 0.5
@@ -845,7 +855,6 @@ offset_left = -420.0
 offset_right = 420.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.65, 0.92, 1, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
@@ -854,8 +863,9 @@ text = "Teleported"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="TreasureNotice" type="Control" parent="UI"]
+[node name="TreasureNotice" type="Control" parent="UI" unique_id=468730779]
 visible = false
+layout_mode = 3
 anchor_left = 0.5
 anchor_top = 0.42
 anchor_right = 0.5
@@ -868,11 +878,11 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Title" type="Label" parent="UI/TreasureNotice"]
+[node name="Title" type="Label" parent="UI/TreasureNotice" unique_id=2031428071]
+layout_mode = 0
 anchor_right = 1.0
 offset_bottom = 48.0
 grow_horizontal = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(1, 0.78, 0.35, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 6
@@ -881,31 +891,34 @@ text = "Found:"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="Description" type="Label" parent="UI/TreasureNotice"]
+[node name="Description" type="Label" parent="UI/TreasureNotice" unique_id=138488313]
+layout_mode = 0
 anchor_top = 0.44
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_top = 2.0
 grow_horizontal = 2
 grow_vertical = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.92, 0.9, 0.84, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 18
-autowrap_mode = 3
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
 
-[node name="ReadingPanel" type="Control" parent="UI"]
+[node name="ReadingPanel" type="Control" parent="UI" unique_id=553398170]
 visible = false
+layout_mode = 3
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Panel" type="PanelContainer" parent="UI/ReadingPanel"]
+[node name="Panel" type="PanelContainer" parent="UI/ReadingPanel" unique_id=1505718275]
+layout_mode = 0
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
@@ -919,7 +932,7 @@ grow_vertical = 2
 mouse_filter = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_debug_panel")
 
-[node name="Margin" type="MarginContainer" parent="UI/ReadingPanel/Panel"]
+[node name="Margin" type="MarginContainer" parent="UI/ReadingPanel/Panel" unique_id=1201342771]
 layout_mode = 2
 mouse_filter = 2
 theme_override_constants/margin_left = 30
@@ -927,19 +940,17 @@ theme_override_constants/margin_top = 24
 theme_override_constants/margin_right = 30
 theme_override_constants/margin_bottom = 24
 
-[node name="Body" type="Label" parent="UI/ReadingPanel/Panel/Margin"]
+[node name="Body" type="Label" parent="UI/ReadingPanel/Panel/Margin" unique_id=1232826154]
 layout_mode = 2
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.9, 0.86, 0.76, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 22
-text = ""
-autowrap_mode = 2
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 2
 
-[node name="FeaturesPanel" type="PanelContainer" parent="UI"]
+[node name="FeaturesPanel" type="PanelContainer" parent="UI" unique_id=223901043]
 visible = false
 offset_left = 16.0
 offset_top = 240.0
@@ -948,14 +959,14 @@ offset_bottom = 760.0
 mouse_filter = 1
 theme_override_styles/panel = SubResource("StyleBoxFlat_debug_panel")
 
-[node name="Box" type="VBoxContainer" parent="UI/FeaturesPanel"]
+[node name="Box" type="VBoxContainer" parent="UI/FeaturesPanel" unique_id=1958051422]
 layout_mode = 2
-mouse_filter = 1
 theme_override_constants/separation = 4
 
-[node name="CaughtDim" type="ColorRect" parent="UI"]
+[node name="CaughtDim" type="ColorRect" parent="UI" unique_id=788225594]
 visible = false
 z_index = 20
+anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
@@ -965,7 +976,7 @@ color = Color(0, 0, 0, 0)
 script = ExtResource("32_hud_dimmer")
 refs_path = NodePath("../../GameRefs")
 
-[node name="WhisperManager" type="Node" parent="."]
+[node name="WhisperManager" type="Node" parent="." unique_id=1197978512]
 script = ExtResource("30_whispers")
 refs_path = NodePath("../GameRefs")
 spawner_path = NodePath("../ObstacleSpawner")
@@ -980,10 +991,10 @@ biome_complete_path = NodePath("../BiomeComplete")
 hud_path = NodePath("../HudFeedback")
 text_path = NodePath("../UI/WhisperText")
 
-[node name="BiomeComplete" type="CanvasLayer" parent="."]
+[node name="BiomeComplete" type="CanvasLayer" parent="." unique_id=898498284]
 layer = 3
 script = ExtResource("24_biome_complete")
 
-[node name="StartScreen" type="CanvasLayer" parent="."]
+[node name="StartScreen" type="CanvasLayer" parent="." unique_id=66228066]
 layer = 4
 script = ExtResource("25_start_screen")

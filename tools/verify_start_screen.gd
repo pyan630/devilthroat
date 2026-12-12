@@ -35,13 +35,13 @@ func _ready() -> void:
 		"clock running")
 	var panel := _main.get_node("UI/DebugPanel") as Control
 	var panel_before := panel.visible
-	var f3 := InputEventKey.new()
-	f3.keycode = KEY_F3
-	f3.physical_keycode = KEY_F3
-	f3.pressed = true
-	_main.call("_unhandled_input", f3)
-	_expect(panel.visible != panel_before, "debug F3 did not work on title")
-	_main.call("_unhandled_input", f3)
+	var menu_key := InputEventKey.new()
+	menu_key.keycode = KEY_ENTER
+	menu_key.physical_keycode = KEY_ENTER
+	menu_key.pressed = true
+	_main.call("_unhandled_input", menu_key)
+	_expect(panel.visible != panel_before, "debug menu did not work on title")
+	_main.call("_unhandled_input", menu_key)
 	for obstacle in _section.call("get_fixed_obstacles"):
 		_expect(obstacle.process_mode == Node.PROCESS_MODE_DISABLED,
 			"obstacle running")

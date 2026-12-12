@@ -486,6 +486,8 @@ func _check_debug_enter() -> void:
 		"second Enter was not handled")
 	_expect(panel.visible, "Enter did not show the debug panel again")
 	panel.visible = false
+	if bool(_debug.call("_debug_menu_open")):
+		_debug.call("toggle_debug_menu")
 
 # --- Finish ---------------------------------------------------------------
 

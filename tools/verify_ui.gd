@@ -154,14 +154,10 @@ func _check_restore() -> void:
 		"checkpoint restore did not restore the trinket UI")
 
 func _check_caught() -> void:
-	# Keep both groups visible and open the debug panel, then catch the player.
+	# Keep both groups visible, but do not pause for the caught animation.
 	_expect(_debug_panel.visible == false, "debug panel not hidden pre-caught")
-	var enter := InputEventKey.new()
-	enter.keycode = KEY_ENTER
-	enter.physical_keycode = KEY_ENTER
-	enter.pressed = true
-	_debug.call("handle_event", enter)
-	_expect(_debug_panel.visible, "could not open debug panel for caught test")
+	_debug_panel.visible = true
+	_expect(_debug_panel.visible, "could not show debug panel for caught test")
 	_darkness.call("_set_caught")
 	await _wait(40)
 	_expect(_dim.visible, "caught HUD dim is not visible")

@@ -161,8 +161,8 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 	var expected := Vector3(
 		0.0, hover_y, rest.z - 2.0 * STEP_DEPTH)
 	var final_error := (final - expected).length()
-	print("charge %s: min_move=%.4f path_error=%.4f final_error=%.4f"
-		% [label, min_move, max_path_error, final_error])
+	print("charge %s: min_move=%.4f path_error=%.4f final_error=%.4f final=%s expected=%s hover_y=%.3f"
+		% [label, min_move, max_path_error, final_error, str(final), str(expected), hover_y])
 	if min_move < 0.002:
 		_charge_fail = true
 		_fail("charge %s: stalled before full progress" % label)

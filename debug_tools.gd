@@ -1,6 +1,6 @@
 class_name DebugTools
 extends Node
-## Debug-only tools: F3 panel toggle, the debug label, number-key teleports and
+## Debug-only tools: debug-menu panel toggle, the debug label, number-key teleports and
 ## Arrow Up/Down navigation between climber remains.
 ##
 ## Everything here is inert in release builds. Gameplay systems never depend on
@@ -35,6 +35,8 @@ var _hud: HudFeedback
 var _remains: RemainsManager
 var _player_input: PlayerInput
 var _features_panel: PanelContainer
+var _camera_fx: CameraFx
+var _fov_slider: HSlider
 var _preset_select: OptionButton
 var _obstacle_select: OptionButton
 var _feature_checks: Dictionary = {}
@@ -59,7 +61,13 @@ func _ready() -> void:
 	_remains = get_node_or_null(remains_path) as RemainsManager
 	_player_input = get_node_or_null(player_input_path) as PlayerInput
 	_features_panel = get_node_or_null(features_panel_path) as PanelContainer
+	_camera_fx = get_node_or_null("../CameraFx") as CameraFx
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_features_panel()
+	_refs.debug_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+	if _features_panel:
+		_features_panel.process_mode = Node.PROCESS_MODE_ALWAYS
+		_set_controls_always(_features_panel)
 	_refs.debug_panel.visible = false
 	_refs.debug_panel.visibility_changed.connect(refresh)
 	_refs.debug_panel.visibility_changed.connect(_sync_features_panel_visibility)
@@ -119,8 +127,23 @@ func _build_features_panel() -> void:
 		var check := CheckBox.new()
 		check.text = str(switch_name).capitalize()
 		check.add_theme_font_size_override("font_size", 12)
+		check.toggled.connect(_on_feature_toggled.bind(str(switch_name)))
 		grid.add_child(check)
 		_feature_checks[switch_name] = check
+	var fov_label := Label.new()
+	fov_label.text = "Camera FOV"
+	fov_label.add_theme_font_size_override("font_size", 12)
+	box.add_child(fov_label)
+	_fov_slider = HSlider.new()
+	_fov_slider.name = "FovSlider"
+	_fov_slider.min_value = 40.0
+	_fov_slider.max_value = 110.0
+	_fov_slider.step = 1.0
+	_fov_slider.custom_minimum_size = Vector2(220, 0)
+	if _refs.camera:
+		_fov_slider.value = _refs.camera.fov
+	_fov_slider.value_changed.connect(_on_fov_changed)
+	box.add_child(_fov_slider)
 	_apply_button = Button.new()
 	_apply_button.text = "Apply & restart"
 	_apply_button.add_theme_font_size_override("font_size", 13)
@@ -176,7 +199,64 @@ func _update_obstacle_visibility() -> void:
 	if _obstacle_select:
 		_obstacle_select.visible = _selected_preset() == "one_obstacle"
 
-func _apply_features() -> void:
+func _on_feature_toggled(pressed: bool, switch_name: String) -> void:
+	Features.set_switch(switch_name, pressed)
+
+func _on_fov_changed(value: float) -> void:
+	if _camera_fx:
+		_camera_fx.set_manual_fov(value)
+
+func _set_controls_always(node: Node) -> void:
+	node.process_mode = Node.PROCESS_MODE_ALWAYS
+	for child in node.get_children():
+		_set_controls_always(child)
+
+func toggle_debug_menu() -> void:
+	if _debug_menu_open():
+		_close_debug_menu()
+	else:
+		_open_debug_menu()
+
+func _debug_menu_open() -> bool:
+	return _refs != null and _refs.debug_panel != null \
+		and _refs.debug_panel.visible
+
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if _debug_menu_open() and event.is_action_pressed("ui_cancel"):
+		_close_debug_menu()
+		get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("debug_menu"):
+		toggle_debug_menu()
+		get_viewport().set_input_as_handled()
+
+func _open_debug_menu() -> void:
+	_refs.debug_panel.visible = true
+	if _features_panel:
+		_features_panel.visible = true
+		_sync_features_from_engine()
+		if _fov_slider and _refs.camera:
+			_fov_slider.set_value_no_signal(_refs.camera.fov)
+	_sync_features_panel_visibility()
+	get_tree().paused = true
+	if _player_input:
+		_player_input.release_mouse()
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func _close_debug_menu() -> void:
+	_refs.debug_panel.visible = false
+	if _features_panel:
+		_features_panel.visible = false
+	get_tree().paused = false
+	if _player_input:
+		_player_input.capture_mouse()
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func _apply_features() -> void:	
 	var preset := _selected_preset()
 	var obstacle_type := _selected_obstacle_type()
 	Features.apply_preset(preset, obstacle_type)
@@ -195,6 +275,7 @@ func _apply_features() -> void:
 			Features.set_switch(switch_name, check.button_pressed)
 	Features.active_preset = preset
 	_sync_features_from_engine()
+	_close_debug_menu()
 	refresh()
 	if _stepping:
 		_stepping.restart_run()
@@ -205,13 +286,10 @@ func handle_event(event: InputEvent) -> bool:
 	if not OS.is_debug_build() or not (event is InputEventKey) \
 			or not event.pressed or event.echo:
 		return false
-	if event.keycode == KEY_F3 or event.physical_keycode == KEY_F3:
-		_refs.debug_panel.visible = not _refs.debug_panel.visible
-		return true
 	if event.keycode == KEY_ENTER or event.physical_keycode == KEY_ENTER \
 			or event.keycode == KEY_KP_ENTER \
 			or event.physical_keycode == KEY_KP_ENTER:
-		_refs.debug_panel.visible = not _refs.debug_panel.visible
+		toggle_debug_menu()
 		return true
 	return _handle_teleport(event)
 

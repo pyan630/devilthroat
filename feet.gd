@@ -25,6 +25,8 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 @export_group("Big-step feel")
 @export_range(0.05, 0.4, 0.01) var big_step_trailing_drag_time := 0.14
 @export_range(0.05, 0.4, 0.01) var charge_return_time := 0.16
+@export_range(0.0, 2.0, 0.05) var charge_lift_steps := 2.0
+@export_range(0.0, 2.0, 0.05) var charge_reach_steps := 2.0
 
 @export_group("Feet scale")
 ## Scales the boot and ankle together. The rest positions are lifted so the
@@ -33,6 +35,11 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 ## Refactor home for 5bc7dea's feet_forward_offset (applied by main there).
 @export_range(0.0, 0.6, 0.01) var forward_offset := 0.18
 
+@export_group("Model legs")
+## Use the imported rigged legs and hide the old box boots.
+@export var use_model_legs := true
+@export_node_path("Node3D") var model_legs_path: NodePath
+
 @onready var left_foot: MeshInstance3D = $LeftFoot
 @onready var right_foot: MeshInstance3D = $RightFoot
 
@@ -40,6 +47,7 @@ var _left_rest := Vector3.ZERO
 var _right_rest := Vector3.ZERO
 var _left_rest_rotation := Vector3.ZERO
 var _right_rest_rotation := Vector3.ZERO
+var _model_legs: Node3D
 var _tween: Tween
 var _trailing_tween: Tween
 var _charge_tween: Tween
@@ -66,6 +74,19 @@ func _ready() -> void:
 	_right_rest_rotation = right_foot.rotation
 
 	position += Vector3(0.0, 0.0, -forward_offset)
+	_apply_model_visibility()
+
+func _apply_model_visibility() -> void:
+	_model_legs = get_node_or_null(model_legs_path) as Node3D
+	left_foot.visible = not use_model_legs
+	right_foot.visible = not use_model_legs
+	if _model_legs:
+		_model_legs.visible = use_model_legs
+
+## Toggle the comparison in one call (inspector export is the normal control).
+func set_use_model_legs(enabled: bool) -> void:
+	use_model_legs = enabled
+	_apply_model_visibility()
 
 # --- Charge-to-stride -----------------------------------------------------
 
@@ -78,8 +99,8 @@ func begin_charge(foot: int, hover_height: float) -> void:
 	_charge_rest = _rest_position(foot)
 	_charge_hover = _charge_rest + Vector3(
 		0.0,
-		2.0 * Stairs.STEP_HEIGHT + hover_height,
-		-2.0 * Stairs.STEP_DEPTH)
+		charge_lift_steps * Stairs.STEP_HEIGHT + hover_height,
+		-charge_reach_steps * Stairs.STEP_DEPTH)
 	_foot(foot).position = _charge_rest
 
 ## progress 0..1 over the hold. Ease-out so the leg slows near full stretch.
@@ -136,9 +157,8 @@ func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
 	var trail := _foot(1 - foot)
 	var trail_rest := _rest_position(1 - foot)
 	var trail_rest_rotation := _rest_rotation(1 - foot)
-	var hover_height := _charge_hover.y - _charge_rest.y \
-		- 2.0 * Stairs.STEP_HEIGHT
-	var over_target := rest + Vector3(0.0, hover_height, 0.0)
+	var ready_lift := _charge_hover.y - _charge_rest.y
+	var over_target := rest + Vector3(0.0, ready_lift, 0.0)
 	_charge_active = false
 	_charge_foot = -1
 

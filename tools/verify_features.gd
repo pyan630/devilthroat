@@ -202,6 +202,7 @@ func _check_feature_ui() -> void:
 		_expect(checks == Features.SWITCHES.size(),
 			"Features panel has %d switch checkboxes instead of %d" % [
 				checks, Features.SWITCHES.size()])
+	debug.call("toggle_debug_menu")
 	remove_child(main)
 	main.queue_free()
 	await _wait(1)
