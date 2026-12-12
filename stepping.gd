@@ -121,17 +121,11 @@ func interrupt_step_now() -> bool:
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
 	_step_tween = null
-	_refs.player.position = _lanes.get_start_position() + Vector3(
-		_lanes.lane_offset(_lanes.get_current_lane()),
-		_step_count * Stairs.STEP_HEIGHT,
-		-_step_count * Stairs.STEP_DEPTH
-	)
 	_state = State.IDLE
 	_is_big_step = false
 	_stride_start = -1
 	_stride_end = -1
 	_camera_fx.prepare_for_restart()
-	_refs.feet.reset_feet()
 	_target_preview.hide()
 	_sync_fork()
 	_refresh_target_preview(false, false)
@@ -200,7 +194,9 @@ func update_hold_charge(foot: int, hold_time: float) -> void:
 	var hold_needed := get_hold_needed()
 	var max_progress := 1.0 if _can_start_big_charge(foot) else 0.22
 	var progress := minf(hold_time / maxf(0.01, hold_needed), max_progress)
-	_refs.feet.update_charge(progress, big_step_charge_ease)
+	var delay_fraction := _refs.feet.charge_visual_delay \
+		/ maxf(0.01, hold_needed)
+	_refs.feet.update_charge(progress, big_step_charge_ease, delay_fraction)
 	if not _big_charge_active and hold_time >= hold_needed \
 			and _can_start_big_charge(foot):
 		_begin_big_charge(foot)
@@ -386,7 +382,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 		_refs.feet.play_big_step(foot, step_time,
 			big_step_foot_arc_height, big_step_foot_reach, step_size)
 	else:
-		_refs.feet.play_step(foot, step_time)
+		_refs.feet.play_step(foot, step_time, target)
 
 func _on_step_finished() -> void:
 	if _state == State.STEPPING:
@@ -410,11 +406,6 @@ func interrupt_stride_at(step_number: int) -> void:
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
 	_step_count = step_number
-	_refs.player.position = _lanes.get_start_position() + Vector3(
-		_lanes.lane_offset(_lanes.get_current_lane()),
-		_step_count * Stairs.STEP_HEIGHT,
-		-_step_count * Stairs.STEP_DEPTH
-	)
 	_state = State.IDLE
 	_last_foot = -1
 	_is_big_step = false

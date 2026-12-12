@@ -143,16 +143,21 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 	var min_move := INF
 	var max_path_error := 0.0
 	var hover_y := rest.y + 2.0 * STEP_HEIGHT + HOVER_HEIGHT
-	for i in range(2, FULL_CHARGE_FRAMES - 2):
+	var feet := _main.get_node("Player/Feet") as Feet
+	var hold_needed := float(_main.call("get_hold_needed")) if _main.has_method("get_hold_needed") else HOLD_TIME
+	var delay := float(feet.get("charge_visual_delay"))
+	var delay_frames := ceili(delay * 60.0)
+	for i in range(delay_frames + 2, FULL_CHARGE_FRAMES - 2):
 		var a := _charge_samples[i - 1]
 		var b := _charge_samples[i]
 		min_move = minf(min_move, Vector2(b.y - a.y, b.z - a.z).length())
 	# 5bc7dea charge path: a single eased curve from the rest pose to the two-up
 	# hover. A stop or span switch at the next stair deviates from this.
-	for i in range(FULL_CHARGE_FRAMES):
+	for i in range(delay_frames, FULL_CHARGE_FRAMES):
 		var s := _charge_samples[i]
 		var actual_eased := (s.y - rest.y) / (hover_y - rest.y)
-		var progress := clampf((float(i + 1) / 60.0) / HOLD_TIME, 0.0, 1.0)
+		var visual_time := maxf(0.0, float(i + 1) / 60.0 - delay)
+		var progress := clampf(visual_time / maxf(0.001, hold_needed - delay), 0.0, 1.0)
 		var expected_eased := 1.0 - pow(1.0 - progress, CHARGE_EASE)
 		max_path_error = maxf(max_path_error,
 			absf(actual_eased - expected_eased))
