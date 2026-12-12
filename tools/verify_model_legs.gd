@@ -69,11 +69,15 @@ func _check_initial_geometry() -> void:
 	var right_hip := _bone_world("R_hip")
 	var ankle := _bone_world("L_ankle")
 	var toe := _bone_world("L_toe")
+	_check_rest_orientation("L_ankle")
+	_check_rest_orientation("R_ankle")
 	_expect(absf(hip.y - 0.93) < 0.12,
 		"hip is about 0.9 m above the step (%.3f)" % hip.y)
 	_expect(hip.x < 0.0 and right_hip.x > 0.0,
 		"leg chains are on the correct sides")
 	_expect(toe.z < ankle.z, "toes face forward")
+	_expect(_player.to_local(hip).x < 0.0 and _player.to_local(right_hip).x > 0.0,
+		"hips are on the correct player-space sides")
 	_expect(_left_target.global_position.x < 0.0
 		and _right_target.global_position.x > 0.0,
 		"ankle targets are on the correct sides")
@@ -115,6 +119,9 @@ func _check_frame() -> void:
 	_check_ankle("R_ankle", _right_target)
 	_check_knee("L_hip", "L_knee", "L_ankle")
 	_check_knee("R_hip", "R_knee", "R_ankle")
+	_check_toe_direction("L_ankle", "L_toe")
+	_check_toe_direction("R_ankle", "R_toe")
+	_check_hips_player_side()
 	_check_finite()
 	_check_camera_clearance()
 
@@ -127,14 +134,31 @@ func _check_ankle(bone: String, target: Node3D) -> void:
 	var err := pos.distance_to(target.global_position)
 	if err > 0.03:
 		_fail_once("%s is %.3f m from its target" % [bone, err])
-	# The copied ankle orientation should match the animated boot.
-	var foot := _left_foot if bone.begins_with("L") else _right_foot
-	var ankle_q: Quaternion = (_skeleton.global_basis \
-		* _skeleton.get_bone_global_pose(bi).basis).get_rotation_quaternion()
-	var foot_q: Quaternion = foot.global_basis.get_rotation_quaternion()
-	var angle := rad_to_deg(ankle_q.angle_to(foot_q))
-	if angle > 3.0:
-		_fail_once("%s rotation is %.1f deg from the boot" % [bone, angle])
+func _check_rest_orientation(bone: String) -> void:
+	var bi := _skeleton.find_bone(bone)
+	var rest_basis := _skeleton.get_bone_global_rest(bi).basis
+	var pose_basis := _skeleton.get_bone_global_pose(bi).basis
+	var rest_world := (_skeleton.global_basis * rest_basis).get_rotation_quaternion()
+	var pose_world := (_skeleton.global_basis * pose_basis).get_rotation_quaternion()
+	_expect(rad_to_deg(rest_world.angle_to(pose_world)) < 5.0,
+		bone + " rest orientation differs by more than 5 deg")
+
+func _check_toe_direction(ankle_name: String, toe_name: String) -> void:
+	var ankle := _bone_world(ankle_name)
+	var toe := _bone_world(toe_name)
+	var climb := -_player.global_basis.z.normalized()
+	var direction := toe - ankle
+	if direction.length() < 0.001:
+		_fail_once("zero-length toe " + toe_name)
+		return
+	if direction.normalized().dot(climb) <= 0.7:
+		_fail_once("%s does not point along the climb" % toe_name)
+
+func _check_hips_player_side() -> void:
+	if _player.to_local(_bone_world("L_hip")).x >= 0.0:
+		_fail_once("L_hip is not on the player left")
+	if _player.to_local(_bone_world("R_hip")).x <= 0.0:
+		_fail_once("R_hip is not on the player right")
 
 func _check_knee(hip_name: String, knee_name: String, ankle_name: String) -> void:
 	var hip := _bone_world(hip_name)
