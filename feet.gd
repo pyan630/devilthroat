@@ -33,6 +33,11 @@ const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 ## Refactor home for 5bc7dea's feet_forward_offset (applied by main there).
 @export_range(0.0, 0.6, 0.01) var forward_offset := 0.18
 
+@export_group("Model legs")
+## Use the imported rigged legs and hide the old box boots.
+@export var use_model_legs := true
+@export_node_path("Node3D") var model_legs_path: NodePath
+
 @onready var left_foot: MeshInstance3D = $LeftFoot
 @onready var right_foot: MeshInstance3D = $RightFoot
 
@@ -40,6 +45,7 @@ var _left_rest := Vector3.ZERO
 var _right_rest := Vector3.ZERO
 var _left_rest_rotation := Vector3.ZERO
 var _right_rest_rotation := Vector3.ZERO
+var _model_legs: Node3D
 var _tween: Tween
 var _trailing_tween: Tween
 var _charge_tween: Tween
@@ -66,6 +72,19 @@ func _ready() -> void:
 	_right_rest_rotation = right_foot.rotation
 
 	position += Vector3(0.0, 0.0, -forward_offset)
+	_apply_model_visibility()
+
+func _apply_model_visibility() -> void:
+	_model_legs = get_node_or_null(model_legs_path) as Node3D
+	left_foot.visible = not use_model_legs
+	right_foot.visible = not use_model_legs
+	if _model_legs:
+		_model_legs.visible = use_model_legs
+
+## Toggle the comparison in one call (inspector export is the normal control).
+func set_use_model_legs(enabled: bool) -> void:
+	use_model_legs = enabled
+	_apply_model_visibility()
 
 # --- Charge-to-stride -----------------------------------------------------
 
