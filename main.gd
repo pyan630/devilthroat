@@ -301,9 +301,6 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return stepping.get_last_foot() if stepping else -1
 
-func get_step_elapsed() -> float:
-	return stepping.get_step_elapsed() if stepping else 0.0
-
 func is_big_step() -> bool:
 	return stepping.is_big_step() if stepping else false
 

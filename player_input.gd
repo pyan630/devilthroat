@@ -9,9 +9,8 @@ extends Node
 enum Foot { LEFT, RIGHT }
 
 @export_group("Input assist")
-## A click this long into a normal step finishes it immediately and starts the
-## next step. Earlier clicks are mashed and dropped.
-@export_range(0.0, 1.0, 0.01) var interrupt_after := 0.1
+## A press less than this long after the previous step-button press is a mash.
+@export_range(0.0, 1.0, 0.01) var mash_gap := 0.12
 ## A second mash inside this window becomes a real stumble.
 @export_range(0.0, 5.0, 0.05) var mash_repeat_window := 1.0
 ## Both buttons held while the first is released inside this window is a roll,
@@ -57,17 +56,18 @@ var _roll_second := -1
 var _roll_left := 0.0
 
 var _mash_last_time := -100.0
+var _last_press_time := -100.0
 var _mash_warning_count := 0
 var _mash_stumble_count := 0
 var _scuff_player: AudioStreamPlayer
 
-var _base_interrupt_after := 0.1
+var _base_mash_gap := 0.12
 var _base_mash_repeat_window := 1.0
 var _base_roll_window := 0.12
 var _last_input_assist := true
 
 func _ready() -> void:
-	_base_interrupt_after = interrupt_after
+	_base_mash_gap = mash_gap
 	_base_mash_repeat_window = mash_repeat_window
 	_base_roll_window = roll_window
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -102,8 +102,8 @@ func update(delta: float) -> void:
 		_main.update_hold_charge(_hold_foot, _hold_time)
 	_resolve_step_edges()
 
-func get_effective_interrupt_after() -> float:
-	return interrupt_after if Features.input_assist else 0.0
+func get_effective_mash_gap() -> float:
+	return mash_gap if Features.input_assist else 0.0
 
 func get_effective_mash_repeat_window() -> float:
 	return mash_repeat_window if Features.input_assist else 0.0
@@ -122,11 +122,11 @@ func _sync_input_assist() -> void:
 		return
 	_last_input_assist = Features.input_assist
 	if _last_input_assist:
-		interrupt_after = _base_interrupt_after
+		mash_gap = _base_mash_gap
 		mash_repeat_window = _base_mash_repeat_window
 		roll_window = _base_roll_window
 	else:
-		interrupt_after = 0.0
+		mash_gap = 0.0
 		mash_repeat_window = 0.0
 		roll_window = 0.0
 
@@ -224,6 +224,9 @@ func press_foot(foot: int) -> void:
 			return
 		_right_held = true
 
+	var previous_press := _last_press_time
+	_last_press_time = _clock
+
 	# Both buttons: a quick first-button release is a roll; holding both past
 	# the roll window is a brace. Wind the brace immediately so it can become
 	# active at max(roll_window, brace_windup), not after the roll window.
@@ -249,8 +252,15 @@ func press_foot(foot: int) -> void:
 	if _main.get_state() == 1: # STEPPING
 		if not Features.input_assist:
 			return
-		if _main.is_big_step() \
-				or _main.get_step_elapsed() < get_effective_interrupt_after():
+		var mashed := previous_press >= 0.0 \
+			and _clock - previous_press < mash_gap
+		if _main.is_big_step():
+			# Big steps cannot be interrupted. Only a press inside mash_gap is
+			# a mash; a normal press during a big step is ignored.
+			if mashed:
+				_mash(foot)
+			return
+		if mashed:
 			_mash(foot)
 			return
 		# Act at press time: finish the current step now and start a normal

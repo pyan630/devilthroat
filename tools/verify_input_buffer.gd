@@ -21,6 +21,8 @@ func _ready() -> void:
 	await _check_mash_stumble()
 	await _check_mash_warning_spacing()
 	await _check_big_step_mash()
+	await _check_rhythmic_fast_holds()
+	await _check_mash_gap_repeat()
 	await _check_roll()
 	await _check_anchor_roll()
 	await _check_brace()
@@ -139,9 +141,9 @@ func _check_early_mash() -> void:
 	_debug.call("refresh")
 	await _wait(2)
 	var label := _panel.get_node("DebugLabel") as Label
-	_expect(label.text.contains("Interrupt:"),
-		"debug panel does not show interrupt_after")
-	_expect(label.text.contains("Mash:"),
+	_expect(label.text.contains("Mash gap:"),
+		"debug panel does not show mash_gap")
+	_expect(label.text.contains("Repeat:"),
 		"debug panel does not show mash_repeat_window")
 	_expect(label.text.contains("Mashes: 1 warnings / 0 stumbles"),
 		"debug panel does not show mash counters")
@@ -196,12 +198,49 @@ func _check_big_step_mash() -> void:
 	await _wait(3)
 	await _tap(1, 1)
 	await _wait(30)
-	_expect(_input.get_mash_warning_count() == 1,
-		"click during a big step was not mashed")
+	_expect(_input.get_mash_warning_count() == 0,
+		"normal-gap press during a big step warned")
 	_expect(_stepping.get_stumble_count() == 0,
-		"first big-step mash caused a stumble")
+		"press during a big step stumbled")
 	_expect(_stepping.get_step_count() == 2,
 		"big step was interrupted or replaced")
+	await _drop_main()
+
+func _check_rhythmic_fast_holds() -> void:
+	await _new_main()
+	for i in 20:
+		var foot := i % 2
+		_main.press_foot(foot)
+		await _wait(9) # 0.15 s hold
+		_main.release_foot(foot)
+		await _wait(6) # next press 0.25 s after the previous press
+	await _wait(30)
+	_expect(_stepping.get_step_count() == 20,
+		"rhythmic 0.25 s presses produced %d steps" \
+		% _stepping.get_step_count())
+	_expect(_input.get_mash_warning_count() == 0,
+		"rhythmic 0.25 s presses mashed")
+	_expect(_stepping.get_stumble_count() == 0,
+		"rhythmic 0.25 s presses stumbled")
+	await _drop_main()
+
+func _check_mash_gap_repeat() -> void:
+	await _new_main()
+	await _tap(0, 1)
+	await _wait(4) # second press 0.083 s after the first press
+	_main.press_foot(1)
+	_expect(_input.get_mash_warning_count() == 1,
+		"0.08 s-spaced press did not warn")
+	_expect(_stepping.get_stumble_count() == 0,
+		"first 0.08 s-spaced press stumbled")
+	await _wait(1)
+	_main.release_foot(1)
+	await _wait(3)
+	_main.press_foot(0) # another press inside mash_repeat_window
+	_expect(_stepping.get_stumble_count() == 1,
+		"repeated 0.08 s-spaced press did not stumble")
+	await _wait(1)
+	_main.release_foot(0)
 	await _drop_main()
 
 func _check_roll() -> void:
@@ -342,8 +381,8 @@ func _check_input_assist_off() -> void:
 	await _wait(45)
 	_expect(_stepping.get_step_count() == 1,
 		"input_assist off interrupted a step")
-	_expect(is_equal_approx(_input.get_effective_interrupt_after(), 0.0),
-		"input_assist off left interrupt_after")
+	_expect(is_equal_approx(_input.get_effective_mash_gap(), 0.0),
+		"input_assist off left mash_gap")
 	_expect(is_equal_approx(_input.get_effective_mash_repeat_window(), 0.0),
 		"input_assist off left mash_repeat_window")
 	_expect(is_equal_approx(_input.get_effective_roll_window(), 0.0),
@@ -352,7 +391,7 @@ func _check_input_assist_off() -> void:
 		"input_assist off left a rest-free window")
 	_expect(_input.get_mash_warning_count() == 0,
 		"input_assist off mashed a click")
-	_expect(is_equal_approx(_input.interrupt_after, 0.0) \
+	_expect(is_equal_approx(_input.mash_gap, 0.0) \
 		and is_equal_approx(_input.mash_repeat_window, 0.0) \
 		and is_equal_approx(_input.roll_window, 0.0),
 		"input_assist off did not zero the input exports")

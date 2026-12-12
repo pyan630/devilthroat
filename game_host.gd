@@ -22,9 +22,6 @@ func get_state() -> int:
 func get_last_foot() -> int:
 	return -1
 
-func get_step_elapsed() -> float:
-	return 0.0
-
 func is_big_step() -> bool:
 	return false
 

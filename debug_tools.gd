@@ -404,8 +404,8 @@ func refresh(_a = null, _b = null) -> void:
 	text += "Lane: %s\n" % _lanes.lane_name(_lanes.get_current_lane())
 	text += "Seed: %d\n" % run_seed
 	if _player_input and _stepping:
-		text += "Interrupt: %.2fs  Mash: %.2fs  Roll: %.2fs  Rest: %.2fs\n" % [
-			_player_input.get_effective_interrupt_after(),
+		text += "Mash gap: %.2fs  Repeat: %.2fs  Roll: %.2fs  Rest: %.2fs\n" % [
+			_player_input.get_effective_mash_gap(),
 			_player_input.get_effective_mash_repeat_window(),
 			_player_input.get_effective_roll_window(),
 			_stepping.get_effective_rest_free_foot_time()]
