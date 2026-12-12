@@ -10,8 +10,6 @@ const STEP_TILT_DEG := 3.0        # camera roll toward the stepping foot
 const STUMBLE_WOBBLE_DEG := 8.0   # camera roll during a stumble
 
 @export_group("Camera")
-@export_range(60.0, 110.0, 1.0) var camera_fov := 90.0
-
 @export_group("Big step")
 @export_range(0.0, 15.0, 0.1) var big_step_camera_lean_deg := 3.0
 
@@ -35,7 +33,8 @@ var _head: Node3D
 var _head_base_position := Vector3.ZERO
 var _camera_base_position := Vector3.ZERO
 var _camera_base_rotation := Vector3.ZERO
-var _base_fov := 75.0
+var _base_fov := 60.0
+var _fov_kick_active := false
 var _bob_tween: Tween
 var _sag_tween: Tween
 var _fov_tween: Tween
@@ -48,8 +47,7 @@ func _ready() -> void:
 	_camera = _refs.camera
 	_head = _refs.head
 	_head_base_position = _head.position
-	_camera.fov = camera_fov
-	_base_fov = camera_fov
+	_base_fov = _camera.fov
 	_camera_base_position = _camera.position
 	_camera_base_rotation = _camera.rotation
 
@@ -160,19 +158,35 @@ func play_big_step_bob(foot: int, duration: float) -> void:
 	_bob_tween.parallel().tween_property(_camera_bob, "rotation:x", 0.0, settle)
 	_bob_tween.parallel().tween_property(_camera_bob, "rotation:z", 0.0, settle)
 
-	if absf(big_step_fov_kick) > 0.01:
+	if absf(big_step_fov_kick) > 0.01 and not _fov_kick_active:
+		_base_fov = _camera.fov
+		_fov_kick_active = true
 		_fov_tween = create_tween()
 		_fov_tween.tween_property(_camera, "fov", _base_fov + big_step_fov_kick,
 			duration * 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 		_fov_tween.tween_property(_camera, "fov", _base_fov,
 			duration * 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_fov_tween.finished.connect(_on_fov_kick_finished, CONNECT_ONE_SHOT)
 
 func reset_fov() -> void:
-	if _fov_tween and _fov_tween.is_valid():
-		_fov_tween.kill()
+	if _fov_kick_active:
+		if _fov_tween and _fov_tween.is_valid():
+			_fov_tween.kill()
+		_fov_tween = null
+		_fov_kick_active = false
+		if _camera:
+			_camera.fov = _base_fov
+
+func _on_fov_kick_finished() -> void:
 	_fov_tween = null
+	_fov_kick_active = false
+
+## Manual FOV change from the debug menu. Cancels an in-flight kick first.
+func set_manual_fov(value: float) -> void:
+	reset_fov()
+	_base_fov = value
 	if _camera:
-		_camera.fov = _base_fov
+		_camera.fov = value
 
 # --- Hold / big-step charge pose -----------------------------------------
 
