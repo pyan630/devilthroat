@@ -1,0 +1,222 @@
+extends Node
+## Model-leg IK probe.
+##
+## Checks the final modified bone poses (inside the modifier's processed signal)
+## while the feet run through normal, interrupted, big, stumble and slip poses.
+
+var _main: MainGame
+var _player: Node3D
+var _feet: Feet
+var _skeleton: Skeleton3D
+var _legs: Node3D
+var _left_foot: Node3D
+var _right_foot: Node3D
+var _left_target: Node3D
+var _right_target: Node3D
+var _camera: Camera3D
+var _lines: PackedStringArray = []
+var _failed := false
+var _frame_checks := 0
+var _first_error := ""
+
+func _ready() -> void:
+	Features.apply_preset("legs_lab")
+	Features.input_assist = true
+	_main = load("res://main.tscn").instantiate() as MainGame
+	add_child(_main)
+	_main.call("start_for_probes")
+	await _wait(10)
+	_player = _main.get_node("Player") as Node3D
+	_feet = _player.get_node("Feet") as Feet
+	_legs = _player.get_node("Legs") as Node3D
+	_left_foot = _feet.get_node("LeftFoot") as Node3D
+	_right_foot = _feet.get_node("RightFoot") as Node3D
+	_left_target = _left_foot.get_node("LeftAnkleTarget") as Node3D
+	_right_target = _right_foot.get_node("RightAnkleTarget") as Node3D
+	_camera = _player.get_node("Head/CameraBob/Camera") as Camera3D
+	_skeleton = _legs.find_child("Skeleton3D", true, false) as Skeleton3D
+	_expect(_skeleton != null, "Skeleton3D exists under Legs")
+	if _skeleton == null:
+		_finish()
+		return
+	_expect(_player.is_ancestor_of(_skeleton), "skeleton is under Player")
+	_expect(_feet.use_model_legs, "use_model_legs is on by default")
+	_expect(not _left_foot.visible and not _right_foot.visible,
+		"old box boots are hidden")
+	_expect(_legs.visible, "model legs are visible")
+	var left_copy := _legs.find_child("LeftAnkleRotation", true, false)
+	var right_copy := _legs.find_child("RightAnkleRotation", true, false)
+	_expect(left_copy != null and right_copy != null,
+		"ankle rotation modifiers exist")
+	# RightAnkleRotation is the last modifier in the skeleton, so its signal
+	# fires after both IK chains and both ankle copies have run.
+	if right_copy:
+		(right_copy as SkeletonModifier3D).modification_processed.connect(
+			_check_frame)
+	var spawner := _main.get_node("ObstacleSpawner") as ObstacleSpawner
+	spawner.debug_prepare_run(20251206, spawner.first_step)
+	await _wait(5)
+	_main.call("debug_teleport", 0, 0)
+	await _wait(8)
+	_check_initial_geometry()
+	await _run_pose_checks()
+	_check_model_toggle()
+	_lines.append("INFO frame_checks=%d" % _frame_checks)
+	_finish()
+
+func _check_initial_geometry() -> void:
+	var hip := _bone_world("L_hip")
+	var right_hip := _bone_world("R_hip")
+	var ankle := _bone_world("L_ankle")
+	var toe := _bone_world("L_toe")
+	_expect(absf(hip.y - 0.93) < 0.12,
+		"hip is about 0.9 m above the step (%.3f)" % hip.y)
+	_expect(hip.x < 0.0 and right_hip.x > 0.0,
+		"leg chains are on the correct sides")
+	_expect(toe.z < ankle.z, "toes face forward")
+	_expect(_left_target.global_position.x < 0.0
+		and _right_target.global_position.x > 0.0,
+		"ankle targets are on the correct sides")
+
+func _run_pose_checks() -> void:
+	# Normal step.
+	await _press_release(0)
+	await _wait(30)
+	# Cut short by a late press on the other foot.
+	await _press_release(0)
+	await _wait(9)
+	_main.press_foot(1)
+	await _wait(2)
+	_main.release_foot(1)
+	await _wait(30)
+	# Big step.
+	_main.press_foot(0)
+	await _wait(30)
+	_main.release_foot(0)
+	await _wait(45)
+	# Stumble.
+	_main.get_node("Stepping").call("force_stumble", 0)
+	await _wait(45)
+	# Slip animation.
+	_main.get_node("Stepping").call("_slip", 0)
+	await _wait(45)
+	_expect(_frame_checks > 0, "frame checks ran")
+
+func _press_release(foot: int) -> void:
+	_main.press_foot(foot)
+	await _wait(5)
+	_main.release_foot(foot)
+
+func _check_frame() -> void:
+	_frame_checks += 1
+	if not _skeleton or not _main:
+		return
+	_check_ankle("L_ankle", _left_target)
+	_check_ankle("R_ankle", _right_target)
+	_check_knee("L_hip", "L_knee", "L_ankle")
+	_check_knee("R_hip", "R_knee", "R_ankle")
+	_check_finite()
+	_check_camera_clearance()
+
+func _check_ankle(bone: String, target: Node3D) -> void:
+	var bi := _skeleton.find_bone(bone)
+	if bi < 0:
+		_fail_once("missing bone " + bone)
+		return
+	var pos := _bone_world(bone)
+	var err := pos.distance_to(target.global_position)
+	if err > 0.03:
+		_fail_once("%s is %.3f m from its target" % [bone, err])
+	# The copied ankle orientation should match the animated boot.
+	var foot := _left_foot if bone.begins_with("L") else _right_foot
+	var ankle_q: Quaternion = (_skeleton.global_basis \
+		* _skeleton.get_bone_global_pose(bi).basis).get_rotation_quaternion()
+	var foot_q: Quaternion = foot.global_basis.get_rotation_quaternion()
+	var angle := rad_to_deg(ankle_q.angle_to(foot_q))
+	if angle > 3.0:
+		_fail_once("%s rotation is %.1f deg from the boot" % [bone, angle])
+
+func _check_knee(hip_name: String, knee_name: String, ankle_name: String) -> void:
+	var hip := _bone_world(hip_name)
+	var knee := _bone_world(knee_name)
+	var ankle := _bone_world(ankle_name)
+	var line := ankle - hip
+	if line.length() < 0.001:
+		_fail_once("zero-length leg line")
+		return
+	var forward := -_player.global_basis.z.normalized()
+	# When the ankle folds above the hip (big-step charge), the hip->ankle
+	# segment is no longer a useful line; require the knee to stay in front of
+	# the hip instead. Otherwise check the knee against the hip->ankle line.
+	if ankle.y > hip.y - 0.02:
+		if knee.z >= hip.z - 0.005:
+			_fail_once("%s folds behind the hip hip=%s knee=%s ankle=%s frame=%d" % [knee_name, str(hip), str(knee), str(ankle), _frame_checks])
+		return
+	var t := clampf((knee - hip).dot(line) / line.length_squared(), 0.0, 1.0)
+	var closest := hip + line * t
+	var fwd_dot := (knee - closest).dot(forward)
+	if fwd_dot < -0.002:
+		_fail_once("%s bends backwards dot=%.4f hip=%s knee=%s ankle=%s frame=%d" % [knee_name, fwd_dot, str(hip), str(knee), str(ankle), _frame_checks])
+
+func _check_finite() -> void:
+	for bone in ["L_hip", "L_knee", "L_ankle", "L_toe",
+			"R_hip", "R_knee", "R_ankle", "R_toe"]:
+		var p := _bone_world(bone)
+		if not (is_finite(p.x) and is_finite(p.y) and is_finite(p.z)):
+			_fail_once("non-finite bone " + bone)
+		if not _player.is_ancestor_of(_skeleton):
+			_fail_once("skeleton left Player")
+			return
+
+func _check_camera_clearance() -> void:
+	var cam := _camera.global_position
+	for bone in ["L_hip", "L_knee", "L_ankle", "R_hip", "R_knee", "R_ankle"]:
+		if _bone_world(bone).distance_to(cam) < 0.25:
+			_fail_once("leg bone is inside the camera: " + bone)
+			return
+
+func _bone_world(bone: String) -> Vector3:
+	var bi := _skeleton.find_bone(bone)
+	if bi < 0:
+		return Vector3(NAN, NAN, NAN)
+	return _skeleton.global_transform * _skeleton.get_bone_global_pose(bi).origin
+
+func _check_model_toggle() -> void:
+	_feet.set_use_model_legs(false)
+	_expect(_left_foot.visible and _right_foot.visible,
+		"box boots return with use_model_legs off")
+	_expect(not _legs.visible, "model legs hide with use_model_legs off")
+	_feet.set_use_model_legs(true)
+	_expect(not _left_foot.visible and _legs.visible,
+		"model legs return with use_model_legs on")
+
+func _wait(frames: int) -> void:
+	for i in frames:
+		await get_tree().process_frame
+
+func _expect(ok: bool, message: String) -> void:
+	if ok:
+		_lines.append("PASS %s" % message)
+	else:
+		_fail_once(message)
+
+func _fail_once(message: String) -> void:
+	_failed = true
+	if _first_error.is_empty():
+		_first_error = message
+		print("verify_model_legs: FAIL - %s" % message)
+
+func _finish() -> void:
+	var path := OS.get_environment("VERIFY_OUT")
+	if path.is_empty():
+		path = "user://verify_model_legs_out.txt"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file:
+		file.store_string("\n".join(_lines) + "\n")
+		file.close()
+	print("verify_model_legs: %s (%d checks, %d frame checks)" % [
+		"FAIL" if _failed else "PASS", _lines.size(), _frame_checks])
+	if _failed and not _first_error.is_empty():
+		print("verify_model_legs: first failure - " + _first_error)
+	print("verify_model_legs: wrote " + path)
+	get_tree().quit(1 if _failed else 0)
