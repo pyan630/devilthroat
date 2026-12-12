@@ -40,6 +40,7 @@ var worst := {}
 var fails := []
 var cache := {}   # post-IK bone positions from the last measured frame
 var live := true
+var section := "normal"
 
 func _ready() -> void:
 	var F = get_tree().root.get_node_or_null("Features")
@@ -73,6 +74,7 @@ func _ready() -> void:
 			await _click(k % 2, int(gap * 60.0))
 		phase = "steps %.1f" % gap
 		await _f(30)
+	section = "big"
 	for k in 3:
 		await _rest(30)
 		var f: int = 0 if main.get_last_foot() != 0 else 1
@@ -163,7 +165,8 @@ func _gap(p: Vector3) -> float:
 
 # --- checks -----------------------------------------------------------------
 
-func _w(name: String, value: float, limit: float, higher_is_bad := true) -> void:
+func _w(check: String, value: float, limit: float, higher_is_bad := true) -> void:
+	var name := check if check.begins_with("START") else ("%-6s %s" % [section, check])
 	if not worst.has(name):
 		worst[name] = [value, limit, higher_is_bad, ""]
 	var bad: bool = value > worst[name][0] if higher_is_bad else value < worst[name][0]
@@ -232,16 +235,20 @@ func _check_hip() -> void:
 	_w("hip height error at rest (m)", absf(hip.y - stair_top - HIP_HEIGHT), 0.02)
 
 func _report() -> void:
+	for sec in ["normal", "big   "]:
+		var key := "%-6s both feet off the treads (s)" % sec.strip_edges()
+		if not worst.has(key):
+			worst[key] = [0.0, MAX_BOTH_OFF, true, ""]
 	print("")
-	print("%-58s %8s %8s  %s" % ["check", "worst", "limit", "where"])
-	for k in worst.keys():
+	print("%-64s %8s %8s  %s" % ["check", "worst", "limit", "where"])
+	var keys := worst.keys()
+	keys.sort()
+	for k in keys:
 		var v = worst[k]
 		var ok: bool = v[0] <= v[1] if v[2] else v[0] >= v[1]
-		print("%-58s %8.3f %8.3f  %s %s" % [k, v[0], v[1], "ok  " if ok else "FAIL", v[3]])
+		print("%-64s %8.3f %8.3f  %s %s" % [k, v[0], v[1], "ok  " if ok else "FAIL", v[3]])
 		if not ok:
 			fails.append(k)
-	if not worst.has("both feet off the treads (s)"):
-		print("%-58s %8.3f %8.3f  ok" % ["both feet off the treads (s)", 0.0, MAX_BOTH_OFF])
 	print("")
 	print("VERIFY_STEP_FEEL %s (%d failing)" % ["PASS" if fails.is_empty() else "FAIL", fails.size()])
 	get_tree().quit(0 if fails.is_empty() else 1)
