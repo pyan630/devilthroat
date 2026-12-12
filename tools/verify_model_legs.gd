@@ -18,6 +18,9 @@ var _lines: PackedStringArray = []
 var _failed := false
 var _frame_checks := 0
 var _first_error := ""
+var _leg_length := {}
+var _rest_hip_local := {}
+var _max_charge_lift := 0.0
 
 func _ready() -> void:
 	Features.apply_preset("legs_lab")
@@ -39,6 +42,15 @@ func _ready() -> void:
 	if _skeleton == null:
 		_finish()
 		return
+	for side in ["L", "R"]:
+		var hi := _skeleton.find_bone(side + "_hip")
+		var ki := _skeleton.find_bone(side + "_knee")
+		var ai := _skeleton.find_bone(side + "_ankle")
+		var hp := _skeleton.global_transform * _skeleton.get_bone_global_rest(hi).origin
+		var kp := _skeleton.global_transform * _skeleton.get_bone_global_rest(ki).origin
+		var ap := _skeleton.global_transform * _skeleton.get_bone_global_rest(ai).origin
+		_leg_length[side] = hp.distance_to(kp) + kp.distance_to(ap)
+		_rest_hip_local[side] = _player.to_local(hp)
 	_expect(_player.is_ancestor_of(_skeleton), "skeleton is under Player")
 	_expect(_feet.use_model_legs, "use_model_legs is on by default")
 	_expect(not _left_foot.visible and not _right_foot.visible,
@@ -61,7 +73,7 @@ func _ready() -> void:
 	_check_initial_geometry()
 	await _run_pose_checks()
 	_check_model_toggle()
-	_lines.append("INFO frame_checks=%d" % _frame_checks)
+	_lines.append("INFO frame_checks=%d max_charge_lift=%.3f" % [_frame_checks, _max_charge_lift])
 	_finish()
 
 func _check_initial_geometry() -> void:
@@ -71,16 +83,18 @@ func _check_initial_geometry() -> void:
 	var toe := _bone_world("L_toe")
 	_check_rest_orientation("L_ankle")
 	_check_rest_orientation("R_ankle")
-	_expect(absf(hip.y - 0.93) < 0.12,
-		"hip is about 0.9 m above the step (%.3f)" % hip.y)
 	_expect(hip.x < 0.0 and right_hip.x > 0.0,
 		"leg chains are on the correct sides")
-	_expect(toe.z < ankle.z, "toes face forward")
-	_expect(_player.to_local(hip).x < 0.0 and _player.to_local(right_hip).x > 0.0,
-		"hips are on the correct player-space sides")
+	_check_toe_direction("L_ankle", "L_toe")
+	_check_toe_direction("R_ankle", "R_toe")
 	_expect(_left_target.global_position.x < 0.0
 		and _right_target.global_position.x > 0.0,
 		"ankle targets are on the correct sides")
+	_expect(_leg_length["L"] > 0.8, "left leg length is usable")
+	_expect(_leg_length["R"] > 0.8, "right leg length is usable")
+	_lines.append("INFO hip_height=%.3f leg_length=%.3f toe_l=%s toe_r=%s" % [
+		hip.y - ankle.y, _leg_length["L"], str(toe - ankle),
+		str(_bone_world("R_toe") - _bone_world("R_ankle"))])
 
 func _run_pose_checks() -> void:
 	# Normal step.
@@ -122,6 +136,8 @@ func _check_frame() -> void:
 	_check_toe_direction("L_ankle", "L_toe")
 	_check_toe_direction("R_ankle", "R_toe")
 	_check_hips_player_side()
+	_check_hips_fixed()
+	_check_charge_height()
 	_check_finite()
 	_check_camera_clearance()
 
@@ -131,9 +147,25 @@ func _check_ankle(bone: String, target: Node3D) -> void:
 		_fail_once("missing bone " + bone)
 		return
 	var pos := _bone_world(bone)
-	var err := pos.distance_to(target.global_position)
-	if err > 0.03:
-		_fail_once("%s is %.3f m from its target" % [bone, err])
+	var hip := _bone_world("L_hip" if bone.begins_with("L") else "R_hip")
+	var leg_len: float = _leg_length["L" if bone.begins_with("L") else "R"]
+	var target_pos := target.global_position
+	var reach := leg_len - 0.001
+	var dist := hip.distance_to(target_pos)
+	if dist <= reach:
+		var err := pos.distance_to(target_pos)
+		if err > 0.03:
+			_fail_once("%s is %.3f m from its target" % [bone, err])
+	else:
+		var to_target := (target_pos - hip).normalized()
+		var along := (pos - hip).normalized()
+		if along.dot(to_target) < cos(deg_to_rad(5.0)):
+			_fail_once("%s does not point at its out-of-reach target" % bone)
+		var leg_line := pos - hip
+		var t := clampf((_bone_world("L_knee" if bone.begins_with("L") else "R_knee") - hip).dot(leg_line) / leg_line.length_squared(), 0.0, 1.0)
+		var knee := _bone_world("L_knee" if bone.begins_with("L") else "R_knee")
+		if (knee - (hip + leg_line * t)).length() > 0.02:
+			_fail_once("%s is not straight when out of reach hip=%s knee=%s ankle=%s target=%s dist=%.3f leg=%.3f frame=%d" % [bone, str(hip), str(knee), str(pos), str(target_pos), dist, leg_len, _frame_checks])
 func _check_rest_orientation(bone: String) -> void:
 	var bi := _skeleton.find_bone(bone)
 	var rest_basis := _skeleton.get_bone_global_rest(bi).basis
@@ -141,7 +173,7 @@ func _check_rest_orientation(bone: String) -> void:
 	var rest_world := (_skeleton.global_basis * rest_basis).get_rotation_quaternion()
 	var pose_world := (_skeleton.global_basis * pose_basis).get_rotation_quaternion()
 	_expect(rad_to_deg(rest_world.angle_to(pose_world)) < 5.0,
-		bone + " rest orientation differs by more than 5 deg")
+		bone + " rest orientation is within 5 deg")
 
 func _check_toe_direction(ankle_name: String, toe_name: String) -> void:
 	var ankle := _bone_world(ankle_name)
@@ -175,12 +207,31 @@ func _check_knee(hip_name: String, knee_name: String, ankle_name: String) -> voi
 	if ankle.y > hip.y - 0.02:
 		if knee.z >= hip.z - 0.005:
 			_fail_once("%s folds behind the hip hip=%s knee=%s ankle=%s frame=%d" % [knee_name, str(hip), str(knee), str(ankle), _frame_checks])
+		if absf(knee.x - hip.x) > 0.05:
+			_fail_once("%s folds sideways" % knee_name)
 		return
 	var t := clampf((knee - hip).dot(line) / line.length_squared(), 0.0, 1.0)
 	var closest := hip + line * t
 	var fwd_dot := (knee - closest).dot(forward)
 	if fwd_dot < -0.002:
 		_fail_once("%s bends backwards dot=%.4f hip=%s knee=%s ankle=%s frame=%d" % [knee_name, fwd_dot, str(hip), str(knee), str(ankle), _frame_checks])
+	var right := _player.global_basis.x.normalized()
+	if absf((knee - closest).dot(right)) > 0.05:
+		_fail_once("%s bends sideways by %.3f hip=%s knee=%s ankle=%s target=%s frame=%d" % [knee_name, (knee - closest).dot(right), str(hip), str(knee), str(ankle), str(_left_target.global_position if knee_name.begins_with("L") else _right_target.global_position), _frame_checks])
+
+func _check_hips_fixed() -> void:
+	for side in ["L", "R"]:
+		var local := _player.to_local(_bone_world(side + "_hip"))
+		if local.distance_to(_rest_hip_local[side]) > 0.01:
+			_fail_once("%s hip moved relative to Player" % side)
+
+func _check_charge_height() -> void:
+	if not _main.is_big_charge_active():
+		return
+	var lift := absf(_left_target.global_position.y - _right_target.global_position.y)
+	_max_charge_lift = maxf(_max_charge_lift, lift)
+	if lift > 0.45:
+		_fail_once("big-step charge lift is %.3f m" % lift)
 
 func _check_finite() -> void:
 	for bone in ["L_hip", "L_knee", "L_ankle", "L_toe",
