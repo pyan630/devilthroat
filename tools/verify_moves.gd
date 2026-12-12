@@ -12,6 +12,7 @@ const SETTLE_FRAMES := 55
 const FULL_CHARGE_FRAMES := 21
 const STEP_HEIGHT := 0.3
 const STEP_DEPTH := 0.4
+const HOVER_HEIGHT := 0.18
 const HOLD_TIME := 0.35
 const CHARGE_EASE := 2.6
 
@@ -141,9 +142,7 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 		return
 	var min_move := INF
 	var max_path_error := 0.0
-	var stepping := _main.get_node("Stepping")
-	var hover_y := rest.y + float(_feet.get("charge_lift_steps")) * STEP_HEIGHT \
-		+ float(stepping.get("big_step_charge_hover_height"))
+	var hover_y := rest.y + 2.0 * STEP_HEIGHT + HOVER_HEIGHT
 	for i in range(2, FULL_CHARGE_FRAMES - 2):
 		var a := _charge_samples[i - 1]
 		var b := _charge_samples[i]
@@ -160,12 +159,11 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 	var final := _charge_samples[_charge_samples.size() - 1]
 	# The probe always looks straight ahead, so the charge target is lane centre.
 	var expected := Vector3(
-		float(_feet.get("_charge_hover").x), hover_y,
-		rest.z - float(_feet.get("charge_reach_steps")) * STEP_DEPTH)
+		0.0, hover_y, rest.z - 2.0 * STEP_DEPTH)
 	var final_error := (final - expected).length()
 	print("charge %s: min_move=%.4f path_error=%.4f final_error=%.4f final=%s expected=%s hover_y=%.3f"
 		% [label, min_move, max_path_error, final_error, str(final), str(expected), hover_y])
-	if min_move < 0.001:
+	if min_move < 0.002:
 		_charge_fail = true
 		_fail("charge %s: stalled before full progress" % label)
 	if max_path_error > 0.03:
@@ -173,7 +171,7 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 		_fail("charge %s: does not follow one eased path" % label)
 	if final_error > 0.03:
 		_charge_fail = true
-		_fail("charge %s: did not reach the ready hover" % label)
+		_fail("charge %s: did not reach the two-up hover" % label)
 
 func _press(foot: int) -> void:
 	if _main.has_method("press_foot"):

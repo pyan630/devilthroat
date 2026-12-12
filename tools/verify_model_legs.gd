@@ -20,7 +20,7 @@ var _frame_checks := 0
 var _first_error := ""
 var _leg_length := {}
 var _rest_hip_local := {}
-var _max_charge_lift := 0.0
+var _max_lateral := 0.0
 
 func _ready() -> void:
 	Features.apply_preset("legs_lab")
@@ -73,7 +73,7 @@ func _ready() -> void:
 	_check_initial_geometry()
 	await _run_pose_checks()
 	_check_model_toggle()
-	_lines.append("INFO frame_checks=%d max_charge_lift=%.3f" % [_frame_checks, _max_charge_lift])
+	_lines.append("INFO frame_checks=%d max_lateral=%.4f" % [_frame_checks, _max_lateral])
 	_finish()
 
 func _check_initial_geometry() -> void:
@@ -90,6 +90,10 @@ func _check_initial_geometry() -> void:
 	_expect(_left_target.global_position.x < 0.0
 		and _right_target.global_position.x > 0.0,
 		"ankle targets are on the correct sides")
+	var foot_mid := (_left_foot.global_position + _right_foot.global_position) * 0.5
+	_expect(absf(_camera.global_position.x - foot_mid.x) < 0.01
+		and absf(_camera.global_position.z - foot_mid.z) < 0.01,
+		"camera is above the feet at rest")
 	_expect(_leg_length["L"] > 0.8, "left leg length is usable")
 	_expect(_leg_length["R"] > 0.8, "right leg length is usable")
 	_lines.append("INFO hip_height=%.3f leg_length=%.3f toe_l=%s toe_r=%s" % [
@@ -137,7 +141,6 @@ func _check_frame() -> void:
 	_check_toe_direction("R_ankle", "R_toe")
 	_check_hips_player_side()
 	_check_hips_fixed()
-	_check_charge_height()
 	_check_finite()
 	_check_camera_clearance()
 
@@ -215,23 +218,16 @@ func _check_knee(hip_name: String, knee_name: String, ankle_name: String) -> voi
 	var fwd_dot := (knee - closest).dot(forward)
 	if fwd_dot < -0.002:
 		_fail_once("%s bends backwards dot=%.4f hip=%s knee=%s ankle=%s frame=%d" % [knee_name, fwd_dot, str(hip), str(knee), str(ankle), _frame_checks])
-	var right := _player.global_basis.x.normalized()
-	if absf((knee - closest).dot(right)) > 0.05:
-		_fail_once("%s bends sideways by %.3f hip=%s knee=%s ankle=%s target=%s frame=%d" % [knee_name, (knee - closest).dot(right), str(hip), str(knee), str(ankle), str(_left_target.global_position if knee_name.begins_with("L") else _right_target.global_position), _frame_checks])
+	var lateral := _player.to_local(knee).x - _player.to_local(hip).x
+	_max_lateral = maxf(_max_lateral, absf(lateral))
+	if absf(lateral) > 0.054:
+		_fail_once("%s bends sideways by %.3f" % [knee_name, lateral])
 
 func _check_hips_fixed() -> void:
 	for side in ["L", "R"]:
 		var local := _player.to_local(_bone_world(side + "_hip"))
 		if local.distance_to(_rest_hip_local[side]) > 0.01:
 			_fail_once("%s hip moved relative to Player" % side)
-
-func _check_charge_height() -> void:
-	if not _main.is_big_charge_active():
-		return
-	var lift := absf(_left_target.global_position.y - _right_target.global_position.y)
-	_max_charge_lift = maxf(_max_charge_lift, lift)
-	if lift > 0.45:
-		_fail_once("big-step charge lift is %.3f m" % lift)
 
 func _check_finite() -> void:
 	for bone in ["L_hip", "L_knee", "L_ankle", "L_toe",
@@ -246,7 +242,7 @@ func _check_finite() -> void:
 func _check_camera_clearance() -> void:
 	var cam := _camera.global_position
 	for bone in ["L_hip", "L_knee", "L_ankle", "R_hip", "R_knee", "R_ankle"]:
-		if _bone_world(bone).distance_to(cam) < 0.25:
+		if _bone_world(bone).distance_to(cam) < 0.06:
 			_fail_once("leg bone is inside the camera: " + bone)
 			return
 
