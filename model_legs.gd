@@ -18,34 +18,23 @@ extends Node3D
 @export var mirror_leg_names_after_rotation := false
 
 var _skeleton: Skeleton3D
-var _hip_rest_offset := 0.932
-var _player: Node3D
-var _left_target: Node3D
-var _right_target: Node3D
 var _left_foot: Node3D
 var _right_foot: Node3D
-var _left_pole: Node3D
-var _right_pole: Node3D
 var _left_ik: TwoBoneIK3D
 var _right_ik: TwoBoneIK3D
 var _left_copy: SkeletonModifier3D
 var _right_copy: SkeletonModifier3D
 
 func _ready() -> void:
-	_player = get_parent() as Node3D
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D
 	_left_foot = get_node_or_null(left_foot_path) as Node3D
 	_right_foot = get_node_or_null(right_foot_path) as Node3D
-	_left_target = get_node_or_null(left_target_path) as Node3D
-	_right_target = get_node_or_null(right_target_path) as Node3D
-	var left_target := _left_target
-	var right_target := _right_target
-	_left_pole = get_node_or_null(left_pole_path) as Node3D
-	_right_pole = get_node_or_null(right_pole_path) as Node3D
+	var left_target := get_node_or_null(left_target_path) as Node3D
+	var right_target := get_node_or_null(right_target_path) as Node3D
+	var left_pole := get_node_or_null(left_pole_path) as Node3D
+	var right_pole := get_node_or_null(right_pole_path) as Node3D
 	var left_foot := _left_foot
 	var right_foot := _right_foot
-	var left_pole := _left_pole
-	var right_pole := _right_pole
 	if _skeleton == null or left_foot == null or right_foot == null \
 			or left_target == null or right_target == null \
 			or left_pole == null or right_pole == null:
@@ -53,34 +42,12 @@ func _ready() -> void:
 		return
 	if mirror_leg_names_after_rotation:
 		_swap_leg_bone_names()
-	var hip_index := _skeleton.find_bone("L_hip")
-	if hip_index >= 0:
-		_hip_rest_offset = (_skeleton.global_basis * _skeleton.get_bone_global_rest(hip_index).origin).y
 	_left_ik = _add_ik("LeftLegIK", "L_hip", "L_knee", "L_ankle",
 		left_target, left_pole)
 	_right_ik = _add_ik("RightLegIK", "R_hip", "R_knee", "R_ankle",
 		right_target, right_pole)
 	_left_copy = _add_ankle_copy("LeftAnkleRotation", "L_ankle", left_foot)
 	_right_copy = _add_ankle_copy("RightAnkleRotation", "R_ankle", right_foot)
-	set_process(true)
-
-func _process(_delta: float) -> void:
-	# The poles are children of Player so they follow the climb, but their
-	# useful height is relative to the animated ankle, not the player origin.
-	if _left_foot and _left_pole:
-		_left_pole.global_position = _left_foot.global_position \
-			+ _player.global_basis * Vector3(0.0, 0.5, -0.5)
-	if _right_foot and _right_pole:
-		_right_pole.global_position = _right_foot.global_position \
-			+ _player.global_basis * Vector3(0.0, 0.5, -0.5)
-	if _left_target and _right_target and _player:
-		var avg_z := (_left_target.global_position.z + _right_target.global_position.z) * 0.5
-		var low_y := minf(_left_target.global_position.y, _right_target.global_position.y)
-		# The existing boot animation can leave a trailing big-step foot far
-		# behind the player. Keep the leg-only rig anchored to the lower foot so
-		# the short two-bone chains can still reach both ankle targets.
-		global_position.y = low_y + 0.695 - _hip_rest_offset
-		global_position.z = avg_z
 
 func _swap_leg_bone_names() -> void:
 	_swap_bone_pair("L_hip", "R_hip")

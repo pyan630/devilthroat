@@ -310,10 +310,10 @@ mirror_leg_names_after_rotation = false
 [node name="Model" parent="Player/Legs" instance=ExtResource("33_legs_model")]
 
 [node name="LeftKneePole" type="Node3D" parent="Player"]
-position = Vector3(-0.15, 0.55, -0.5)
+position = Vector3(-0.141143, 0.72, -0.6)
 
 [node name="RightKneePole" type="Node3D" parent="Player"]
-position = Vector3(0.15, 0.55, -0.5)
+position = Vector3(0.141143, 0.72, -0.6)
 
 [node name="Stamina" type="Node" parent="."]
 script = ExtResource("5_stamina")

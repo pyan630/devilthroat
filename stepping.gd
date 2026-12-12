@@ -39,7 +39,7 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_group("Big step feel")
 @export_range(0.0, 0.8, 0.01) var big_step_foot_arc_height := 0.30
 @export_range(0.0, 1.5, 0.01) var big_step_foot_reach := 0.44
-@export_range(0.0, 0.6, 0.01) var big_step_charge_hover_height := 0.18
+@export_range(0.0, 0.6, 0.01) var big_step_charge_hover_height := 0.14
 @export_range(0.1, 8.0, 0.05) var big_step_charge_ease := 2.6
 
 @export_group("References")
