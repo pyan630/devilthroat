@@ -16,14 +16,22 @@ extends Node3D
 ## The corrected FBX already faces -Z and has the L chain on player-left (-X).
 ## Keep this false; it remains only for rigs exported with the old orientation.
 @export var mirror_leg_names_after_rotation := false
+## Outward yaw of each leg; 0 keeps the FBX rest direction.
+@export_range(0.0, 30.0, 0.5) var leg_turn_out_deg := 6.0
 
 var _skeleton: Skeleton3D
 var _left_foot: Node3D
 var _right_foot: Node3D
 var _left_ik: TwoBoneIK3D
 var _right_ik: TwoBoneIK3D
-var _left_copy: SkeletonModifier3D
-var _right_copy: SkeletonModifier3D
+var _left_copy: CopyTransformModifier3D
+var _right_copy: CopyTransformModifier3D
+var _left_ref: Node3D
+var _right_ref: Node3D
+var _left_ankle_rest := Basis.IDENTITY
+var _right_ankle_rest := Basis.IDENTITY
+var _left_foot_rest := Basis.IDENTITY
+var _right_foot_rest := Basis.IDENTITY
 
 func _ready() -> void:
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D
@@ -46,8 +54,53 @@ func _ready() -> void:
 		left_target, left_pole)
 	_right_ik = _add_ik("RightLegIK", "R_hip", "R_knee", "R_ankle",
 		right_target, right_pole)
-	_left_copy = _add_ankle_copy("LeftAnkleRotation", "L_ankle", left_foot)
-	_right_copy = _add_ankle_copy("RightAnkleRotation", "R_ankle", right_foot)
+	_aim_knee_poles_once(left_pole, right_pole)
+	var left_ankle := _skeleton.find_bone("L_ankle")
+	var right_ankle := _skeleton.find_bone("R_ankle")
+	_left_ankle_rest = (_skeleton.global_basis \
+		* _skeleton.get_bone_global_rest(left_ankle).basis).orthonormalized()
+	_right_ankle_rest = (_skeleton.global_basis \
+		* _skeleton.get_bone_global_rest(right_ankle).basis).orthonormalized()
+	_left_foot_rest = left_foot.global_basis.orthonormalized()
+	_right_foot_rest = right_foot.global_basis.orthonormalized()
+	_left_ref = _add_ankle_reference("LeftAnkleReference", left_foot)
+	_right_ref = _add_ankle_reference("RightAnkleReference", right_foot)
+	_left_copy = _add_ankle_copy("LeftAnkleRotation", "L_ankle", _left_ref)
+	_right_copy = _add_ankle_copy("RightAnkleRotation", "R_ankle", _right_ref)
+	set_process(true)
+	call_deferred("_apply_turn_out_pose")
+
+func _process(_delta: float) -> void:
+	if _left_ref == null or _right_ref == null:
+		return
+	var turn := deg_to_rad(leg_turn_out_deg)
+	var left_delta := _left_foot.global_basis.orthonormalized() \
+		* _left_foot_rest.inverse()
+	var right_delta := _right_foot.global_basis.orthonormalized() \
+		* _right_foot_rest.inverse()
+	_left_ref.global_basis = Basis(Vector3.UP, turn) \
+		* _left_ankle_rest * left_delta
+	_right_ref.global_basis = Basis(Vector3.UP, -turn) \
+		* _right_ankle_rest * right_delta
+
+func _apply_turn_out_pose() -> void:
+	var turn := deg_to_rad(leg_turn_out_deg)
+	var skeleton_basis := _skeleton.global_basis.orthonormalized()
+	for side in ["L", "R"]:
+		var ai := _skeleton.find_bone(side + "_ankle")
+		if ai < 0:
+			continue
+		var sign := 1.0 if side == "L" else -1.0
+		var parent := _skeleton.get_bone_parent(ai)
+		var parent_basis := Basis.IDENTITY
+		if parent >= 0:
+			parent_basis = _skeleton.get_bone_global_pose(parent).basis.orthonormalized()
+		var current_world := skeleton_basis \
+			* _skeleton.get_bone_global_pose(ai).basis.orthonormalized()
+		var desired_world := Basis(Vector3.UP, turn * sign) * current_world
+		var desired_skel := skeleton_basis.inverse() * desired_world
+		var local := parent_basis.inverse() * desired_skel
+		_skeleton.set_bone_pose_rotation(ai, local.get_rotation_quaternion())
 
 func _swap_leg_bone_names() -> void:
 	_swap_bone_pair("L_hip", "R_hip")
@@ -76,20 +129,41 @@ func _add_ik(node_name: String, root: String, middle: String, end: String,
 	ik.set_target_node(0, ik.get_path_to(target))
 	ik.set_pole_node(0, ik.get_path_to(pole))
 	ik.set_extend_end_bone(0, false)
-	ik.set_mutable_bone_axes(true)
+	ik.set_mutable_bone_axes(false)
 	ik.active = true
 	return ik
 
+func _aim_knee_poles_once(left_pole: Node3D, right_pole: Node3D) -> void:
+	var turn := deg_to_rad(leg_turn_out_deg)
+	var hip := _skeleton.get_bone_global_rest(_skeleton.find_bone("L_hip")).origin
+	left_pole.position = Vector3(hip.x - sin(turn) * 0.6,
+		left_pole.position.y, -cos(turn) * 0.6)
+	right_pole.position = Vector3(-hip.x + sin(turn) * 0.6,
+		right_pole.position.y, -cos(turn) * 0.6)
+
+func _add_ankle_reference(node_name: String, foot: Node3D) -> Node3D:
+	var reference := Node3D.new()
+	reference.name = node_name
+	foot.add_child(reference)
+	return reference
+
 func _add_ankle_copy(node_name: String, bone: String,
-		foot: Node3D) -> SkeletonModifier3D:
-	var modifier: SkeletonModifier3D = load(
-		"res://ankle_rotation_modifier.gd").new()
-	modifier.name = node_name
-	modifier.bone_name = bone
-	# The modifier is inserted under the skeleton, so prefix one more parent.
-	modifier.target_path = NodePath("../" + str(_skeleton.get_path_to(foot)))
-	_skeleton.add_child(modifier)
-	return modifier
+		reference: Node3D) -> CopyTransformModifier3D:
+	var copy := CopyTransformModifier3D.new()
+	copy.name = node_name
+	_skeleton.add_child(copy)
+	copy.set_setting_count(1)
+	copy.set_apply_bone_name(0, bone)
+	copy.set_reference_type(0, 1)
+	copy.set_reference_node(0, copy.get_path_to(reference))
+	copy.set_copy_position(0, false)
+	copy.set_copy_rotation(0, true)
+	copy.set_copy_scale(0, false)
+	copy.set_relative(0, false)
+	copy.set_additive(0, false)
+	copy.set_amount(0, 1.0)
+	copy.active = true
+	return copy
 
 func get_skeleton() -> Skeleton3D:
 	return _skeleton

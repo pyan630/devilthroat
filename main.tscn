@@ -285,10 +285,10 @@ right_pole_path = NodePath("../RightKneePole")
 [node name="Model" parent="Player/Legs" unique_id=1132879491 instance=ExtResource("33_legs_model")]
 
 [node name="LeftKneePole" type="Node3D" parent="Player" unique_id=281928689]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.141143, 1.5, -0.6)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.20386, 1.5, -0.59671)
 
 [node name="RightKneePole" type="Node3D" parent="Player" unique_id=1108504538]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.141143, 1.5, -0.6)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.20386, 1.5, -0.59671)
 
 [node name="Stamina" type="Node" parent="." unique_id=618383256]
 script = ExtResource("5_stamina")
