@@ -13,10 +13,9 @@ extends Node3D
 @export_node_path("Node3D") var right_target_path: NodePath
 @export_node_path("Node3D") var left_pole_path: NodePath
 @export_node_path("Node3D") var right_pole_path: NodePath
-## The FBX is authored facing +Z; the game faces -Z. Rotating 180 degrees puts
-## the L bones on +X, so swap the L/R bone names at runtime to keep the named
-## L chain on the visual left and bound to LeftFoot.
-@export var mirror_leg_names_after_rotation := true
+## The corrected FBX already faces -Z and has the L chain on player-left (-X).
+## Keep this false; it remains only for rigs exported with the old orientation.
+@export var mirror_leg_names_after_rotation := false
 
 var _skeleton: Skeleton3D
 var _hip_rest_offset := 0.932
@@ -29,8 +28,8 @@ var _left_pole: Node3D
 var _right_pole: Node3D
 var _left_ik: TwoBoneIK3D
 var _right_ik: TwoBoneIK3D
-var _left_copy: CopyTransformModifier3D
-var _right_copy: CopyTransformModifier3D
+var _left_copy: SkeletonModifier3D
+var _right_copy: SkeletonModifier3D
 
 func _ready() -> void:
 	_player = get_parent() as Node3D
@@ -115,21 +114,15 @@ func _add_ik(node_name: String, root: String, middle: String, end: String,
 	return ik
 
 func _add_ankle_copy(node_name: String, bone: String,
-		foot: Node3D) -> CopyTransformModifier3D:
-	var copy := CopyTransformModifier3D.new()
-	copy.name = node_name
-	_skeleton.add_child(copy)
-	copy.set_setting_count(1)
-	copy.set_apply_bone_name(0, bone)
-	copy.set_reference_type(0, 1) # REFERENCE_TYPE_NODE
-	copy.set_reference_node(0, copy.get_path_to(foot))
-	copy.set_copy_position(0, false)
-	copy.set_copy_rotation(0, true)
-	copy.set_copy_scale(0, false)
-	copy.set_relative(0, false)
-	copy.set_additive(0, false)
-	copy.set_amount(0, 1.0)
-	return copy
+		foot: Node3D) -> SkeletonModifier3D:
+	var modifier: SkeletonModifier3D = load(
+		"res://ankle_rotation_modifier.gd").new()
+	modifier.name = node_name
+	modifier.bone_name = bone
+	# The modifier is inserted under the skeleton, so prefix one more parent.
+	modifier.target_path = NodePath("../" + str(_skeleton.get_path_to(foot)))
+	_skeleton.add_child(modifier)
+	return modifier
 
 func get_skeleton() -> Skeleton3D:
 	return _skeleton

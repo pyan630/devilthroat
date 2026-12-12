@@ -305,10 +305,9 @@ left_target_path = NodePath("../Feet/LeftFoot/LeftAnkleTarget")
 right_target_path = NodePath("../Feet/RightFoot/RightAnkleTarget")
 left_pole_path = NodePath("../LeftKneePole")
 right_pole_path = NodePath("../RightKneePole")
-mirror_leg_names_after_rotation = true
+mirror_leg_names_after_rotation = false
 
 [node name="Model" parent="Player/Legs" instance=ExtResource("33_legs_model")]
-rotation = Vector3(0, 3.1415927, 0)
 
 [node name="LeftKneePole" type="Node3D" parent="Player"]
 position = Vector3(-0.15, 0.55, -0.5)
