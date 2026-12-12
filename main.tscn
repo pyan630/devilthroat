@@ -33,7 +33,7 @@
 [ext_resource type="Script" uid="uid://c7tstmbpkjaaj" path="res://segment_manager.gd" id="31_segments"]
 [ext_resource type="Script" uid="uid://dlrrmpa8aci0b" path="res://hud_dimmer.gd" id="32_hud_dimmer"]
 [ext_resource type="PackedScene" uid="uid://bi5fka5dlofja" path="res://art/legs/legs.fbx" id="33_legs_model"]
-[ext_resource type="Script" uid="uid://7sibym08kxjo" path="res://model_legs.gd" id="34_model_legs"]
+[ext_resource type="Script" uid="uid://brslmar3w4be0" path="res://model_legs.gd" id="34_model_legs"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -234,7 +234,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 [node name="Camera" type="Camera3D" parent="Player/Head/CameraBob" unique_id=946018799]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15048778, -0.054445684)
 current = true
-fov = 60.0
+fov = 90.0
 far = 500.0
 
 [node name="Feet" type="Node3D" parent="Player" unique_id=943017263]
