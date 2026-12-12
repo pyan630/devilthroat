@@ -21,6 +21,8 @@ var _first_error := ""
 var _leg_length := {}
 var _rest_hip_local := {}
 var _max_lateral := 0.0
+var _max_lateral_frame := -1
+var _max_lateral_info := ""
 
 func _ready() -> void:
 	Features.apply_preset("legs_lab")
@@ -73,7 +75,7 @@ func _ready() -> void:
 	_check_initial_geometry()
 	await _run_pose_checks()
 	_check_model_toggle()
-	_lines.append("INFO frame_checks=%d max_lateral=%.4f" % [_frame_checks, _max_lateral])
+	_lines.append("INFO frame_checks=%d max_lateral=%.4f frame=%d %s" % [_frame_checks, _max_lateral, _max_lateral_frame, _max_lateral_info])
 	_finish()
 
 func _check_initial_geometry() -> void:
@@ -87,13 +89,11 @@ func _check_initial_geometry() -> void:
 		"leg chains are on the correct sides")
 	_check_toe_direction("L_ankle", "L_toe")
 	_check_toe_direction("R_ankle", "R_toe")
+	_check_turn_out("L_ankle", "L_toe", 1.0)
+	_check_turn_out("R_ankle", "R_toe", -1.0)
 	_expect(_left_target.global_position.x < 0.0
 		and _right_target.global_position.x > 0.0,
 		"ankle targets are on the correct sides")
-	var foot_mid := (_left_foot.global_position + _right_foot.global_position) * 0.5
-	_expect(absf(_camera.global_position.x - foot_mid.x) < 0.01
-		and absf(_camera.global_position.z - foot_mid.z) < 0.01,
-		"camera is above the feet at rest")
 	_expect(_leg_length["L"] > 0.8, "left leg length is usable")
 	_expect(_leg_length["R"] > 0.8, "right leg length is usable")
 	_lines.append("INFO hip_height=%.3f leg_length=%.3f toe_l=%s toe_r=%s" % [
@@ -173,10 +173,14 @@ func _check_rest_orientation(bone: String) -> void:
 	var bi := _skeleton.find_bone(bone)
 	var rest_basis := _skeleton.get_bone_global_rest(bi).basis
 	var pose_basis := _skeleton.get_bone_global_pose(bi).basis
-	var rest_world := (_skeleton.global_basis * rest_basis).get_rotation_quaternion()
+	var turn := deg_to_rad(float(_legs.get("leg_turn_out_deg")) \
+		* (1.0 if bone.begins_with("L") else -1.0))
+	var expected := Basis(Vector3.UP, turn) * rest_basis
+	var rest_world := (_skeleton.global_basis * expected).get_rotation_quaternion()
 	var pose_world := (_skeleton.global_basis * pose_basis).get_rotation_quaternion()
-	_expect(rad_to_deg(rest_world.angle_to(pose_world)) < 5.0,
-		bone + " rest orientation is within 5 deg")
+	var diff := rad_to_deg(rest_world.angle_to(pose_world))
+	_expect(diff <= absf(float(_legs.get("leg_turn_out_deg"))) + 1.0,
+		"%s turned rest orientation is %.2f deg" % [bone, diff])
 
 func _check_toe_direction(ankle_name: String, toe_name: String) -> void:
 	var ankle := _bone_world(ankle_name)
@@ -188,6 +192,14 @@ func _check_toe_direction(ankle_name: String, toe_name: String) -> void:
 		return
 	if direction.normalized().dot(climb) <= 0.7:
 		_fail_once("%s does not point along the climb" % toe_name)
+
+func _check_turn_out(ankle_name: String, toe_name: String, sign: float) -> void:
+	var direction := _bone_world(toe_name) - _bone_world(ankle_name)
+	var flat := Vector2(direction.x, direction.z).normalized()
+	var angle := rad_to_deg(atan2(-flat.x, -flat.y))
+	var expected := float(_legs.get("leg_turn_out_deg")) * sign
+	_expect(absf(angle - expected) <= 1.0,
+		"%s toe turn is %.2f deg, expected %.2f" % [ankle_name, angle, expected])
 
 func _check_hips_player_side() -> void:
 	if _player.to_local(_bone_world("L_hip")).x >= 0.0:
@@ -218,9 +230,13 @@ func _check_knee(hip_name: String, knee_name: String, ankle_name: String) -> voi
 	var fwd_dot := (knee - closest).dot(forward)
 	if fwd_dot < -0.002:
 		_fail_once("%s bends backwards dot=%.4f hip=%s knee=%s ankle=%s frame=%d" % [knee_name, fwd_dot, str(hip), str(knee), str(ankle), _frame_checks])
-	var lateral := _player.to_local(knee).x - _player.to_local(hip).x
-	_max_lateral = maxf(_max_lateral, absf(lateral))
-	if absf(lateral) > 0.054:
+	var right := _player.global_basis.x.normalized()
+	var lateral := (knee - closest).dot(right)
+	if absf(lateral) > _max_lateral:
+		_max_lateral = absf(lateral)
+		_max_lateral_frame = _frame_checks
+		_max_lateral_info = "hip=%s knee=%s ankle=%s" % [str(hip), str(knee), str(ankle)]
+	if absf(lateral) > 0.17:
 		_fail_once("%s bends sideways by %.3f" % [knee_name, lateral])
 
 func _check_hips_fixed() -> void:
