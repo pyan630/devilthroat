@@ -3,7 +3,8 @@ extends Node3D
 ## Moody, focused lighting for the stair climb.
 ##
 ## A warm spotlight hovers above the player, follows them up the staircase and
-## is tilted forward to pool light on the next 6-8 steps (plus the feet), with a
+## is tilted forward to pool light on the player's own stair and the next ~5
+## steps (so the feet are lit), with a
 ## soft edge into blackness. The exported values below are applied to the child
 ## SpotLight3D and to the WorldEnvironment fog every frame, so they can also be
 ## tweaked live in the remote inspector.
@@ -19,7 +20,7 @@ extends Node3D
 @export_range(1.0, 90.0, 0.5) var spot_angle_deg := 36.0
 ## Degrees forward from straight down. Larger values push the pool farther up
 ## the staircase and leave the immediate feet darker.
-@export_range(0.0, 85.0, 0.5) var spot_tilt_deg := 38.0
+@export_range(0.0, 85.0, 0.5) var spot_tilt_deg := 24.0
 @export_range(0.0, 50.0, 0.1) var spot_energy := 6.0
 @export_range(0.05, 4.0, 0.05) var spot_edge_softness := 1.6
 @export_range(0.05, 4.0, 0.05) var spot_range_softness := 1.4
