@@ -13,9 +13,11 @@ const FULL_CHARGE_FRAMES := 21
 const STEP_HEIGHT := 0.3
 const STEP_DEPTH := 0.4
 const HOVER_HEIGHT := 0.04   # fallback; the real value is read from Stepping
-## Headless frames are uncapped, so the hold also lasts at least this long in
-## real time (the charge animation runs on real time and is speed-capped).
-const HOLD_MIN_MS := 800
+## Holds and waits also last at least this much GAME time (sum of frame
+## deltas), so the test behaves the same with uncapped headless frames and with
+## --fixed-fps (where frames run as fast as possible at 1/60 s each).
+const HOLD_MIN_TIME := 0.8
+const STALL_WINDOW := 0.05
 const HOLD_TIME := 0.35
 const CHARGE_EASE := 2.6
 
@@ -40,10 +42,12 @@ var _charge_rest := Vector3.ZERO
 var _left_rest_pos := Vector3.ZERO
 var _right_rest_pos := Vector3.ZERO
 var _charge_fail := false
-var _hold_start_ms := 0
-var _start_ms := 0
-var _settle_start_ms := 0
-const SETTLE_MIN_MS := 1000
+var _time := 0.0              # game time since start (s)
+var _hold_start := 0.0
+var _settle_start := 0.0
+const SETTLE_MIN_TIME := 1.0
+const START_MIN_TIME := 0.25
+var _charge_times: Array[float] = []
 
 func _ready() -> void:
 	seed(424242)
@@ -60,71 +64,72 @@ func _ready() -> void:
 	_left_foot = _feet.get_node("LeftFoot") as Node3D
 	_right_foot = _feet.get_node("RightFoot") as Node3D
 	process_priority = 100
-	_start_ms = Time.get_ticks_msec()
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_frame += 1
+	_time += delta
 	if _finished:
 		_finish()
 		return
 	match _phase:
 		0:
-			# Wait real time too: on a fast machine 4 headless frames are a
-			# fraction of a millisecond and the game isn't taking input yet.
-			if _frame >= 4 and Time.get_ticks_msec() - _start_ms >= 500:
+			if _frame >= 4 and _time >= START_MIN_TIME:
 				_left_rest_pos = _rel(_left_foot)
 				_right_rest_pos = _rel(_right_foot)
 				_charge_rest = _left_rest_pos
 				_record("start")
 				_press(0)
-				_hold_start_ms = Time.get_ticks_msec()
+				_hold_start = _time
 				_phase = 1
 				_phase_label = "hold_left"
 				_hold_frames = 0
 		1:
 			_record(_phase_label)
 			_charge_samples.append(_rel(_left_foot))
+			_charge_times.append(_time)
 			_hold_frames += 1
 			if _hold_frames >= HOLD_FRAMES \
-					and Time.get_ticks_msec() - _hold_start_ms >= HOLD_MIN_MS:
+					and _time - _hold_start >= HOLD_MIN_TIME:
 				_check_charge_continuity("left", _charge_rest)
 				_record("release_left")
 				_release(0)
 				_phase = 2
 				_phase_label = "after_left"
 				_settle = 0
-				_settle_start_ms = Time.get_ticks_msec()
+				_settle_start = _time
 		2:
 			_record(_phase_label)
 			_settle += 1
 			if _settle >= SETTLE_FRAMES \
-					and Time.get_ticks_msec() - _settle_start_ms >= SETTLE_MIN_MS:
+					and _time - _settle_start >= SETTLE_MIN_TIME:
 				_charge_rest = _rel(_right_foot)
 				_charge_samples.clear()
+				_charge_times.clear()
 				_press(1)
-				_hold_start_ms = Time.get_ticks_msec()
+				_hold_start = _time
 				_phase = 3
 				_phase_label = "hold_right"
 				_hold_frames = 0
 		3:
 			_record(_phase_label)
 			_charge_samples.append(_rel(_right_foot))
+			_charge_times.append(_time)
 			_hold_frames += 1
 			if _hold_frames >= HOLD_FRAMES \
-					and Time.get_ticks_msec() - _hold_start_ms >= HOLD_MIN_MS:
+					and _time - _hold_start >= HOLD_MIN_TIME:
 				_check_charge_continuity("right", _charge_rest)
 				_record("release_right")
 				_release(1)
 				_phase = 4
 				_phase_label = "after_right"
 				_settle = 0
-				_settle_start_ms = Time.get_ticks_msec()
+				_settle_start = _time
 		4:
 			_record(_phase_label)
 			_settle += 1
 			if _settle >= SETTLE_FRAMES \
-					and Time.get_ticks_msec() - _settle_start_ms >= SETTLE_MIN_MS:
+					and _time - _settle_start >= SETTLE_MIN_TIME:
 				_phase = 5
 				_phase_label = "final"
 				_settle = 0
@@ -173,28 +178,36 @@ func _check_charge_continuity(label: String, rest: Vector3) -> void:
 		rest.z - 2.0 * STEP_DEPTH)
 	var final := _charge_samples[_charge_samples.size() - 1]
 	var final_error := Vector2(final.y - expected.y, final.z - expected.z).length()
-	# Longest run of frames without movement while the foot is still on its way.
+	# Longest stretch of game time without movement while the foot is still on
+	# its way (time-based: on a fast machine one frame moves the foot very
+	# little). Movement is measured over windows of at least STALL_WINDOW s.
 	var started := false
-	var still := 0
-	var longest_still := 0
+	var longest_still := 0.0
+	var still_since := -1.0
+	var j := 0
 	for i in range(1, _charge_samples.size()):
-		var a := _charge_samples[i - 1]
+		while j < i and _charge_times[i] - _charge_times[j] > STALL_WINDOW:
+			j += 1
+		if _charge_times[i] - _charge_times[j] < STALL_WINDOW * 0.5:
+			continue
+		var a := _charge_samples[j]
 		var b := _charge_samples[i]
 		var moved := Vector2(b.y - a.y, b.z - a.z).length()
 		var left := Vector2(b.y - expected.y, b.z - expected.z).length()
-		if moved > 0.0005:
+		if moved > 0.002:
 			started = true
-		if not started or left < 0.03:
-			still = 0
+		if not started or left < 0.03 or moved > 0.002:
+			still_since = -1.0
 			continue
-		still = still + 1 if moved < 0.0005 else 0
-		longest_still = maxi(longest_still, still)
-	print("charge %s: longest_stall=%d frames final_error=%.4f final=%s expected=%s"
+		if still_since < 0.0:
+			still_since = _charge_times[j]
+		longest_still = maxf(longest_still, _charge_times[i] - still_since)
+	print("charge %s: longest_stall=%.3f s final_error=%.4f final=%s expected=%s"
 		% [label, longest_still, final_error, str(final), str(expected)])
 	if not started:
 		_charge_fail = true
 		_fail("charge %s: never moved" % label)
-	if longest_still > 3:
+	if longest_still > 0.1:
 		_charge_fail = true
 		_fail("charge %s: stalled before full progress" % label)
 	if final_error > 0.03:

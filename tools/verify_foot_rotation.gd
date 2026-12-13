@@ -42,7 +42,8 @@ func _ready() -> void:
 	_last_right = _right.rotation
 	process_priority = 100
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_time += delta
 	_frame += 1
 	if _finished:
 		_finish()
@@ -113,7 +114,8 @@ func _process(_delta: float) -> void:
 func _begin_phase() -> void:
 	_timer = 0
 
-var _wait_until_ms := 0
+var _time := 0.0          # game time (sum of frame deltas)
+var _wait_until := 0.0
 
 func _hold(frames: int) -> void:
 	_phase += 1
@@ -122,9 +124,9 @@ func _hold(frames: int) -> void:
 func _wait(frames: int) -> void:
 	_phase += 1
 	_timer = frames
-	# Headless frames are uncapped, so also wait the real time those frames
-	# would take at 60 fps; animations run on real time.
-	_wait_until_ms = Time.get_ticks_msec() + int(frames * 1000.0 / 60.0)
+	# Headless frames are uncapped, so also wait the game time those frames
+	# would take at 60 fps (works with and without --fixed-fps).
+	_wait_until = _time + frames / 60.0
 
 func _tick_hold() -> bool:
 	_timer -= 1
@@ -132,7 +134,7 @@ func _tick_hold() -> bool:
 
 func _tick_wait() -> bool:
 	_timer -= 1
-	return _timer <= 0 and Time.get_ticks_msec() >= _wait_until_ms
+	return _timer <= 0 and _time >= _wait_until
 
 func _sample() -> void:
 	var pitch := maxf(
