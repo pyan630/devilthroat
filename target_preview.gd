@@ -30,7 +30,8 @@ func _ready() -> void:
 
 ## state: Stepping.State, ints keep this node independent of that class.
 func tick(state: int, step_count: int, caught: bool, hold_active: bool,
-		big_charge_active: bool, shrine_active: bool) -> void:
+		big_charge_active: bool, shrine_active: bool,
+		held_lane := -1) -> void:
 	if state != 0 or caught or shrine_active \
 			or step_count >= Stairs.STEP_COUNT:
 		hide()
@@ -46,13 +47,16 @@ func tick(state: int, step_count: int, caught: bool, hold_active: bool,
 	if not should_show or target_step > Stairs.STEP_COUNT:
 		hide()
 		return
-	_lanes.set_aim_lane(_lanes.target_lane_for_look())
+	var lane := _lanes.target_lane_for_look()
+	if hold_active and held_lane >= 0:
+		lane = held_lane
+	_lanes.set_aim_lane(lane)
 	if hold_active:
 		_refs.feet.set_charge_target_x(
-			_lanes.step_lane_offset(target_step, _lanes.get_aim_lane()) \
+			_lanes.step_lane_offset(target_step, lane) \
 			- _refs.player.position.x)
 	var was_active := _target_preview_active
-	_show_step_target(target_step, _lanes.get_aim_lane())
+	_show_step_target(target_step, lane)
 	if _target_outline == null:
 		return
 	if not was_active:

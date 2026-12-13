@@ -36,6 +36,10 @@ enum State { IDLE, STEPPING, STUMBLING }
 ## After this long without a step, either foot may step without a stumble.
 @export_range(0.0, 5.0, 0.05) var rest_free_foot_time := 1.5
 
+@export_group("Lane rules")
+## When false, each foot may only step to its own side or stay put.
+@export var allow_cross_lane_steps := false
+
 @export_group("Big step feel")
 @export_range(0.0, 0.8, 0.01) var big_step_foot_arc_height := 0.30
 @export_range(0.0, 1.5, 0.01) var big_step_foot_reach := 0.44
@@ -58,6 +62,7 @@ var _main: GameHost
 var _lanes: Lanes
 var _camera_fx: CameraFx
 var _target_preview: TargetPreview
+var _held_foot := -1
 var _hud: HudFeedback
 var _shrine: Shrine
 var _fork: ForkManager
@@ -187,9 +192,10 @@ func is_striding_over(step_number: int) -> bool:
 
 ## Called by PlayerInput once per frame while a foot button is held.
 func update_hold_charge(foot: int, hold_time: float) -> void:
-	_lanes.set_aim_lane(_lanes.target_lane_for_look())
+	var lane := _lane_for_foot(foot, _lanes.target_lane_for_look())
+	_lanes.set_aim_lane(lane)
 	_refs.feet.set_charge_target_x(
-		_lanes.step_lane_offset(_step_count + 1, _lanes.get_aim_lane()) \
+		_lanes.step_lane_offset(_step_count + 1, lane) \
 		- _refs.player.position.x)
 	var hold_needed := get_hold_needed()
 	var max_progress := 1.0 if _can_start_big_charge(foot) else 0.22
@@ -203,6 +209,9 @@ func update_hold_charge(foot: int, hold_time: float) -> void:
 	_refs.darkness.set_overhold(_big_charge_active)
 
 func begin_hold_cue(foot: int) -> void:
+	_held_foot = foot
+	var lane := _lane_for_foot(foot, _lanes.target_lane_for_look())
+	_lanes.set_aim_lane(lane)
 	_camera_fx.cancel_charge_pose()
 	_big_charge_active = false
 	# Holding a step is standing still: do not touch the darkness grace timer
@@ -237,9 +246,25 @@ func end_hold_cue(reset_foot: bool = true) -> void:
 	_refs.darkness.set_overhold(false)
 	if reset_foot:
 		_refs.feet.cancel_charge()
+	_held_foot = -1
 	_refresh_target_preview(false, false)
 
 # --- Step requests --------------------------------------------------------
+
+func _lane_for_foot(foot: int, aim_lane: int) -> int:
+	if allow_cross_lane_steps:
+		return aim_lane
+	var current := _lanes.get_current_lane()
+	var current_x := _lanes.lane_offset(current)
+	var aim_x := _lanes.lane_offset(aim_lane)
+	if foot == Foot.LEFT:
+		return aim_lane if aim_x < current_x - 0.001 else current
+	return aim_lane if aim_x > current_x + 0.001 else current
+
+func get_held_lane() -> int:
+	if _held_foot < 0:
+		return -1
+	return _lane_for_foot(_held_foot, _lanes.target_lane_for_look())
 
 func request_step(foot: int, wants_big_step: bool = false) -> void:
 	# Ignore everything while stepping, stumbling, caught, exhausted, at the
@@ -283,7 +308,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		var next_shrine := int(_shrine.next_shrine_step(_step_count))
 		if next_shrine > _step_count and _step_count + 2 > next_shrine:
 			use_big_step = false
-	var target_lane := clampi(_lanes.get_aim_lane(), Lane.LEFT, Lane.RIGHT)
+	var target_lane := _lane_for_foot(foot, _lanes.get_aim_lane())
 	var wet := _is_current_step_wet()
 	if use_big_step and wet:
 		# A wet big step slips. Grip Wraps lowers the chance; Sure Footing can
@@ -590,4 +615,4 @@ func _sync_fork() -> void:
 
 func _refresh_target_preview(hold_active: bool, big_charge: bool) -> void:
 	_target_preview.tick(_state, _step_count, _caught, hold_active,
-		big_charge, _shrine.is_active())
+		big_charge, _shrine.is_active(), get_held_lane() if hold_active else -1)

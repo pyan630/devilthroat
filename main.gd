@@ -79,7 +79,8 @@ func _process(delta: float) -> void:
 	input.update(delta)
 	target_preview.tick(stepping.get_state(), stepping.get_step_count(),
 		stepping.is_caught(), input.is_holding(),
-		stepping.is_holding_charge(), shrine.is_active())
+		stepping.is_holding_charge(), shrine.is_active(),
+		stepping.get_held_lane() if input.is_holding() else -1)
 	camera_fx.update_shake()
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -264,7 +264,7 @@ func _run_fork_probes() -> void:
 	_main.debug_teleport(start - 1, 0)
 	await _wait_frames(4)
 	_lanes.set_look_yaw_degrees(35.0)
-	await _probe_step(0)
+	await _probe_step(1)
 	_fork_left_ok = _main.get_step_count() == start \
 		and _fork.get_active_side() == 0 \
 		and _main.get_lane() == _fork.get_entry_lane()
@@ -275,9 +275,9 @@ func _run_fork_probes() -> void:
 	_fork_reward_hidden_ok = not _reward_visible(entry_fork)
 	_lines.append("FORK_PROBE reward_hidden_ok=%s type=%s" % [
 		str(_fork_reward_hidden_ok), str(entry_fork["reward_type"])])
-	# Look outward to the left path's outer lane.
+	# Look outward to the left path's outer lane; only the left foot may go left.
 	_lanes.set_look_yaw_degrees(35.0)
-	await _probe_step(1)
+	await _probe_step(0)
 	var left_outer_ok: bool = _main.get_lane() == 0 \
 		and _main.get_node("Player").position.x < -1.0
 	_lines.append("FORK_PROBE left_outer_ok=%s lane=%d x=%.2f" % [
