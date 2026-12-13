@@ -30,8 +30,9 @@ const SLIP_HEEL_DROP_DEG := 22.0  # wet slip: heel drops off the edge
 @export_range(0.0, 0.5, 0.01) var charge_visual_delay := 0.15
 ## Shortest time to lower a cancelled charge back onto its stair.
 @export_range(0.05, 0.4, 0.01) var charge_return_time := 0.16
-## Peak speed of the charging foot (m/s). 4.2 = 0.07 m per physics frame.
-@export_range(1.0, 10.0, 0.1) var charge_max_speed := 4.2
+## Peak speed of the charging foot (m/s). 6.5 = 0.11 m per physics frame,
+## like a normal swing; the hover is reached ~0.48 s after the press.
+@export_range(1.0, 10.0, 0.1) var charge_max_speed := 6.5
 
 @export_group("Feet scale")
 ## Scales the boot and ankle together. The rest positions are lifted so the

@@ -41,6 +41,7 @@ var _left_rest_pos := Vector3.ZERO
 var _right_rest_pos := Vector3.ZERO
 var _charge_fail := false
 var _hold_start_ms := 0
+var _start_ms := 0
 var _settle_start_ms := 0
 const SETTLE_MIN_MS := 1000
 
@@ -59,6 +60,7 @@ func _ready() -> void:
 	_left_foot = _feet.get_node("LeftFoot") as Node3D
 	_right_foot = _feet.get_node("RightFoot") as Node3D
 	process_priority = 100
+	_start_ms = Time.get_ticks_msec()
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 func _process(_delta: float) -> void:
@@ -68,7 +70,9 @@ func _process(_delta: float) -> void:
 		return
 	match _phase:
 		0:
-			if _frame >= 4:
+			# Wait real time too: on a fast machine 4 headless frames are a
+			# fraction of a millisecond and the game isn't taking input yet.
+			if _frame >= 4 and Time.get_ticks_msec() - _start_ms >= 500:
 				_left_rest_pos = _rel(_left_foot)
 				_right_rest_pos = _rel(_right_foot)
 				_charge_rest = _left_rest_pos
