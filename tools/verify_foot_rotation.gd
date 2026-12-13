@@ -113,6 +113,8 @@ func _process(_delta: float) -> void:
 func _begin_phase() -> void:
 	_timer = 0
 
+var _wait_until_ms := 0
+
 func _hold(frames: int) -> void:
 	_phase += 1
 	_timer = frames
@@ -120,6 +122,9 @@ func _hold(frames: int) -> void:
 func _wait(frames: int) -> void:
 	_phase += 1
 	_timer = frames
+	# Headless frames are uncapped, so also wait the real time those frames
+	# would take at 60 fps; animations run on real time.
+	_wait_until_ms = Time.get_ticks_msec() + int(frames * 1000.0 / 60.0)
 
 func _tick_hold() -> bool:
 	_timer -= 1
@@ -127,7 +132,7 @@ func _tick_hold() -> bool:
 
 func _tick_wait() -> bool:
 	_timer -= 1
-	return _timer <= 0
+	return _timer <= 0 and Time.get_ticks_msec() >= _wait_until_ms
 
 func _sample() -> void:
 	var pitch := maxf(

@@ -190,8 +190,16 @@ func _check_toe_direction(ankle_name: String, toe_name: String) -> void:
 	if direction.length() < 0.001:
 		_fail_once("zero-length toe " + toe_name)
 		return
-	if direction.normalized().dot(climb) <= 0.7:
+	# Seen from above the toe must point up the stairs. Its pitch may tip well
+	# down while the heel peels before push-off (up to 50 deg peel on top of the
+	# foot's own ~20 deg slope), so pitch is checked separately.
+	var flat := Vector3(direction.x, 0.0, direction.z)
+	var climb_flat := Vector3(climb.x, 0.0, climb.z).normalized()
+	var pitch_down := rad_to_deg(atan2(-direction.y, flat.length()))
+	if flat.length() < 0.001 or flat.normalized().dot(climb_flat) <= 0.9:
 		_fail_once("%s does not point along the climb" % toe_name)
+	elif pitch_down > 75.0:
+		_fail_once("%s points %.0f deg down" % [toe_name, pitch_down])
 
 func _check_turn_out(ankle_name: String, toe_name: String, sign: float) -> void:
 	var direction := _bone_world(toe_name) - _bone_world(ankle_name)
