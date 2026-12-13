@@ -17,7 +17,9 @@ const MAX_JUMP := 0.15             # max sole movement per physics frame
 const MAX_JUMP_CHARGE := 0.10
 const MAX_PLANTED_SLIDE := 0.005   # toe of a planted foot, per frame, horizontal
 const GROUND := 0.015              # a sole point this close to a tread counts as touching
-const MAX_BOTH_OFF := 0.05         # seconds with both feet off the treads
+const MAX_BOTH_OFF := 0.05         # seconds with both feet off the treads (walking)
+const MAX_BOTH_OFF_RUN := 0.12     # clicks 0.2 s apart = running up stairs: a short
+                                   # moment with both feet in the air is natural
 const MAX_HOVER := 0.06            # charge hover: sole above target tread at full charge
 const MAX_IK_ERR := 0.03           # ankle bone to its target (target must be reachable)
 const MAX_AFTER_RELEASE := 0.02    # big step: lead never rises / moves back after release
@@ -41,6 +43,7 @@ var fails := []
 var cache := {}   # post-IK bone positions from the last measured frame
 var live := true
 var section := "normal"
+var running := false
 
 func _ready() -> void:
 	var F = get_tree().root.get_node_or_null("Features")
@@ -69,11 +72,13 @@ func _ready() -> void:
 	phase = "start"
 	await _f(30)
 	for gap in [0.6, 0.4, 0.3, 0.2]:
+		running = gap < 0.25
 		await _rest(40)
 		for k in 6:
 			await _click(k % 2, int(gap * 60.0))
 		phase = "steps %.1f" % gap
 		await _f(30)
+	running = false
 	section = "big"
 	for k in 3:
 		await _rest(30)
@@ -215,7 +220,10 @@ func _measure() -> void:
 		both_off = 0
 	else:
 		both_off += 1
-		_w("both feet off the treads (s)", both_off / 60.0, MAX_BOTH_OFF)
+		if running:
+			_w("both feet off the treads, running pace (s)", both_off / 60.0, MAX_BOTH_OFF_RUN)
+		else:
+			_w("both feet off the treads (s)", both_off / 60.0, MAX_BOTH_OFF)
 	if phase == "big release" and not release_ref.is_empty():
 		var s2 := _sole(lead)
 		_w("big step: lead rises after release (m)", s2.y - release_ref.y, MAX_AFTER_RELEASE)

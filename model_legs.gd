@@ -85,10 +85,13 @@ func _process(_delta: float) -> void:
 		* _left_foot_rest.inverse()
 	var right_delta := _right_foot.global_basis.orthonormalized() \
 		* _right_foot_rest.inverse()
-	_left_ref.global_basis = Basis(Vector3.UP, turn) \
-		* _left_ankle_rest * left_delta
-	_right_ref.global_basis = Basis(Vector3.UP, -turn) \
-		* _right_ankle_rest * right_delta
+	# The boot's rotation is a world-space delta, so apply it on the left.
+	# (Applied on the right it acts in the ankle bone's own axes, where X points
+	# forward, and a toe-up pitch rolls the foot sideways instead.)
+	_left_ref.global_basis = left_delta * Basis(Vector3.UP, turn) \
+		* _left_ankle_rest
+	_right_ref.global_basis = right_delta * Basis(Vector3.UP, -turn) \
+		* _right_ankle_rest
 
 func _apply_turn_out_pose() -> void:
 	var turn := deg_to_rad(leg_turn_out_deg)

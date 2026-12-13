@@ -57,28 +57,25 @@ var _charge_foot := -1
 var _charge_active := false
 var _charge_rest := Vector3.ZERO
 var _charge_hover := Vector3.ZERO
-var _normal_active := false
-var _normal_elapsed := 0.0
-var _normal_duration := 0.25
-var _normal_lead := 0
-var _normal_trail := 1
-var _lead_state := FState.NONE
-var _trail_state := FState.NONE
-var _lead_xf := Transform3D.IDENTITY
-var _lead_land := Transform3D.IDENTITY
-var _lead_swing_time := 0.1
-var _trail_xf := Transform3D.IDENTITY
+# World-space foot controller for normal steps (see "Normal step controller").
+var _world := false
+var _st: Array[int] = [FState.NONE, FState.NONE]
+var _pin: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _sw_from: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _sw_to: Array[Transform3D] = [Transform3D.IDENTITY, Transform3D.IDENTITY]
+var _sw_t: Array[float] = [0.0, 0.0]
+var _sw_dur: Array[float] = [0.1, 0.1]
+var _peel: Array[float] = [0.0, 0.0]
+var _sw_peeled: Array[bool] = [false, false]
+var _step_t := 0.0
+var _step_d := 0.25
+var _lead := 0
 var _trail_land := Transform3D.IDENTITY
-var _trail_swing_time := 0.1
-var _trail_swing_start := Transform3D.IDENTITY
-var _trail_swing_elapsed := 0.0
-var _trail_start_xf := Transform3D.IDENTITY
-var _trail_toe_world := Vector3.ZERO
-var _trail_toe_local := Vector3.ZERO
-var _trail_basis := Basis.IDENTITY
-var _trail_peel_angle := 0.0
-var _left_toe_local := Vector3.ZERO
-var _right_toe_local := Vector3.ZERO
+var _trail_queued := false
+var _left_rest_xf := Transform3D.IDENTITY
+var _right_rest_xf := Transform3D.IDENTITY
+var _toe_offset: Array[Vector3] = [Vector3(0.0, -0.10, -0.22), Vector3(0.0, -0.10, -0.22)]
+var _toe_offset_ready := false
 
 func _ready() -> void:
 	left_foot.scale = Vector3.ONE * feet_scale
@@ -96,10 +93,8 @@ func _ready() -> void:
 	_right_rest = right_foot.position
 	_left_rest_rotation = left_foot.rotation
 	_right_rest_rotation = right_foot.rotation
-	var lb := left_foot.get_aabb()
-	var rb := right_foot.get_aabb()
-	_left_toe_local = Vector3(0.0, lb.position.y, lb.position.z) * feet_scale
-	_right_toe_local = Vector3(0.0, rb.position.y, rb.position.z) * feet_scale
+	_left_rest_xf = left_foot.transform
+	_right_rest_xf = right_foot.transform
 
 	position += Vector3(0.0, 0.0, -forward_offset)
 	_apply_model_visibility()
@@ -136,7 +131,7 @@ func update_charge(progress: float, ease_strength: float,
 		return
 	if progress <= delay_fraction:
 		return
-	_normal_active = false
+	_end_world_mode()
 	var visual := clampf((progress - delay_fraction)
 		/ maxf(0.001, 1.0 - delay_fraction), 0.0, 1.0)
 	var eased := 1.0 - pow(1.0 - visual, maxf(0.1, ease_strength))
@@ -153,6 +148,7 @@ func set_charge_target_x(local_x: float) -> void:
 
 ## Cancel the charge: smoothly lower the boot back to its original stair.
 func cancel_charge() -> void:
+	_end_world_mode()
 	if _charge_tween and _charge_tween.is_valid():
 		_charge_tween.kill()
 	_charge_tween = null
@@ -170,6 +166,7 @@ func cancel_charge() -> void:
 		rest_rotation.x, charge_return_time)
 
 func _release_charge_normal(foot: int, duration: float) -> void:
+	_end_world_mode()
 	var boot := _foot(foot)
 	var rest := _rest_position(foot)
 	var rest_rotation := _rest_rotation(foot)
@@ -222,9 +219,46 @@ func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
 
 # --- Step animation -------------------------------------------------------
 
-func _physics_process(delta: float) -> void:
-	if _normal_active:
-		_update_normal(delta)
+# --- Normal step controller -----------------------------------------------
+#
+# One normal step lasts D seconds (the body tween's duration). Step-to gait:
+# both feet end on the new stair.
+#   lead foot:  SWING from 0 to LEAD_SWING * D, then PLANTED.
+#   trail foot: PLANTED, then PEEL (heel lifts, the foot pitches around its
+#               toe, the toe stays put) from PEEL_START * D, then SWING once
+#               the lead is planted, finishing TRAIL_OVERRUN s after the body.
+# The peel goes further (up to PEEL_LIMIT_DEG) if the rising body would pull
+# the leg straight, and the foot pushes off early if even that isn't enough.
+# A SWING path moves the ankle up first, then forward, then down, so the toe
+# clears the edge of the stair ahead; the foot turns around the ankle. A swing
+# lasts at least long enough to stay under SWING_MAX_SPEED.
+# Fast clicks: a foot still in the air keeps flying to where it was going and
+# then catches up, so at running pace both feet are briefly in the air.
+# While a normal step runs the boots are top-level
+# nodes moved in world space every frame, so the body can never drag a planted
+# foot. When both feet are planted again the boots go back to following the
+# player (no visible change: their transforms are kept).
+
+const LEAD_SWING := 0.55       # lead lands at this fraction of the step
+const PEEL_START := 0.10       # trailing heel starts lifting (fraction of D)
+const PEEL_END := 0.50         # ...and reaches PEEL_MAX_DEG here
+const PEEL_MAX_DEG := 35.0     # scheduled peel by PEEL_END
+const PEEL_LIMIT_DEG := 50.0   # extra peel allowed to keep the foot within reach
+const REACH_MARGIN := 0.03     # keep ankle targets this far inside leg length (m)
+const TRAIL_OVERRUN := 0.08    # trailing foot may land this long after the body
+const SWING_CLEAR := 0.07      # ankle passes this far above its landing height (m)
+const MIN_SWING := 0.08        # shortest swing (s)
+const RISE_END := 0.45         # swing: fraction of the path spent rising
+const FORWARD_START := 0.25    # swing: forward motion starts here (flat start)...
+const PEELED_FORWARD_START := 0.40  # ...or here when the foot starts heel-up
+const PEELED_LEVEL := Vector2(0.30, 0.60)  # heel-up foot levels out in this part
+const FORWARD_END := 0.90      # ...and ends here
+const DROP_START := 0.75       # swing: final lowering onto the tread starts here
+const SWING_MAX_SPEED := 6.5   # m/s peak ankle speed (~0.11 m per physics frame)
+
+func _process(delta: float) -> void:
+	if _world:
+		_update_world(delta)
 
 func _kill_foot_tweens() -> void:
 	if _tween and _tween.is_valid():
@@ -240,100 +274,218 @@ func _kill_foot_tweens() -> void:
 func _landing_world(foot: int, target_player: Vector3) -> Vector3:
 	return target_player + position + _rest_position(foot)
 
+## World transform of a boot at rest when the player stands at target_player.
+func _landing_xf(foot: int, target_player: Vector3) -> Transform3D:
+	var player := get_parent() as Node3D
+	var body := Transform3D(Basis.IDENTITY, target_player)
+	if player:
+		var space := player.get_parent() as Node3D
+		var origin := space.global_transform * target_player if space else target_player
+		body = Transform3D(player.global_basis, origin)
+	var rest_xf := _left_rest_xf if foot == Foot.LEFT else _right_rest_xf
+	return body * transform * rest_xf
+
 func play_step(foot: int, duration: float, target_player := Vector3.ZERO) -> void:
 	if _charge_active and _charge_foot == foot:
 		_charge_active = false
 		_charge_foot = -1
-	_begin_normal_step(foot, duration, target_player)
-
-func _begin_normal_step(foot: int, duration: float, target_player: Vector3) -> void:
 	_kill_foot_tweens()
-	_normal_active = true
-	_normal_elapsed = 0.0
-	_normal_duration = duration
-	_normal_lead = foot
-	_normal_trail = 1 - foot
-	var lead_boot := _foot(foot)
-	var trail_boot := _foot(1 - foot)
-	_lead_xf = lead_boot.global_transform
-	_trail_xf = trail_boot.global_transform
-	_lead_land = Transform3D(Basis.from_euler(_rest_rotation(foot)),
-		_landing_world(foot, target_player))
-	_trail_land = Transform3D(Basis.from_euler(_rest_rotation(1 - foot)),
-		_landing_world(1 - foot, target_player))
-	_lead_state = FState.SWING
-	_trail_state = FState.PLANTED
-	_lead_swing_time = duration * 0.50
-	_trail_swing_time = duration * 0.80
-	_trail_swing_elapsed = 0.0
-	_trail_start_xf = _trail_xf
-	_trail_toe_local = _left_toe_local if 1 - foot == Foot.LEFT else _right_toe_local
-	_trail_toe_world = _trail_xf * _trail_toe_local
-	_trail_basis = _trail_xf.basis.orthonormalized()
-	_trail_peel_angle = 0.0
-	lead_boot.global_transform = _lead_xf
-	trail_boot.global_transform = _trail_xf
+	_begin_world_mode()
+	var other := 1 - foot
+	_step_t = 0.0
+	_step_d = maxf(0.05, duration)
+	_lead = foot
+	_trail_land = _landing_xf(other, target_player)
+	_trail_queued = true
+	# A foot still in the air (fast clicks) keeps flying to where it was going,
+	# then catches up as the trailing foot. At running pace that gives a short
+	# moment with both feet in the air, like real stair running.
+	_start_swing(foot, _landing_xf(foot, target_player),
+		maxf(MIN_SWING, LEAD_SWING * _step_d))
 
-func _swing_xf(start: Transform3D, end: Transform3D, t: float) -> Transform3D:
-	var peak_y := maxf(start.origin.y, end.origin.y) + 0.12
-	var pos: Vector3
-	if t < 0.40:
-		var u := smoothstep(0.0, 1.0, t / 0.40)
-		pos = Vector3(start.origin.x, lerpf(start.origin.y, peak_y, u),
-			start.origin.z)
-	elif t < 0.80:
-		var u := smoothstep(0.0, 1.0, (t - 0.40) / 0.40)
-		pos = Vector3(lerpf(start.origin.x, end.origin.x, u), peak_y,
-			lerpf(start.origin.z, end.origin.z, u))
+func _begin_world_mode() -> void:
+	if _world:
+		return
+	_world = true
+	for f in 2:
+		var boot := _foot(f)
+		boot.set_as_top_level(true)   # keeps its current global transform
+		_st[f] = FState.PLANTED
+		_pin[f] = boot.global_transform
+		_peel[f] = 0.0
+
+## Hand the boots back to the player node, exactly where they are now.
+func _end_world_mode() -> void:
+	if not _world:
+		return
+	_world = false
+	_trail_queued = false
+	for f in 2:
+		_foot(f).set_as_top_level(false)   # keeps its current global transform
+		_st[f] = FState.NONE
+		_peel[f] = 0.0
+
+func _start_swing(f: int, to: Transform3D, duration: float) -> void:
+	var from := _foot(f).global_transform
+	_sw_from[f] = from
+	_sw_to[f] = to
+	# Started heel-up (from a peel)? Then rise with the toe down, level out
+	# near the top and only then move forward, so the toe can't swing into
+	# the stair edge.
+	var qa := from.basis.orthonormalized().get_rotation_quaternion()
+	var qb := to.basis.orthonormalized().get_rotation_quaternion()
+	_sw_peeled[f] = qa.angle_to(qb) > deg_to_rad(8.0)
+	_sw_t[f] = 0.0
+	_sw_dur[f] = maxf(duration, _min_swing_time(from, to, f))
+	_st[f] = FState.SWING
+	_peel[f] = 0.0
+
+func _update_world(delta: float) -> void:
+	_step_t += delta
+	var trail := 1 - _lead
+	if _trail_queued:
+		if _st[trail] == FState.PLANTED and _step_t >= PEEL_START * _step_d:
+			_st[trail] = FState.PEEL
+		if _st[trail] == FState.PEEL:
+			var k := smoothstep(PEEL_START * _step_d, PEEL_END * _step_d, _step_t)
+			_peel[trail] = maxf(_peel[trail], deg_to_rad(PEEL_MAX_DEG) * k)
+			# Peel further if the rising body would otherwise pull the leg
+			# straight; if even that's not enough, push off now.
+			var reach_ok := _peel_for_reach(trail)
+			if not reach_ok or (_st[_lead] == FState.PLANTED
+					and _step_t >= LEAD_SWING * _step_d):
+				_start_swing(trail, _trail_land, maxf(MIN_SWING,
+					(1.0 - LEAD_SWING) * _step_d + TRAIL_OVERRUN))
+				_trail_queued = false
+	for f in 2:
+		var boot := _foot(f)
+		match _st[f]:
+			FState.SWING:
+				_sw_t[f] += delta
+				var s := clampf(_sw_t[f] / maxf(0.001, _sw_dur[f]), 0.0, 1.0)
+				boot.global_transform = _swing_xf(f, s)
+				if s >= 1.0:
+					_st[f] = FState.PLANTED
+					_pin[f] = _sw_to[f]
+					_peel[f] = 0.0
+			FState.PLANTED:
+				boot.global_transform = _pin[f]
+			FState.PEEL:
+				boot.global_transform = _peeled_xf(f)
+	if not _trail_queued and _step_t >= _step_d \
+			and _st[0] == FState.PLANTED and _st[1] == FState.PLANTED:
+		_end_world_mode()
+
+## The ankle target's position inside its boot (boot space).
+func _ankle_local(f: int) -> Vector3:
+	var target := _foot(f).get_node_or_null(
+		"LeftAnkleTarget" if f == Foot.LEFT else "RightAnkleTarget") as Node3D
+	return target.position if target else Vector3.ZERO
+
+## Shortest swing time that keeps the peak speed under SWING_MAX_SPEED.
+## Each path component is smoothstep-eased, whose peak rate is 1.5x average.
+func _min_swing_time(a_xf: Transform3D, b_xf: Transform3D, f := 0) -> float:
+	var a := a_xf * _ankle_local(f)
+	var b := b_xf * _ankle_local(f)
+	var clear := maxf(a.y, b.y + SWING_CLEAR)
+	var rise := clear - a.y
+	var drop := clear - b.y
+	var horiz := Vector2(b.x - a.x, b.z - a.z).length()
+	var fwd0 := PEELED_FORWARD_START if _sw_peeled[f] else FORWARD_START
+	var peak := maxf(1.5 * rise / RISE_END, 1.5 * horiz / (FORWARD_END - fwd0))
+	peak = maxf(peak, 1.5 * drop / (1.0 - DROP_START))
+	return peak / SWING_MAX_SPEED
+
+## Up, then forward, then down. The path moves the ankle; the foot turns
+## around the ankle (toe up in the air, flat on landing). s is linear in time;
+## each component is eased on its own so the speed along the path stays even.
+func _swing_xf(f: int, s: float) -> Transform3D:
+	var local := _ankle_local(f)
+	var a := _sw_from[f] * local
+	var b := _sw_to[f] * local
+	var clear := maxf(a.y, b.y + SWING_CLEAR)
+	var y: float
+	if s < DROP_START:
+		y = lerpf(a.y, clear, smoothstep(0.0, RISE_END, s))
 	else:
-		var u := smoothstep(0.0, 1.0, (t - 0.80) / 0.20)
-		pos = Vector3(end.origin.x, lerpf(peak_y, end.origin.y, u),
-			end.origin.z)
-	var q := start.basis.get_rotation_quaternion().slerp(
-		end.basis.get_rotation_quaternion(), smoothstep(0.0, 1.0, t))
-	return Transform3D(Basis(q), pos)
-func _update_normal(delta: float) -> void:
-	_normal_elapsed += delta
-	var lead_boot := _foot(_normal_lead)
-	var trail_boot := _foot(_normal_trail)
-	if _lead_state == FState.SWING:
-		var t := clampf(_normal_elapsed / maxf(0.001, _lead_swing_time), 0.0, 1.0)
-		lead_boot.global_transform = _swing_xf(_lead_xf, _lead_land, t)
-		if t >= 1.0:
-			_lead_state = FState.PLANTED
-			lead_boot.global_transform = _lead_land
-	elif _lead_state == FState.PLANTED:
-		lead_boot.global_transform = _lead_land
-	var peel_end := _normal_duration * 0.50
-	if _normal_elapsed >= _normal_duration \
-			and _trail_state != FState.SWING:
-		_trail_state = FState.PLANTED
-		trail_boot.global_transform = _trail_land
-	elif _normal_elapsed < peel_end or _lead_state != FState.PLANTED:
-		_trail_state = FState.PLANTED
-		trail_boot.global_transform = _trail_start_xf
-	else:
-		if _trail_state != FState.SWING:
-			_trail_state = FState.SWING
-			_trail_swing_start = trail_boot.global_transform
-			_trail_swing_elapsed = 0.0
-		_trail_swing_elapsed += delta
-		var t := clampf(_trail_swing_elapsed / maxf(0.001, _trail_swing_time),
-			0.0, 1.0)
-		trail_boot.global_transform = _swing_xf(_trail_swing_start,
-			_trail_land, t)
-		if t >= 1.0:
-			_trail_state = FState.PLANTED
-			trail_boot.global_transform = _trail_land
-	if _normal_elapsed >= _normal_duration:
-		lead_boot.global_transform = _lead_land
-		_lead_state = FState.PLANTED
+		y = lerpf(clear, b.y, smoothstep(DROP_START, 1.0, s))
+	var fwd0 := PEELED_FORWARD_START if _sw_peeled[f] else FORWARD_START
+	var h := smoothstep(fwd0, FORWARD_END, s)
+	var ankle := Vector3(lerpf(a.x, b.x, h), y, lerpf(a.z, b.z, h))
+	var qa := _sw_from[f].basis.orthonormalized().get_rotation_quaternion()
+	var qb := _sw_to[f].basis.orthonormalized().get_rotation_quaternion()
+	var level := smoothstep(PEELED_LEVEL.x, PEELED_LEVEL.y, s) if _sw_peeled[f] \
+		else smoothstep(0.0, FORWARD_START + 0.05, s)
+	var rot := Basis(qa.slerp(qb, level))
+	var toe_up := deg_to_rad(TOE_UP_DEG) * sin(PI * s)
+	if _sw_peeled[f]:
+		toe_up *= level   # no toe-up until the heel-up foot has levelled out
+	rot = Basis(global_basis.x.normalized(), toe_up) * rot
+	var basis := rot.scaled(_sw_to[f].basis.get_scale())
+	return Transform3D(basis, ankle - basis * local)
+
+## Raise _peel[f] until the ankle target is within reach of its hip.
+## Returns false if even PEEL_LIMIT_DEG isn't enough.
+func _peel_for_reach(f: int) -> bool:
+	var legs := _model_legs
+	if legs == null or not legs.has_method("get_hip_world"):
+		return true
+	var side := "L" if f == Foot.LEFT else "R"
+	var hip: Vector3 = legs.call("get_hip_world", side)
+	var reach: float = float(legs.call("get_leg_length", side)) - REACH_MARGIN
+	var target := _foot(f).get_node_or_null(
+		"LeftAnkleTarget" if f == Foot.LEFT else "RightAnkleTarget") as Node3D
+	var local := target.position if target else Vector3.ZERO
+	var limit := deg_to_rad(PEEL_LIMIT_DEG)
+	while true:
+		var ankle := _peeled_xf(f) * local
+		if ankle.distance_to(hip) <= reach:
+			return true
+		if _peel[f] >= limit:
+			return false
+		_peel[f] = minf(limit, _peel[f] + deg_to_rad(1.0))
+	return true
+
+## Planted pose pitched heel-up around the toe; the toe stays where it is.
+func _peeled_xf(f: int) -> Transform3D:
+	var pin := _pin[f]
+	var target := _foot(f).get_node_or_null(
+		"LeftAnkleTarget" if f == Foot.LEFT else "RightAnkleTarget") as Node3D
+	var ankle := pin * (target.position if target else Vector3.ZERO)
+	var pivot := ankle + _toe_offset_world(f)
+	var r := Basis(global_basis.x.normalized(), -_peel[f])
+	return Transform3D(r, pivot - r * pivot) * pin
+
+## Ankle-to-toe-sole offset of the leg model at rest (world axes), with turn-out.
+func _toe_offset_world(f: int) -> Vector3:
+	if not _toe_offset_ready:
+		_toe_offset_ready = true
+		var legs := _model_legs
+		if legs and legs.has_method("get_skeleton"):
+			var sk := legs.call("get_skeleton") as Skeleton3D
+			var turn := deg_to_rad(float(legs.get("leg_turn_out_deg"))) \
+				if legs.get("leg_turn_out_deg") != null else 0.0
+			if sk:
+				for side in 2:
+					var prefix := "L_" if side == Foot.LEFT else "R_"
+					var ai := sk.find_bone(prefix + "ankle")
+					var ti := sk.find_bone(prefix + "toe")
+					if ai < 0 or ti < 0:
+						continue
+					var ankle := sk.global_transform * sk.get_bone_global_rest(ai).origin
+					var toe := sk.global_transform * sk.get_bone_global_rest(ti).origin
+					var off := toe - ankle
+					var yaw := turn if side == Foot.LEFT else -turn
+					# store in this node's axes so a turned player still works
+					_toe_offset[side] = global_basis.orthonormalized().inverse() \
+						* (Basis(Vector3.UP, yaw) * off)
+	return global_basis.orthonormalized() * _toe_offset[f]
 
 ## Big step: high, long arc; the trailing boot stays planted while the body
 ## moves, then drags up to the stair below the leading boot.
 func play_big_step(foot: int, duration: float, arc_height: float,
 		reach: float, step_size: int) -> void:
-	_normal_active = false
+	_end_world_mode()
 	if _charge_active and _charge_foot == foot:
 		_release_charge_big(foot, duration, step_size)
 		return
@@ -466,6 +618,7 @@ func play_slip(foot: int) -> void:
 
 func _reset_feet() -> void:
 	# Finish any previous animation cleanly before starting a new one.
+	_end_world_mode()
 	if _tween and _tween.is_valid():
 		_tween.kill()
 	_tween = null
