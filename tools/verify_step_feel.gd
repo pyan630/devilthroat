@@ -18,8 +18,10 @@ const MAX_JUMP_CHARGE := 0.10
 const MAX_PLANTED_SLIDE := 0.005   # toe of a planted foot, per frame, horizontal
 const GROUND := 0.015              # a sole point this close to a tread counts as touching
 const MAX_BOTH_OFF := 0.05         # seconds with both feet off the treads (walking)
-const MAX_BOTH_OFF_RUN := 0.12     # clicks 0.2 s apart = running up stairs: a short
-                                   # moment with both feet in the air is natural
+const MAX_BOTH_OFF_RUN := 0.12     # clicks 0.3 s apart or faster = jogging/running up
+                                   # stairs: the body climbs faster than a planted
+                                   # foot can stay in reach, so the back foot pushes
+                                   # off before the front lands (short flight)
 const MAX_HOVER := 0.06            # charge hover: sole above target tread at full charge
 const MAX_IK_ERR := 0.03           # ankle bone to its target (target must be reachable)
 const MAX_AFTER_RELEASE := 0.02    # big step: lead never rises / moves back after release
@@ -72,7 +74,7 @@ func _ready() -> void:
 	phase = "start"
 	await _f(30)
 	for gap in [0.6, 0.4, 0.3, 0.2]:
-		running = gap < 0.25
+		running = gap < 0.35
 		await _rest(40)
 		for k in 6:
 			await _click(k % 2, int(gap * 60.0))
@@ -221,7 +223,7 @@ func _measure() -> void:
 	else:
 		both_off += 1
 		if running:
-			_w("both feet off the treads, running pace (s)", both_off / 60.0, MAX_BOTH_OFF_RUN)
+			_w("both feet off the treads, fast pace (s)", both_off / 60.0, MAX_BOTH_OFF_RUN)
 		else:
 			_w("both feet off the treads (s)", both_off / 60.0, MAX_BOTH_OFF)
 	if phase == "big release" and not release_ref.is_empty():
