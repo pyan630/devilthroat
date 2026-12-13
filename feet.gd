@@ -6,29 +6,32 @@ extends Node3D
 ## rest positions live in main.tscn, so they can be replaced with nicer boot
 ## models later without touching the animation code.
 ##
-## Public API (called from main.gd): play_step(foot, duration),
-## play_big_step(foot, duration, arc_height, reach, step_size),
-## play_charge(foot, lift, reach), cancel_charge(), play_stumble(foot),
-## reset_feet().
+## Public API (called from stepping.gd / main.gd): play_step, begin_charge,
+## update_charge, set_charge_target_x, cancel_charge, play_big_step,
+## play_stumble, play_slip, reset_feet.
 
 const Stairs := preload("res://stairs.gd")
 
 # Matching values of the Foot enum in main.gd.
 enum Foot { LEFT, RIGHT }
-enum FState { NONE, PLANTED, PEEL, SWING }
+enum FState { NONE, PLANTED, PEEL, SWING, HOVER }
 
 # Tuning.
 const STEP_LIFT := 0.20        # how high the boot lifts during a normal step (m)
 const STEP_REACH := 0.22       # how far ahead the boot swings (m)
 const TOE_UP_DEG := 14.0       # toe-up rotation while the boot is in the air
 const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
+const SLIP_BACK := 0.24        # wet slip: how far the boot slides back (m)
+const SLIP_HEEL_DROP_DEG := 22.0  # wet slip: heel drops off the edge
 
 @export_group("Big-step feel")
-@export_range(0.05, 0.4, 0.01) var big_step_trailing_drag_time := 0.14
-@export_range(0.05, 0.4, 0.01) var charge_return_time := 0.16
+## A held foot doesn't move until the hold has lasted this long, so a normal
+## click never shows a charge pose.
 @export_range(0.0, 0.5, 0.01) var charge_visual_delay := 0.15
-@export_range(0.0, 2.0, 0.05) var charge_lift_steps := 2.0
-@export_range(0.0, 2.0, 0.05) var charge_reach_steps := 2.0
+## Shortest time to lower a cancelled charge back onto its stair.
+@export_range(0.05, 0.4, 0.01) var charge_return_time := 0.16
+## Peak speed of the charging foot (m/s). 4.2 = 0.07 m per physics frame.
+@export_range(1.0, 10.0, 0.1) var charge_max_speed := 4.2
 
 @export_group("Feet scale")
 ## Scales the boot and ankle together. The rest positions are lifted so the
@@ -55,8 +58,13 @@ var _trailing_tween: Tween
 var _charge_tween: Tween
 var _charge_foot := -1
 var _charge_active := false
-var _charge_rest := Vector3.ZERO
-var _charge_hover := Vector3.ZERO
+var _charge_goal := 0.0      # eased charge progress the hold asks for (0..1)
+var _hover_p := 0.0          # how far the foot has actually got (0..1)
+var _hover_from := Transform3D.IDENTITY
+var _hover_height := 0.04
+var _charge_x := 0.0         # body lane x for the stride, relative to the player
+var _charge_x_now := 0.0     # smoothed, so a lane change doesn't jerk the foot
+var _charge_x_set := false
 # World-space foot controller for normal steps (see "Normal step controller").
 var _world := false
 var _st: Array[int] = [FState.NONE, FState.NONE]
@@ -67,6 +75,9 @@ var _sw_t: Array[float] = [0.0, 0.0]
 var _sw_dur: Array[float] = [0.1, 0.1]
 var _peel: Array[float] = [0.0, 0.0]
 var _sw_peeled: Array[bool] = [false, false]
+var _sw_clear: Array[float] = [0.07, 0.07]
+var _trail_after := 0.55     # trailing foot may swing from this fraction of D
+var _peel_from := 0.10       # trailing heel starts lifting at this fraction of D
 var _step_t := 0.0
 var _step_d := 0.25
 var _lead := 0
@@ -113,109 +124,99 @@ func set_use_model_legs(enabled: bool) -> void:
 
 # --- Charge-to-stride -----------------------------------------------------
 
-## Begin a continuous charge pose. Only the charging boot moves; the other
-## stays planted on its stair for the whole hold.
+## Called on every press. Nothing moves yet: a click is released before
+## charge_visual_delay, and the charge pose only starts after it.
 func begin_charge(foot: int, hover_height: float) -> void:
 	_charge_foot = foot
 	_charge_active = true
-	_charge_rest = _rest_position(foot)
-	_charge_hover = _charge_rest + Vector3(
-		0.0,
-		charge_lift_steps * Stairs.STEP_HEIGHT + hover_height,
-		-charge_reach_steps * Stairs.STEP_DEPTH)
+	_charge_goal = 0.0
+	_hover_p = 0.0
+	_hover_height = hover_height
+	_charge_x_set = false
 
-## progress 0..1 over the hold. Ease-out so the leg slows near full stretch.
+## progress 0..1 over the hold (including the delay). Ease-out so the leg
+## slows near full stretch. The foot follows at no more than charge_max_speed.
 func update_charge(progress: float, ease_strength: float,
 		delay_fraction := 0.0) -> void:
 	if not _charge_active or _charge_foot < 0:
 		return
 	if progress <= delay_fraction:
 		return
-	_end_world_mode()
 	var visual := clampf((progress - delay_fraction)
 		/ maxf(0.001, 1.0 - delay_fraction), 0.0, 1.0)
-	var eased := 1.0 - pow(1.0 - visual, maxf(0.1, ease_strength))
-	var boot := _foot(_charge_foot)
-	var rotation := _rest_rotation(_charge_foot)
-	boot.position = _charge_rest.lerp(_charge_hover, eased)
-	boot.rotation.x = rotation.x + deg_to_rad(TOE_UP_DEG * 0.6) * eased
+	_charge_goal = 1.0 - pow(1.0 - visual, maxf(0.1, ease_strength))
+	_begin_world_mode()
+	var f := _charge_foot
+	if _st[f] == FState.PLANTED or _st[f] == FState.PEEL:
+		if _st[1 - f] != FState.SWING:
+			_hover_from = _pin[f]
+			_hover_p = 0.0
+			_st[f] = FState.HOVER
 
 ## Aim the hovering boot at a lane offset while the stride is charged.
 func set_charge_target_x(local_x: float) -> void:
 	if not _charge_active:
 		return
-	_charge_hover.x = local_x
+	_charge_x = local_x
+	if not _charge_x_set:
+		_charge_x_now = local_x
+		_charge_x_set = true
 
-## Cancel the charge: smoothly lower the boot back to its original stair.
+## Cancel the charge: lower the boot back onto the stair it came from.
 func cancel_charge() -> void:
-	_end_world_mode()
-	if _charge_tween and _charge_tween.is_valid():
-		_charge_tween.kill()
-	_charge_tween = null
-	if not _charge_active or _charge_foot < 0:
+	var f := _charge_foot
+	_charge_active = false
+	_charge_foot = -1
+	_charge_goal = 0.0
+	if f < 0 or not _world or _st[f] != FState.HOVER:
 		return
-	var boot := _foot(_charge_foot)
-	var rest := _rest_position(_charge_foot)
-	var rest_rotation := _rest_rotation(_charge_foot)
-	_charge_active = false
-	_charge_foot = -1
-	_charge_tween = create_tween()
-	_charge_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_charge_tween.tween_property(boot, "position", rest, charge_return_time)
-	_charge_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x, charge_return_time)
+	_start_swing(f, _hover_from, charge_return_time, 0.0)
+	_step_t = maxf(_step_t, _step_d)   # nothing else to wait for
 
-func _release_charge_normal(foot: int, duration: float) -> void:
-	_end_world_mode()
-	var boot := _foot(foot)
-	var rest := _rest_position(foot)
-	var rest_rotation := _rest_rotation(foot)
-	_charge_active = false
-	_charge_foot = -1
-	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	_tween.tween_property(boot, "position", rest, duration)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, duration)
+## Where the charging foot hovers: above its landing two stairs up.
+func _hover_target(f: int) -> Transform3D:
+	var player := get_parent() as Node3D
+	var body := player.position if player else Vector3.ZERO
+	body += Vector3(_charge_x_now, 2.0 * Stairs.STEP_HEIGHT,
+		-2.0 * Stairs.STEP_DEPTH)
+	var xf := _landing_xf(f, body)
+	xf.origin.y += _hover_height
+	return xf
 
-func _release_charge_big(foot: int, duration: float, step_size: int) -> void:
-	var boot := _foot(foot)
-	var rest := _rest_position(foot)
-	var rest_rotation := _rest_rotation(foot)
-	var trail := _foot(1 - foot)
-	var trail_rest := _rest_position(1 - foot)
-	var trail_rest_rotation := _rest_rotation(1 - foot)
-	var ready_lift := _charge_hover.y - _charge_rest.y
-	var over_target := rest + Vector3(0.0, ready_lift, 0.0)
-	_charge_active = false
-	_charge_foot = -1
+## Charge path: rise first (to the hover height), then forward over the
+## stairs, so the toe never cuts into a stair edge. p = 0..1.
+func _hover_xf(f: int, p: float) -> Transform3D:
+	var local := _ankle_local(f)
+	var target := _hover_target(f)
+	var a := _hover_from * local
+	var b := target * local
+	# Rising leads; forward starts early enough to look natural but late
+	# enough that the toe is above each stair top before it crosses its edge.
+	var y := lerpf(a.y, b.y, smoothstep(0.0, HOVER_RISE_END, p))
+	var h := smoothstep(HOVER_FORWARD_START, 1.0, p)
+	var ankle := Vector3(lerpf(a.x, b.x, h), y, lerpf(a.z, b.z, h))
+	var qa := _hover_from.basis.orthonormalized().get_rotation_quaternion()
+	var qb := target.basis.orthonormalized().get_rotation_quaternion()
+	var rot := Basis(qa.slerp(qb, smoothstep(0.0, 0.4, p)))
+	rot = Basis(global_basis.x.normalized(),
+		deg_to_rad(TOE_UP_DEG * 0.6) * smoothstep(0.0, 0.4, p)) * rot
+	var basis := rot.scaled(target.basis.get_scale())
+	return Transform3D(basis, ankle - basis * local)
 
-	# Hold the leading boot over the target stair while the body moves, then
-	# drop it onto the stair. The trailing boot remains planted and catches up.
-	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.tween_property(boot, "position", over_target, duration * 0.7)
-	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5), duration * 0.7)
-	_tween.tween_property(boot, "position", rest, duration * 0.3)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x,
-		duration * 0.3)
-
-	var body_offset := Vector3(
-		0.0, float(step_size) * Stairs.STEP_HEIGHT,
-		-float(step_size) * Stairs.STEP_DEPTH)
-	var planted := trail_rest - body_offset
-	var caught_up := trail_rest + Vector3(
-		0.0, -Stairs.STEP_HEIGHT, Stairs.STEP_DEPTH)
-	_trailing_tween = create_tween()
-	_trailing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_trailing_tween.tween_property(trail, "position", planted, duration)
-	_trailing_tween.tween_property(trail, "position", caught_up,
-		big_step_trailing_drag_time)
-	_trailing_tween.parallel().tween_property(trail, "rotation:x",
-		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5),
-		big_step_trailing_drag_time * 0.45)
-	_trailing_tween.tween_property(trail, "rotation:x",
-		trail_rest_rotation.x, big_step_trailing_drag_time * 0.55)
+func _update_hover(f: int, delta: float) -> void:
+	# Smooth lane aiming (m/s), then advance along the path at capped speed.
+	_charge_x_now = move_toward(_charge_x_now, _charge_x, 2.0 * delta)
+	var goal := _charge_goal if _charge_active else _hover_p
+	var a := _hover_from * _ankle_local(f)
+	var b := _hover_target(f) * _ankle_local(f)
+	var rise := absf(b.y - a.y)
+	var horiz := Vector2(b.x - a.x, b.z - a.z).length()
+	# smoothstep peaks at 1.5x its average rate.
+	var peak := maxf(1.5 * rise / HOVER_RISE_END,
+		1.5 * horiz / (1.0 - HOVER_FORWARD_START))
+	var step := charge_max_speed * delta / maxf(0.001, peak)
+	_hover_p = move_toward(_hover_p, goal, step)
+	_foot(f).global_transform = _hover_xf(f, _hover_p)
 
 # --- Step animation -------------------------------------------------------
 
@@ -255,6 +256,9 @@ const PEELED_LEVEL := Vector2(0.30, 0.60)  # heel-up foot levels out in this par
 const FORWARD_END := 0.90      # ...and ends here
 const DROP_START := 0.75       # swing: final lowering onto the tread starts here
 const SWING_MAX_SPEED := 6.5   # m/s peak ankle speed (~0.11 m per physics frame)
+const BIG_LOWER_TIME := 0.10   # big step: hovering foot lowers onto the tread
+const HOVER_RISE_END := 0.45   # charge path: rising part of the path (0..1)
+const HOVER_FORWARD_START := 0.15  # charge path: forward motion starts here
 
 func _process(delta: float) -> void:
 	if _world:
@@ -270,9 +274,6 @@ func _kill_foot_tweens() -> void:
 	if _charge_tween and _charge_tween.is_valid():
 		_charge_tween.kill()
 	_charge_tween = null
-
-func _landing_world(foot: int, target_player: Vector3) -> Vector3:
-	return target_player + position + _rest_position(foot)
 
 ## World transform of a boot at rest when the player stands at target_player.
 func _landing_xf(foot: int, target_player: Vector3) -> Transform3D:
@@ -297,6 +298,8 @@ func play_step(foot: int, duration: float, target_player := Vector3.ZERO) -> voi
 	_lead = foot
 	_trail_land = _landing_xf(other, target_player)
 	_trail_queued = true
+	_trail_after = LEAD_SWING
+	_peel_from = PEEL_START
 	# A foot still in the air (fast clicks) keeps flying to where it was going,
 	# then catches up as the trailing foot. At running pace that gives a short
 	# moment with both feet in the air, like real stair running.
@@ -325,10 +328,12 @@ func _end_world_mode() -> void:
 		_st[f] = FState.NONE
 		_peel[f] = 0.0
 
-func _start_swing(f: int, to: Transform3D, duration: float) -> void:
+func _start_swing(f: int, to: Transform3D, duration: float,
+		clear := SWING_CLEAR) -> void:
 	var from := _foot(f).global_transform
 	_sw_from[f] = from
 	_sw_to[f] = to
+	_sw_clear[f] = clear
 	# Started heel-up (from a peel)? Then rise with the toe down, level out
 	# near the top and only then move forward, so the toe can't swing into
 	# the stair edge.
@@ -340,22 +345,23 @@ func _start_swing(f: int, to: Transform3D, duration: float) -> void:
 	_st[f] = FState.SWING
 	_peel[f] = 0.0
 
+
 func _update_world(delta: float) -> void:
 	_step_t += delta
 	var trail := 1 - _lead
 	if _trail_queued:
-		if _st[trail] == FState.PLANTED and _step_t >= PEEL_START * _step_d:
+		if _st[trail] == FState.PLANTED and _step_t >= _peel_from * _step_d:
 			_st[trail] = FState.PEEL
 		if _st[trail] == FState.PEEL:
-			var k := smoothstep(PEEL_START * _step_d, PEEL_END * _step_d, _step_t)
+			var k := smoothstep(_peel_from * _step_d, PEEL_END * _step_d, _step_t)
 			_peel[trail] = maxf(_peel[trail], deg_to_rad(PEEL_MAX_DEG) * k)
 			# Peel further if the rising body would otherwise pull the leg
 			# straight; if even that's not enough, push off now.
 			var reach_ok := _peel_for_reach(trail)
 			if not reach_ok or (_st[_lead] == FState.PLANTED
-					and _step_t >= LEAD_SWING * _step_d):
+					and _step_t >= _trail_after * _step_d):
 				_start_swing(trail, _trail_land, maxf(MIN_SWING,
-					(1.0 - LEAD_SWING) * _step_d + TRAIL_OVERRUN))
+					(1.0 - _trail_after) * _step_d + TRAIL_OVERRUN))
 				_trail_queued = false
 	for f in 2:
 		var boot := _foot(f)
@@ -363,7 +369,7 @@ func _update_world(delta: float) -> void:
 			FState.SWING:
 				_sw_t[f] += delta
 				var s := clampf(_sw_t[f] / maxf(0.001, _sw_dur[f]), 0.0, 1.0)
-				boot.global_transform = _swing_xf(f, s)
+				boot.global_transform = _within_reach(f, _swing_xf(f, s))
 				if s >= 1.0:
 					_st[f] = FState.PLANTED
 					_pin[f] = _sw_to[f]
@@ -372,7 +378,9 @@ func _update_world(delta: float) -> void:
 				boot.global_transform = _pin[f]
 			FState.PEEL:
 				boot.global_transform = _peeled_xf(f)
-	if not _trail_queued and _step_t >= _step_d \
+			FState.HOVER:
+				_update_hover(f, delta)
+	if not _trail_queued and _step_t >= _step_d and not _charge_active \
 			and _st[0] == FState.PLANTED and _st[1] == FState.PLANTED:
 		_end_world_mode()
 
@@ -387,7 +395,7 @@ func _ankle_local(f: int) -> Vector3:
 func _min_swing_time(a_xf: Transform3D, b_xf: Transform3D, f := 0) -> float:
 	var a := a_xf * _ankle_local(f)
 	var b := b_xf * _ankle_local(f)
-	var clear := maxf(a.y, b.y + SWING_CLEAR)
+	var clear := maxf(a.y, b.y + _sw_clear[f])
 	var rise := clear - a.y
 	var drop := clear - b.y
 	var horiz := Vector2(b.x - a.x, b.z - a.z).length()
@@ -403,7 +411,7 @@ func _swing_xf(f: int, s: float) -> Transform3D:
 	var local := _ankle_local(f)
 	var a := _sw_from[f] * local
 	var b := _sw_to[f] * local
-	var clear := maxf(a.y, b.y + SWING_CLEAR)
+	var clear := maxf(a.y, b.y + _sw_clear[f])
 	var y: float
 	if s < DROP_START:
 		y = lerpf(a.y, clear, smoothstep(0.0, RISE_END, s))
@@ -423,6 +431,22 @@ func _swing_xf(f: int, s: float) -> Transform3D:
 	rot = Basis(global_basis.x.normalized(), toe_up) * rot
 	var basis := rot.scaled(_sw_to[f].basis.get_scale())
 	return Transform3D(basis, ankle - basis * local)
+
+## A foot in the air can't be further from its hip than the leg is long: if
+## the body has climbed away from it, the leg carries the foot along.
+func _within_reach(f: int, xf: Transform3D) -> Transform3D:
+	var legs := _model_legs
+	if legs == null or not legs.has_method("get_hip_world"):
+		return xf
+	var side := "L" if f == Foot.LEFT else "R"
+	var hip: Vector3 = legs.call("get_hip_world", side)
+	var reach: float = float(legs.call("get_leg_length", side)) - REACH_MARGIN
+	var ankle := xf * _ankle_local(f)
+	var d := ankle.distance_to(hip)
+	if d <= reach:
+		return xf
+	xf.origin += (hip - ankle) * ((d - reach) / d)
+	return xf
 
 ## Raise _peel[f] until the ankle target is within reach of its hip.
 ## Returns false if even PEEL_LIMIT_DEG isn't enough.
@@ -483,81 +507,33 @@ func _toe_offset_world(f: int) -> Vector3:
 
 ## Big step: high, long arc; the trailing boot stays planted while the body
 ## moves, then drags up to the stair below the leading boot.
-func play_big_step(foot: int, duration: float, arc_height: float,
-		reach: float, step_size: int) -> void:
-	_end_world_mode()
-	if _charge_active and _charge_foot == foot:
-		_release_charge_big(foot, duration, step_size)
-		return
-	var boot := _foot(foot)
-	var rest := _rest_position(foot)
-	var rest_rotation := _rest_rotation(foot)
-	var trail := _foot(1 - foot)
-	var trail_rest := _rest_position(1 - foot)
-	var trail_rest_rotation := _rest_rotation(1 - foot)
-	_reset_feet()
-
-	var lift := maxf(0.0, arc_height)
-	var lead := maxf(0.0, reach)
-	var lift_time := duration * 0.35
-	var swing_time := duration * 0.2
-	var land_time := maxf(0.05, duration - lift_time - swing_time)
-
-	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.tween_property(boot, "position",
-		rest + Vector3(0.0, lift * 0.7, -lead * 0.8), lift_time)
-	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG), lift_time)
-	_tween.tween_property(boot, "position",
-		rest + Vector3(0.0, lift, -lead), swing_time)
-	_tween.tween_property(boot, "position", rest, land_time)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, land_time)
-
-	# Keep the trailing boot at its original world stair while the body moves.
-	var body_offset := Vector3(
-		0.0, float(step_size) * Stairs.STEP_HEIGHT,
-		-float(step_size) * Stairs.STEP_DEPTH)
-	var planted := trail_rest - body_offset
-	var caught_up := trail_rest + Vector3(
-		0.0, -Stairs.STEP_HEIGHT, Stairs.STEP_DEPTH)
-	_trailing_tween = create_tween()
-	_trailing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_trailing_tween.tween_property(trail, "position", planted, duration)
-	_trailing_tween.tween_property(trail, "position", caught_up,
-		big_step_trailing_drag_time)
-	_trailing_tween.parallel().tween_property(trail, "rotation:x",
-		trail_rest_rotation.x + deg_to_rad(TOE_UP_DEG * 0.5),
-		big_step_trailing_drag_time * 0.45)
-	_trailing_tween.tween_property(trail, "rotation:x",
-		trail_rest_rotation.x, big_step_trailing_drag_time * 0.55)
-
-# --- Step animation -------------------------------------------------------
-
-func _play_step_with_lift(foot: int, duration: float, lift_bonus: float) -> void:
-	var boot := _foot(foot)
-	var rest := _rest_position(foot)
-	var rest_rotation := _rest_rotation(foot)
-	_reset_feet()
-
-	# A quarter-second step: lift, swing forward, then plant on the new stair.
-	# The player body moves at the same time, so "forward" here is relative to
-	# the body; the boot finishes back at its rest position on the next step.
-	var lift_time := duration * 0.35
-	var swing_time := duration * 0.25
-	var land_time := duration - lift_time - swing_time
-	var lift := STEP_LIFT + lift_bonus
-
-	_tween = create_tween()
-	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.tween_property(boot, "position",
-		rest + Vector3(0.0, lift, -STEP_REACH * 0.35), lift_time)
-	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(TOE_UP_DEG), lift_time)
-	_tween.tween_property(boot, "position",
-		rest + Vector3(0.0, lift * 0.8, -STEP_REACH), swing_time)
-	_tween.tween_property(boot, "position", rest, land_time)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, land_time)
+## Big step (two stairs). The charged foot lowers from its hover straight onto
+## the target stair; the trailing foot peels, then swings up beside it.
+func play_big_step(foot: int, duration: float, _arc_height := 0.0,
+		_reach := 0.0, step_size := 2, target_player := Vector3.INF) -> void:
+	var player := get_parent() as Node3D
+	if target_player == Vector3.INF:
+		var here := player.position if player else Vector3.ZERO
+		target_player = here + Vector3(_charge_x_now if _charge_x_set else 0.0,
+			step_size * Stairs.STEP_HEIGHT, -step_size * Stairs.STEP_DEPTH)
+	var was_hovering := _world and _st[foot] == FState.HOVER
+	_charge_active = false
+	_charge_foot = -1
+	_kill_foot_tweens()
+	_begin_world_mode()
+	_step_t = 0.0
+	_step_d = maxf(0.05, duration)
+	_lead = foot
+	_trail_land = _landing_xf(1 - foot, target_player)
+	_trail_queued = true
+	_trail_after = 0.0
+	_peel_from = 0.0
+	if was_hovering:
+		# Straight down onto the tread: no rise, no step back.
+		_start_swing(foot, _landing_xf(foot, target_player), BIG_LOWER_TIME, 0.0)
+	else:
+		_start_swing(foot, _landing_xf(foot, target_player),
+			maxf(MIN_SWING, LEAD_SWING * _step_d))
 
 # --- Stumble animation ----------------------------------------------------
 
@@ -571,7 +547,7 @@ func play_stumble(foot: int) -> void:
 	var rest := _rest_position(foot)
 	var rest_rotation := _rest_rotation(foot)
 	var side := 1.0 if foot == Foot.LEFT else -1.0
-	_reset_feet()
+	_settle_for_tween(foot)
 
 	_tween = create_tween()
 	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
@@ -587,34 +563,53 @@ func play_stumble(foot: int) -> void:
 	_tween.parallel().tween_property(boot, "rotation:y",
 		rest_rotation.y, 0.12)
 
-## Wet-step slip: the boot slides back over the edge and drops before it
-## scrambles back onto the tread.
+## Wet-step slip: the boot slides back along the tread until the heel is past
+## the back edge, the heel drops off the edge while the toe catches it, then
+## the boot scrambles back onto the tread. Nothing passes through the stair.
 func play_slip(foot: int) -> void:
 	var boot := _foot(foot)
 	var rest := _rest_position(foot)
 	var rest_rotation := _rest_rotation(foot)
 	var side := 1.0 if foot == Foot.LEFT else -1.0
-	_reset_feet()
+	_settle_for_tween(foot)
 
 	_tween = create_tween()
 	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# Slide back on the tread.
 	_tween.tween_property(boot, "position",
-		rest + Vector3(-0.08 * side, -0.17, 0.42), 0.10)
-	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x - deg_to_rad(18.0), 0.10)
+		rest + Vector3(-0.05 * side, 0.0, SLIP_BACK), 0.12)
 	_tween.parallel().tween_property(boot, "rotation:z",
-		rest_rotation.z + deg_to_rad(12.0) * side, 0.10)
+		rest_rotation.z + deg_to_rad(10.0) * side, 0.12)
+	# Heel drops off the back edge (toe up = heel down), toe stays on the edge.
+	_tween.tween_property(boot, "rotation:x",
+		rest_rotation.x + deg_to_rad(SLIP_HEEL_DROP_DEG), 0.10)
+	_tween.parallel().tween_property(boot, "position",
+		rest + Vector3(-0.06 * side, 0.01, SLIP_BACK + 0.02), 0.10)
+	# Scramble back: lift a little, then plant at rest.
 	_tween.tween_property(boot, "position",
-		rest + Vector3(-0.03 * side, -0.05, 0.26), 0.18)
-	_tween.parallel().tween_property(boot, "rotation:x",
-		rest_rotation.x + deg_to_rad(5.0), 0.18)
+		rest + Vector3(-0.02 * side, 0.06, 0.08), 0.18)
+	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, 0.18)
 	_tween.parallel().tween_property(boot, "rotation:z",
 		rest_rotation.z - deg_to_rad(4.0) * side, 0.18)
-	_tween.tween_property(boot, "position", rest, 0.24)
-	_tween.parallel().tween_property(boot, "rotation:x", rest_rotation.x, 0.24)
-	_tween.parallel().tween_property(boot, "rotation:z", rest_rotation.z, 0.24)
+	_tween.tween_property(boot, "position", rest, 0.16)
+	_tween.parallel().tween_property(boot, "rotation:z", rest_rotation.z, 0.16)
 
 # --- Helpers --------------------------------------------------------------
+
+## Before a tween animation (stumble, slip): stop the controller and tweens
+## without snapping. The animated foot tweens from where it is; the other
+## foot eases back to its rest pose.
+func _settle_for_tween(foot: int) -> void:
+	_end_world_mode()
+	_kill_foot_tweens()
+	_charge_active = false
+	_charge_foot = -1
+	var other := _foot(1 - foot)
+	var settle := create_tween()
+	settle.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	settle.tween_property(other, "position", _rest_position(1 - foot), 0.12)
+	settle.parallel().tween_property(other, "rotation", _rest_rotation(1 - foot), 0.12)
+	_trailing_tween = settle
 
 func _reset_feet() -> void:
 	# Finish any previous animation cleanly before starting a new one.

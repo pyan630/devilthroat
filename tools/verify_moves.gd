@@ -12,7 +12,10 @@ const SETTLE_FRAMES := 55
 const FULL_CHARGE_FRAMES := 21
 const STEP_HEIGHT := 0.3
 const STEP_DEPTH := 0.4
-const HOVER_HEIGHT := 0.18
+const HOVER_HEIGHT := 0.04   # fallback; the real value is read from Stepping
+## Headless frames are uncapped, so the hold also lasts at least this long in
+## real time (the charge animation runs on real time and is speed-capped).
+const HOLD_MIN_MS := 800
 const HOLD_TIME := 0.35
 const CHARGE_EASE := 2.6
 
@@ -37,6 +40,9 @@ var _charge_rest := Vector3.ZERO
 var _left_rest_pos := Vector3.ZERO
 var _right_rest_pos := Vector3.ZERO
 var _charge_fail := false
+var _hold_start_ms := 0
+var _settle_start_ms := 0
+const SETTLE_MIN_MS := 1000
 
 func _ready() -> void:
 	seed(424242)
@@ -63,50 +69,58 @@ func _process(_delta: float) -> void:
 	match _phase:
 		0:
 			if _frame >= 4:
-				_left_rest_pos = _left_foot.position
-				_right_rest_pos = _right_foot.position
+				_left_rest_pos = _rel(_left_foot)
+				_right_rest_pos = _rel(_right_foot)
 				_charge_rest = _left_rest_pos
 				_record("start")
 				_press(0)
+				_hold_start_ms = Time.get_ticks_msec()
 				_phase = 1
 				_phase_label = "hold_left"
 				_hold_frames = 0
 		1:
 			_record(_phase_label)
-			_charge_samples.append(_left_foot.position)
+			_charge_samples.append(_rel(_left_foot))
 			_hold_frames += 1
-			if _hold_frames >= HOLD_FRAMES:
+			if _hold_frames >= HOLD_FRAMES \
+					and Time.get_ticks_msec() - _hold_start_ms >= HOLD_MIN_MS:
 				_check_charge_continuity("left", _charge_rest)
 				_record("release_left")
 				_release(0)
 				_phase = 2
 				_phase_label = "after_left"
 				_settle = 0
+				_settle_start_ms = Time.get_ticks_msec()
 		2:
 			_record(_phase_label)
 			_settle += 1
-			if _settle >= SETTLE_FRAMES:
-				_charge_rest = _right_rest_pos
+			if _settle >= SETTLE_FRAMES \
+					and Time.get_ticks_msec() - _settle_start_ms >= SETTLE_MIN_MS:
+				_charge_rest = _rel(_right_foot)
 				_charge_samples.clear()
 				_press(1)
+				_hold_start_ms = Time.get_ticks_msec()
 				_phase = 3
 				_phase_label = "hold_right"
 				_hold_frames = 0
 		3:
 			_record(_phase_label)
-			_charge_samples.append(_right_foot.position)
+			_charge_samples.append(_rel(_right_foot))
 			_hold_frames += 1
-			if _hold_frames >= HOLD_FRAMES:
+			if _hold_frames >= HOLD_FRAMES \
+					and Time.get_ticks_msec() - _hold_start_ms >= HOLD_MIN_MS:
 				_check_charge_continuity("right", _charge_rest)
 				_record("release_right")
 				_release(1)
 				_phase = 4
 				_phase_label = "after_right"
 				_settle = 0
+				_settle_start_ms = Time.get_ticks_msec()
 		4:
 			_record(_phase_label)
 			_settle += 1
-			if _settle >= SETTLE_FRAMES:
+			if _settle >= SETTLE_FRAMES \
+					and Time.get_ticks_msec() - _settle_start_ms >= SETTLE_MIN_MS:
 				_phase = 5
 				_phase_label = "final"
 				_settle = 0
@@ -133,47 +147,52 @@ func _process(_delta: float) -> void:
 			if _settle >= 100:
 				_finished = true
 
-## A continuous charge must never stall before full progress and must end at the
-## two-up hover. This catches a pose switch or stop at the next stair.
+## Boot position relative to the player, measured in world space (while a
+## step or charge runs the boots are top-level nodes).
+func _rel(boot: Node3D) -> Vector3:
+	var player := _main.get_node("Player") as Node3D
+	return boot.global_position - player.global_position
+
+## A charge must keep moving until it reaches the two-up hover (no stop at the
+## next stair) and end there. Height, speed and stair-edge clearance of the
+## charge are measured on the leg model by verify_step_feel.
 func _check_charge_continuity(label: String, rest: Vector3) -> void:
 	if _charge_samples.size() < FULL_CHARGE_FRAMES:
 		_charge_fail = true
 		_fail("charge %s: not enough samples" % label)
 		return
-	var min_move := INF
-	var max_path_error := 0.0
-	var hover_y := rest.y + 2.0 * STEP_HEIGHT + HOVER_HEIGHT
-	var feet := _main.get_node("Player/Feet") as Feet
-	var hold_needed := float(_main.call("get_hold_needed")) if _main.has_method("get_hold_needed") else HOLD_TIME
-	var delay := float(feet.get("charge_visual_delay"))
-	var delay_frames := ceili(delay * 60.0)
-	for i in range(delay_frames + 2, FULL_CHARGE_FRAMES - 2):
+	var hover := HOVER_HEIGHT
+	var stepping := _main.get_node_or_null("Stepping")
+	if stepping and stepping.get("big_step_charge_hover_height") != null:
+		hover = float(stepping.get("big_step_charge_hover_height"))
+	var expected := Vector3(rest.x, rest.y + 2.0 * STEP_HEIGHT + hover,
+		rest.z - 2.0 * STEP_DEPTH)
+	var final := _charge_samples[_charge_samples.size() - 1]
+	var final_error := Vector2(final.y - expected.y, final.z - expected.z).length()
+	# Longest run of frames without movement while the foot is still on its way.
+	var started := false
+	var still := 0
+	var longest_still := 0
+	for i in range(1, _charge_samples.size()):
 		var a := _charge_samples[i - 1]
 		var b := _charge_samples[i]
-		min_move = minf(min_move, Vector2(b.y - a.y, b.z - a.z).length())
-	# 5bc7dea charge path: a single eased curve from the rest pose to the two-up
-	# hover. A stop or span switch at the next stair deviates from this.
-	for i in range(delay_frames, FULL_CHARGE_FRAMES):
-		var s := _charge_samples[i]
-		var actual_eased := (s.y - rest.y) / (hover_y - rest.y)
-		var visual_time := maxf(0.0, float(i + 1) / 60.0 - delay)
-		var progress := clampf(visual_time / maxf(0.001, hold_needed - delay), 0.0, 1.0)
-		var expected_eased := 1.0 - pow(1.0 - progress, CHARGE_EASE)
-		max_path_error = maxf(max_path_error,
-			absf(actual_eased - expected_eased))
-	var final := _charge_samples[_charge_samples.size() - 1]
-	# The probe always looks straight ahead, so the charge target is lane centre.
-	var expected := Vector3(
-		0.0, hover_y, rest.z - 2.0 * STEP_DEPTH)
-	var final_error := (final - expected).length()
-	print("charge %s: min_move=%.4f path_error=%.4f final_error=%.4f final=%s expected=%s hover_y=%.3f"
-		% [label, min_move, max_path_error, final_error, str(final), str(expected), hover_y])
-	if min_move < 0.002:
+		var moved := Vector2(b.y - a.y, b.z - a.z).length()
+		var left := Vector2(b.y - expected.y, b.z - expected.z).length()
+		if moved > 0.0005:
+			started = true
+		if not started or left < 0.03:
+			still = 0
+			continue
+		still = still + 1 if moved < 0.0005 else 0
+		longest_still = maxi(longest_still, still)
+	print("charge %s: longest_stall=%d frames final_error=%.4f final=%s expected=%s"
+		% [label, longest_still, final_error, str(final), str(expected)])
+	if not started:
+		_charge_fail = true
+		_fail("charge %s: never moved" % label)
+	if longest_still > 3:
 		_charge_fail = true
 		_fail("charge %s: stalled before full progress" % label)
-	if max_path_error > 0.03:
-		_charge_fail = true
-		_fail("charge %s: does not follow one eased path" % label)
 	if final_error > 0.03:
 		_charge_fail = true
 		_fail("charge %s: did not reach the two-up hover" % label)
