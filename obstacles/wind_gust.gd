@@ -468,3 +468,10 @@ func _on_reactivated(away_seconds: float) -> void:
 		_zone_box.visible = false
 	if _streak_box:
 		_streak_box.visible = false
+
+func hit_name() -> String:
+	return "WIND"
+
+## The gust blows down the stairs into the player's face.
+func hit_source() -> Vector3:
+	return player_head() + Vector3(0.0, 0.3, -3.0)

@@ -25,6 +25,17 @@ enum State { IDLE, STEPPING, STUMBLING }
 ## pulse as a stumble. Iron Shell blocks this when it blocks the hit.
 @export_range(0.0, 1.0, 0.01) var hit_darkness_gain := 0.15
 
+@export_group("Hit knockback")
+## Slide back down the stairs after a hit instead of jumping there. Off: the
+## old instant knockback.
+@export var hit_slide := true
+## Slide time per step knocked back, and its limits (seconds).
+@export_range(0.0, 0.5, 0.01) var hit_slide_time_per_step := 0.1
+@export_range(0.05, 2.0, 0.01) var hit_slide_min_time := 0.35
+@export_range(0.05, 3.0, 0.01) var hit_slide_max_time := 0.8
+## Small hop over each stair edge while sliding (m).
+@export_range(0.0, 0.3, 0.01) var hit_slide_bump := 0.06
+
 @export_group("Big step")
 @export_range(0.1, 1.5, 0.01) var big_step_hold_time := 0.35
 @export_range(1.0, 5.0, 0.05) var big_step_stamina_multiplier := 2.5
@@ -75,6 +86,7 @@ var _base_rest_free_foot_time := 1.5
 var _last_input_assist := true
 var _state := State.IDLE
 var _caught := false
+var _knock_tween: Tween
 var _step_tween: Tween
 var _is_big_step := false
 var _stride_start := -1
@@ -444,9 +456,11 @@ func interrupt_stride_at(step_number: int) -> void:
 
 ## Called by boulder/rock scenes when a stride crosses their step during a hit.
 func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
-		ignore_iron_shell: bool = false) -> void:
+		ignore_iron_shell: bool = false, hit_kind: String = "",
+		hit_from: Vector3 = Vector3.INF) -> void:
 	interrupt_stride_at(step_number)
-	apply_hit(steps_back, stamina_loss, ignore_iron_shell)
+	apply_hit(steps_back, stamina_loss, ignore_iron_shell, "hit", hit_kind,
+		hit_from)
 
 # --- Stumble / slip -------------------------------------------------------
 
@@ -490,6 +504,7 @@ func _slip(foot: int) -> void:
 	_state = State.STUMBLING
 	_refs.events.debug_refresh_requested.emit()
 	_hud.show_slip()
+	_refs.events.slipped.emit()
 	_refs.events.stumbled.emit()
 	_camera_fx.play_slip_camera(foot)
 	_refs.feet.play_slip(foot)
@@ -503,8 +518,11 @@ func _slip(foot: int) -> void:
 ## Called by SectionOne hazards. Iron Shell can cancel the knockback but not
 ## the stamina cost; the camera jolt still happens. The gap fall passes
 ## ignore_iron_shell=true because standing on a missing stair is invalid.
+## hit_kind / hit_from: what hit the player and where it came from, for the
+## hit feedback (name tag, edge arc, caught-screen cause). See HitFeedback.
 func apply_hit(steps_back: int, stamina_loss: float,
-		ignore_iron_shell: bool = false, source: String = "hit") -> void:
+		ignore_iron_shell: bool = false, source: String = "hit",
+		hit_kind: String = "", hit_from: Vector3 = Vector3.INF) -> void:
 	if _caught or _shrine.is_active():
 		return
 
@@ -513,6 +531,9 @@ func apply_hit(steps_back: int, stamina_loss: float,
 	_target_preview.hide()
 	var blocked := false if ignore_iron_shell \
 		else _refs.upgrades.consume_iron_shell()
+	# Report before the knockback moves the player, so the direction is
+	# measured from where the player was hit.
+	_refs.events.hit_reported.emit(hit_kind, hit_from, steps_back, blocked)
 	_camera_fx.reset_fov()
 	if steps_back > 0 and not blocked:
 		if _step_tween and _step_tween.is_valid():
@@ -520,8 +541,9 @@ func apply_hit(steps_back: int, stamina_loss: float,
 		var floor_step := 0
 		if _segments:
 			floor_step = _segments.get_knockback_floor(_step_count)
+		var steps_from := _step_count
 		_step_count = maxi(floor_step, _step_count - steps_back)
-		_refs.player.position = _lanes.get_start_position() + Vector3(
+		var target := _lanes.get_start_position() + Vector3(
 			_lanes.lane_offset(_lanes.get_current_lane()),
 			_step_count * Stairs.STEP_HEIGHT,
 			-_step_count * Stairs.STEP_DEPTH
@@ -531,10 +553,17 @@ func apply_hit(steps_back: int, stamina_loss: float,
 		_stride_start = -1
 		_stride_end = -1
 		_state = State.IDLE
-		_refs.feet.reset_feet()
+		var moved := steps_from - _step_count
+		if hit_slide and moved > 0:
+			_slide_back(target, moved)
+		else:
+			_refs.player.position = target
+			_refs.feet.reset_feet()
 		_sync_fork()
 
-	_camera_fx.play_camera_jolt()
+	# A slide plays its own camera fall; the jolt is for hits without one.
+	if not is_sliding_back():
+		_camera_fx.play_camera_jolt()
 	_refs.stamina.drain(stamina_loss)
 	# Iron Shell cancels the darkness gain together with the knockback. A gap
 	# fall passes ignore_iron_shell and therefore always adds darkness.
@@ -545,9 +574,41 @@ func apply_hit(steps_back: int, stamina_loss: float,
 		_refs.trinkets.try_crack(source)
 	_refs.events.player_hit.emit(steps_back, stamina_loss)
 
+## Knockback: the body slides back down the stairs to `target` (the step
+## count is already set), the legs buckle and the camera falls back. Step input
+## is locked (State.STUMBLING) until the slide ends.
+func _slide_back(target: Vector3, steps: int) -> void:
+	if _knock_tween and _knock_tween.is_valid():
+		_knock_tween.kill()
+	var from := _refs.player.position
+	var duration := clampf(hit_slide_time_per_step * steps,
+		hit_slide_min_time, hit_slide_max_time)
+	_state = State.STUMBLING
+	_refs.feet.play_buckle(duration)
+	_camera_fx.play_knockback_fall(duration)
+	_knock_tween = create_tween()
+	_knock_tween.tween_method(func(u: float) -> void:
+		# Ease out: fast at the impact, slowing as the body settles.
+		var e := 1.0 - pow(1.0 - u, 1.6)
+		var pos := from.lerp(target, e)
+		# A small hop over each stair edge on the way down.
+		pos.y += absf(sin(PI * e * float(steps))) * hit_slide_bump
+		_refs.player.position = pos, 0.0, 1.0, duration)
+	_knock_tween.tween_callback(func() -> void:
+		_refs.player.position = target
+		if _state == State.STUMBLING and not _caught:
+			_state = State.IDLE
+		_refs.events.debug_refresh_requested.emit())
+
+## True while the body is sliding back after a hit.
+func is_sliding_back() -> bool:
+	return _knock_tween != null and _knock_tween.is_valid() \
+		and _knock_tween.is_running()
+
 ## Missing-stair fall. A gap trinket can ignore it or push the player farther
 ## back before the normal unavoidable-hit path runs.
-func apply_gap_fall(steps_back: int, stamina_loss: float) -> void:
+func apply_gap_fall(steps_back: int, stamina_loss: float,
+		hit_kind: String = "GAP") -> void:
 	if _caught or _shrine.is_active():
 		return
 	var result := {"ignore": false, "steps_back": steps_back}
@@ -555,7 +616,7 @@ func apply_gap_fall(steps_back: int, stamina_loss: float) -> void:
 		result = _refs.trinkets.handle_gap_fall(_step_count, steps_back)
 	if bool(result["ignore"]):
 		return
-	apply_hit(int(result["steps_back"]), stamina_loss, true, "gap")
+	apply_hit(int(result["steps_back"]), stamina_loss, true, "gap", hit_kind)
 
 # --- Shrine camera handoff ------------------------------------------------
 
@@ -588,6 +649,8 @@ func prepare_restart_position(step: int) -> void:
 	_hud.hide_all()
 	if _step_tween and _step_tween.is_valid():
 		_step_tween.kill()
+	if _knock_tween and _knock_tween.is_valid():
+		_knock_tween.kill()
 
 	_lanes.reset_for_restart()
 	_refs.player.position = _lanes.get_start_position() + Vector3(

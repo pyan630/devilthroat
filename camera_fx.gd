@@ -23,6 +23,14 @@ const STUMBLE_WOBBLE_DEG := 8.0   # camera roll during a stumble
 @export_range(0.0, 10.0, 0.1) var big_step_fov_kick := 3.0
 @export_range(0.0, 0.5, 0.01) var big_step_camera_settle_time := 0.16
 
+@export_group("Hit knockback")
+## How far the head drops while sliding back after a hit (legs buckle), how
+## far the view tips up and rolls, and how long it takes to stand back up.
+@export_range(0.0, 0.8, 0.01) var knockback_dip := 0.32
+@export_range(0.0, 30.0, 0.5) var knockback_look_up_deg := 9.0
+@export_range(0.0, 30.0, 0.5) var knockback_roll_deg := 7.0
+@export_range(0.0, 1.0, 0.01) var knockback_recover_time := 0.22
+
 @export_group("References")
 @export_node_path("Node") var refs_path: NodePath
 
@@ -260,6 +268,32 @@ func play_slip_camera(foot: int) -> void:
 	_bob_tween.parallel().tween_property(_camera_bob, "rotation:x", 0.0, 0.2)
 	_bob_tween.tween_property(_camera_bob, "position:y", 0.0, 0.22)
 	_bob_tween.parallel().tween_property(_camera_bob, "rotation:z", 0.0, 0.22)
+
+## Knocked back down the stairs: the head drops (legs buckle), the view tips
+## up and rolls a little, then recovers as the slide ends.
+func play_knockback_fall(duration: float) -> void:
+	if not Features.camera_effects:
+		return
+	if _bob_tween and _bob_tween.is_valid():
+		_bob_tween.kill()
+	var down := maxf(0.08, duration * 0.35)
+	var hold := maxf(0.0, duration - down)
+	_bob_tween = create_tween()
+	_bob_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_bob_tween.tween_property(_camera_bob, "position:y", -knockback_dip, down)
+	_bob_tween.parallel().tween_property(_camera_bob, "rotation:x",
+		deg_to_rad(knockback_look_up_deg), down)
+	_bob_tween.parallel().tween_property(_camera_bob, "rotation:z",
+		deg_to_rad(knockback_roll_deg), down)
+	_bob_tween.tween_property(_camera_bob, "rotation:z",
+		deg_to_rad(-knockback_roll_deg * 0.4), hold * 0.6)
+	_bob_tween.set_ease(Tween.EASE_IN_OUT)
+	_bob_tween.tween_property(_camera_bob, "position:y", 0.0,
+		hold * 0.4 + knockback_recover_time)
+	_bob_tween.parallel().tween_property(_camera_bob, "rotation:x", 0.0,
+		hold * 0.4 + knockback_recover_time)
+	_bob_tween.parallel().tween_property(_camera_bob, "rotation:z", 0.0,
+		hold * 0.4 + knockback_recover_time)
 
 func play_camera_jolt() -> void:
 	if not Features.camera_effects:

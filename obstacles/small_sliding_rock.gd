@@ -206,3 +206,13 @@ func _make_scrape_stream(duration: float) -> AudioStreamWAV:
 	stream.stereo = false
 	stream.data = data
 	return stream
+
+func hit_name() -> String:
+	return "SLIDING ROCK"
+
+## A sliding rock comes down the stairs at the player from ahead (by the time
+## it hits it is at the player's feet, so point back up the stairs).
+func hit_source() -> Vector3:
+	if _rock:
+		return _rock.global_position + Vector3(0.0, 0.6, -0.8)
+	return player_head() + Vector3(0.0, -1.0, -2.0)

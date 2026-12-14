@@ -369,3 +369,10 @@ func _stone_material(color: Color) -> StandardMaterial3D:
 	material.albedo_color = color
 	material.roughness = 0.95
 	return material
+
+func hit_name() -> String:
+	return "ROCK"
+
+## Falling rocks come down from above the player.
+func hit_source() -> Vector3:
+	return player_head() + Vector3(0.0, 2.0, -0.3)

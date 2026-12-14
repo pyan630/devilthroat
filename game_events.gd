@@ -7,6 +7,12 @@ extends Node
 
 signal step_taken(step_count: int)
 signal player_hit(steps_back: int, stamina_loss: float)
+## Emitted at the start of every hit, before the knockback moves the player.
+## kind is a short display name ("BOULDER", "ROCK", "WIND"; "" if unknown);
+## source_world is where the hit came from (Vector3.INF when it came from
+## below or has no direction, e.g. a breaking step). blocked = Iron Shell.
+signal hit_reported(kind: String, source_world: Vector3, steps_back: int,
+	blocked: bool)
 signal caught
 signal restarted(from_checkpoint: bool, checkpoint_step: int)
 signal shrine_entered(shrine_step: int, cube_x: float)
@@ -16,6 +22,8 @@ signal shrine_finished
 signal safety_warning
 ## A stumble or wet slip landed. Whispers use this as a trigger.
 signal stumbled
+## A wet big step slipped (also emits stumbled, for the whispers).
+signal slipped
 signal big_step_unaffordable
 signal debug_refresh_requested
 signal wind_state_changed(state: String)

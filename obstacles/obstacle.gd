@@ -265,7 +265,8 @@ func get_reserved_range() -> Vector2i:
 
 func apply_hit(steps_back: int, stamina_loss: float) -> void:
 	if _main:
-		_main.apply_hit(steps_back, stamina_loss)
+		_main.apply_hit(steps_back, stamina_loss, false, hit_name(),
+			hit_source())
 
 ## Used by a missing stair: the fall must not be cancelled by Iron Shell.
 func apply_hit_ignore_iron(steps_back: int, stamina_loss: float) -> void:
@@ -275,7 +276,25 @@ func apply_hit_ignore_iron(steps_back: int, stamina_loss: float) -> void:
 ## Interrupt a big stride at an intermediate step, then apply the hit there.
 func apply_hit_at_step(step: int, steps_back: int, stamina_loss: float) -> void:
 	if _main:
-		_main.apply_hit_at_step(step, steps_back, stamina_loss)
+		_main.apply_hit_at_step(step, steps_back, stamina_loss, false,
+			hit_name(), hit_source())
+
+## Short name shown when this obstacle hits the player ("BOULDER"). Each
+## obstacle overrides it.
+func hit_name() -> String:
+	return ""
+
+## World position the hit came from, for the screen-edge arc. Vector3.INF
+## means "from below / no direction" (no arc). Obstacles override it.
+func hit_source() -> Vector3:
+	return Vector3.INF
+
+## The player's head position (for sources described relative to the view).
+func player_head() -> Vector3:
+	var player: Node3D = _main.get_node_or_null("Player") as Node3D \
+		if _main else null
+	return player.global_position + Vector3(0.0, 1.6, 0.0) if player \
+		else Vector3.ZERO
 
 # --- Silhouettes ----------------------------------------------------------
 

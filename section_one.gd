@@ -23,7 +23,6 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export var boulder_swing_period := 3.6
 @export var boulder_swing_angle_deg := 60.0
 @export var boulder_rope_length := 4.0
-@export var boulder_hit_angle_deg := 10.0
 @export var boulder_warning_lead := 1.5
 @export var boulder_knockback := 5
 @export var boulder_stamina_loss := 25.0
@@ -114,7 +113,6 @@ func _spawn_boulder() -> void:
 	obstacle.boulder_swing_period = boulder_swing_period
 	obstacle.boulder_swing_angle_deg = boulder_swing_angle_deg
 	obstacle.boulder_rope_length = boulder_rope_length
-	obstacle.boulder_hit_angle_deg = boulder_hit_angle_deg
 	obstacle.boulder_warning_lead = boulder_warning_lead
 	obstacle.boulder_knockback = boulder_knockback
 	obstacle.boulder_stamina_loss = boulder_stamina_loss

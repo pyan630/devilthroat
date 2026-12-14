@@ -108,3 +108,10 @@ func _restore_steps() -> void:
 		elif _stairs and is_instance_valid(_stairs):
 			_stairs.show_step(step)
 	_hidden_steps.clear()
+
+func hit_name() -> String:
+	return "COLLAPSE"
+
+## The stairs fall away under the player: no edge arc.
+func hit_source() -> Vector3:
+	return Vector3.INF

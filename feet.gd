@@ -22,6 +22,9 @@ const STEP_REACH := 0.22       # how far ahead the boot swings (m)
 const TOE_UP_DEG := 14.0       # toe-up rotation while the boot is in the air
 const STUMBLE_SLIP := 0.12     # backwards slide during a stumble (m)
 const SLIP_BACK := 0.24        # wet slip: how far the boot slides back (m)
+const BUCKLE_LIFT := 0.38      # hit knockback: boots come up this much (m)
+const BUCKLE_FORWARD := 0.22   # ...and this far forward, knees folding up
+const BUCKLE_TOE_UP_DEG := 22.0
 const SLIP_HEEL_DROP_DEG := 22.0  # wet slip: heel drops off the edge
 
 @export_group("Big-step feel")
@@ -563,6 +566,42 @@ func play_stumble(foot: int) -> void:
 	_tween.tween_property(boot, "position", rest, 0.12)
 	_tween.parallel().tween_property(boot, "rotation:y",
 		rest_rotation.y, 0.12)
+
+## Knocked back down the stairs: both knees buckle (the boots come up and
+## forward toward the body, toes up), then the feet settle back to rest as the
+## slide ends. The boots follow the sliding body (local mode).
+func play_buckle(duration: float) -> void:
+	_end_world_mode()
+	_kill_foot_tweens()
+	_charge_active = false
+	_charge_foot = -1
+	var down := maxf(0.08, duration * 0.3)
+	var hold := maxf(0.0, duration - down)
+	_tween = create_tween()
+	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var first := true
+	for f in 2:
+		var boot := _foot(f)
+		var rest := _rest_position(f)
+		var rest_rotation := _rest_rotation(f)
+		var side := 1.0 if f == Foot.LEFT else -1.0
+		var up := rest + Vector3(-0.04 * side, BUCKLE_LIFT * (1.0 if f == 0 else 0.8),
+			-BUCKLE_FORWARD)
+		var tw := _tween if first else _tween.parallel()
+		tw.tween_property(boot, "position", up, down)
+		_tween.parallel().tween_property(boot, "rotation:x",
+			rest_rotation.x + deg_to_rad(BUCKLE_TOE_UP_DEG), down)
+		first = false
+	_tween.tween_interval(hold * 0.4)
+	_tween.set_ease(Tween.EASE_IN_OUT)
+	first = true
+	for f in 2:
+		var boot := _foot(f)
+		var tw := _tween if first else _tween.parallel()
+		tw.tween_property(boot, "position", _rest_position(f), hold * 0.6 + 0.12)
+		_tween.parallel().tween_property(boot, "rotation", _rest_rotation(f),
+			hold * 0.6 + 0.12)
+		first = false
 
 ## Wet-step slip: the boot slides back along the tread until the heel is past
 ## the back edge, the heel drops off the edge while the toe catches it, then

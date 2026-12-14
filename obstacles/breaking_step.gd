@@ -337,3 +337,10 @@ func _exit_tree() -> void:
 			marker.queue_free()
 	_break_front_marker = null
 	_break_top_marker = null
+
+func hit_name() -> String:
+	return "BREAKING STEP"
+
+## The step breaks under the player: no edge arc.
+func hit_source() -> Vector3:
+	return Vector3.INF

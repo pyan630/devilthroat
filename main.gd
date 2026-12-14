@@ -392,13 +392,16 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 	stepping.request_step(foot, wants_big_step)
 
 func apply_hit(steps_back: int, stamina_loss: float,
-		ignore_iron_shell: bool = false) -> void:
-	stepping.apply_hit(steps_back, stamina_loss, ignore_iron_shell)
+		ignore_iron_shell: bool = false, hit_kind: String = "",
+		hit_from: Vector3 = Vector3.INF) -> void:
+	stepping.apply_hit(steps_back, stamina_loss, ignore_iron_shell, "hit",
+		hit_kind, hit_from)
 
 func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
-		ignore_iron_shell: bool = false) -> void:
+		ignore_iron_shell: bool = false, hit_kind: String = "",
+		hit_from: Vector3 = Vector3.INF) -> void:
 	stepping.apply_hit_at_step(step_number, steps_back, stamina_loss,
-		ignore_iron_shell)
+		ignore_iron_shell, hit_kind, hit_from)
 
 func apply_gap_fall(steps_back: int, stamina_loss: float) -> void:
 	stepping.apply_gap_fall(steps_back, stamina_loss)

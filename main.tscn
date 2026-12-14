@@ -34,6 +34,7 @@
 [ext_resource type="Script" uid="uid://dlrrmpa8aci0b" path="res://hud_dimmer.gd" id="32_hud_dimmer"]
 [ext_resource type="PackedScene" uid="uid://bi5fka5dlofja" path="res://art/legs/legs.fbx" id="33_legs_model"]
 [ext_resource type="Script" uid="uid://brslmar3w4be0" path="res://model_legs.gd" id="34_model_legs"]
+[ext_resource type="Script" path="res://hit_feedback.gd" id="90_hit_feedback"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -138,6 +139,11 @@ segments_path = NodePath("../SegmentManager")
 
 [node name="GameEvents" type="Node" parent="." unique_id=1057706354]
 script = ExtResource("23_game_events")
+
+[node name="HitFeedback" type="Node" parent="."]
+script = ExtResource("90_hit_feedback")
+refs_path = NodePath("../GameRefs")
+stepping_path = NodePath("../Stepping")
 
 [node name="Lanes" type="Node" parent="." unique_id=71223387]
 script = ExtResource("15_lanes")
@@ -480,6 +486,7 @@ script = ExtResource("12_meter")
 events_path = NodePath("../../GameEvents")
 stamina_path = NodePath("../../Stamina")
 darkness_path = NodePath("../../DarknessLayer")
+stepping_path = NodePath("../../Stepping")
 
 [node name="TrinketUI" type="Control" parent="UI" unique_id=1135122440]
 layout_mode = 3

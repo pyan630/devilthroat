@@ -82,12 +82,16 @@ func update_hold_charge(_foot: int, _hold_time: float) -> void:
 func request_step(_foot: int, _wants_big_step: bool = false) -> void:
 	pass
 
+## _hit_kind / _hit_from: what hit the player and where it came from (see
+## HitFeedback); obstacles pass hit_name() / hit_source().
 func apply_hit(_steps_back: int, _stamina_loss: float,
-		_ignore_iron_shell: bool = false) -> void:
+		_ignore_iron_shell: bool = false, _hit_kind: String = "",
+		_hit_from: Vector3 = Vector3.INF) -> void:
 	pass
 
 func apply_hit_at_step(_step: int, _steps_back: int, _stamina_loss: float,
-		_ignore_iron_shell: bool = false) -> void:
+		_ignore_iron_shell: bool = false, _hit_kind: String = "",
+		_hit_from: Vector3 = Vector3.INF) -> void:
 	pass
 
 ## A missing-stair fall. Goes through the trinket gap effect before the normal
