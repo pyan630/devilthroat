@@ -10,7 +10,7 @@ extends Node
 ##   and a quick blink, as if the character fell (Stepping slides the body back
 ##   down the stairs while the legs buckle),
 ## and it remembers recent hits, stumbles and slips so the caught screen can
-## say what caused the catch ("The darkness caught you after a boulder hit").
+## say what caused the catch ("Caught by the darkness, a boulder hit you... time your step").
 ##
 ## Obstacles report their name and source position through Stepping.apply_hit,
 ## which emits GameEvents.hit_reported before the knockback moves the player.
@@ -42,6 +42,8 @@ extends Node
 @export_range(0.0, 1.0, 0.01) var blink_open_time := 0.2
 
 @export_group("Caught cause")
+## Gap between the cause text and the "press to restart" hint under it.
+@export var hint_gap := 12.0
 ## A hit, stumble or slip this recent (s) counts as the cause of a catch.
 @export_range(0.5, 20.0, 0.5) var recent_hit_window := 6.0
 @export_range(0.5, 20.0, 0.5) var recent_slip_window := 4.0
@@ -66,6 +68,7 @@ var _last_hit_blocked := false
 var _last_stumble_time := -999.0
 var _last_slip_time := -999.0
 var _last_cause := ""
+var _hint: Control
 
 func _ready() -> void:
 	_refs = get_node_or_null(refs_path) as GameRefs
@@ -146,10 +149,11 @@ func _on_caught() -> void:
 	if _cause_label:
 		var text := _last_cause
 		if _stepping:
-			text += "\nReached step %d of %d" % [_stepping.get_step_count(),
-				Stairs.STEP_COUNT]
+			text += "\nYou reached step %d" % _stepping.get_step_count()
 		_cause_label.text = text
 		_cause_label.visible = not _last_cause.is_empty()
+		_cause_label.offset_bottom = _cause_label.offset_top
+		_place_hint.call_deferred()
 
 func _on_restarted(_from_checkpoint: bool, _checkpoint_step: int) -> void:
 	_end_hit_stop()
@@ -168,33 +172,36 @@ func _on_restarted(_from_checkpoint: bool, _checkpoint_step: int) -> void:
 
 # --- Caught cause ---------------------------------------------------------
 
+## Caught screen line: "Caught by the darkness, <what happened>... <tip>".
 func _cause_text() -> String:
-	var text := _main_cause()
+	var cause := _main_cause()
+	var what: String = cause[0]
 	# Low stamina often sits behind a stumble or a slow climb: say so too.
-	if _stamina_low() and text.findn("stamina") < 0:
-		text += " (your stamina was low)"
-	return text
+	if _stamina_low() and what.findn("stamina") < 0:
+		what += " and your stamina was low"
+	return "Caught by the darkness, %s... %s" % [what, cause[1]]
 
-func _main_cause() -> String:
+## [what happened, short tip] for the last catch.
+func _main_cause() -> Array:
 	var darkness := _refs.darkness if _refs else null
 	if _time - _last_hit_time <= recent_hit_window and not _last_hit_kind.is_empty():
-		return "The darkness caught you " + _hit_phrase(_last_hit_kind)
+		return _hit_cause(_last_hit_kind)
 	if _time - _last_slip_time <= recent_slip_window:
-		return "The darkness caught you after you slipped on a wet step"
+		return ["you slipped on a wet step", "watch your step"]
 	if _time - _last_stumble_time <= recent_stumble_window:
-		return "The darkness caught you after you stumbled"
+		return ["you stumbled", "find your rhythm"]
 	if darkness and darkness.is_reading_mode():
-		return "The darkness caught you while you were reading"
+		return ["you stopped to read", "keep an eye on the dark"]
 	if darkness and darkness.is_overholding():
-		return "You held the big step too long"
+		return ["you held the big step too long", "let go sooner"]
 	if darkness and darkness.get_time_since_step() >= standing_still_time:
 		var host := get_parent()
 		if host and host.has_method("is_bracing") and bool(host.call("is_bracing")):
-			return "You braced too long without climbing"
-		return "You stood still too long"
+			return ["you braced too long", "keep climbing"]
+		return ["you stood still too long", "keep climbing"]
 	if _stamina_low():
-		return "You ran out of stamina and slowed down"
-	return "You climbed too slowly"
+		return ["you ran out of stamina", "pace yourself"]
+	return ["you climbed too slowly", "keep moving"]
 
 func _stamina_low() -> bool:
 	var stamina := _refs.stamina if _refs else null
@@ -204,24 +211,24 @@ func _stamina_low() -> bool:
 	return stamina.get_stamina_value() / stamina.get_effective_max_stamina() \
 		< low_stamina_share
 
-## How each hit reads on the caught screen, after "The darkness caught you ".
-func _hit_phrase(kind: String) -> String:
+## [what happened, short tip] for each kind of hit on the caught screen.
+func _hit_cause(kind: String) -> Array:
 	match kind:
 		"BOULDER":
-			return "after a boulder hit you"
+			return ["a boulder hit you", "time your step"]
 		"ROCK":
-			return "after a falling rock hit you"
+			return ["a falling rock hit you", "be careful"]
 		"SLIDING ROCK":
-			return "after a sliding rock hit you"
+			return ["a sliding rock hit you", "be careful"]
 		"WIND":
-			return "after the wind knocked you back"
+			return ["the wind knocked you back", "brace against it"]
 		"BREAKING STEP":
-			return "after a step broke under you"
+			return ["a step broke under you", "be careful"]
 		"COLLAPSE":
-			return "after the stairs collapsed under you"
+			return ["the stairs collapsed under you", "keep moving"]
 		"GAP":
-			return "after you fell through a gap"
-	return "after %s hit you" % kind.to_lower()
+			return ["you fell through a gap", "watch your step"]
+	return ["%s hit you" % kind.to_lower(), "be careful"]
 
 # --- Impact ---------------------------------------------------------------
 
@@ -334,9 +341,10 @@ func _build_cause_label() -> void:
 	_cause_label.anchor_left = 0.05
 	_cause_label.anchor_right = 0.95
 	_cause_label.anchor_top = 0.5
-	_cause_label.anchor_bottom = 0.6
+	_cause_label.anchor_bottom = 0.5
+	_cause_label.grow_vertical = Control.GROW_DIRECTION_END
 	_cause_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_cause_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_cause_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_cause_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_cause_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cause_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.62, 1))
@@ -345,11 +353,21 @@ func _build_cause_label() -> void:
 	_cause_label.add_theme_font_size_override("font_size", 26)
 	_cause_label.visible = false
 	caught_ui.add_child(_cause_label)
-	# Make room: the restart hint moves down below the cause line.
-	var hint := caught_ui.get_node_or_null("CaughtHint") as Control
-	if hint:
-		hint.anchor_top = 0.62
-		hint.anchor_bottom = 0.68
+	# The restart hint is placed under the cause text on each catch, so a
+	# long (wrapped) cause never covers it.
+	_hint = caught_ui.get_node_or_null("CaughtHint") as Control
+	_cause_label.resized.connect(_place_hint)
+
+## Put the restart hint just under the cause text (however many lines it has).
+func _place_hint() -> void:
+	if _hint == null or _cause_label == null or not _cause_label.visible:
+		return
+	var height := _hint.size.y
+	var top := _cause_label.position.y + _cause_label.size.y + hint_gap
+	_hint.anchor_top = 0.0
+	_hint.anchor_bottom = 0.0
+	_hint.offset_top = top
+	_hint.offset_bottom = top + height
 
 func _camera() -> Camera3D:
 	if _refs and _refs.camera:

@@ -1,8 +1,7 @@
 class_name MeterBars
 extends Control
-## Player-facing stamina/darkness meters and the step counter (STEP row: the
-## current step, with a bar for how far up the stairs you are). Drawing only:
-## this node never changes stamina, darkness or step rules.
+## Player-facing stamina/darkness meters. Drawing only: this node never changes
+## stamina, darkness or step rules.
 
 @export_group("Layout")
 @export var bar_size := Vector2(240.0, 16.0)
@@ -12,8 +11,6 @@ extends Control
 @export var label_width := 78.0
 @export var value_width := 44.0
 @export var font_size := 13
-## Show the STEP row (step counter) under the two meters.
-@export var show_step_row := true
 
 @export_group("Colors")
 @export var stamina_color := Color(0.96, 0.58, 0.22)
@@ -24,7 +21,6 @@ extends Control
 @export var bar_background_color := Color(0.025, 0.02, 0.025, 0.85)
 @export var panel_background_color := Color(0.02, 0.02, 0.03, 0.55)
 @export var text_color := Color(0.9, 0.89, 0.85)
-@export var step_color := Color(0.62, 0.55, 0.46)
 
 @export_group("Animation")
 @export var fill_smoothing := 9.0
@@ -36,14 +32,10 @@ extends Control
 @export_node_path("Node") var events_path: NodePath
 @export var stamina_path: NodePath
 @export var darkness_path: NodePath
-## Stepping node, read for the step counter.
-@export var stepping_path: NodePath
 
 var _events: GameEvents
 var _stamina: Stamina
 var _darkness: Darkness
-var _stepping: Node
-var _step := 0
 var _stamina_target := 0.0
 var _stamina_display := 0.0
 var _darkness_target := 0.0
@@ -62,7 +54,6 @@ func _ready() -> void:
 	_events = get_node_or_null(events_path) as GameEvents
 	_stamina = get_node_or_null(stamina_path) as Stamina
 	_darkness = get_node_or_null(darkness_path) as Darkness
-	_stepping = get_node_or_null(stepping_path)
 	if _events:
 		_events.big_step_unaffordable.connect(_on_big_step_unaffordable)
 	_stamina_target = _read_stamina()
@@ -77,8 +68,7 @@ func _ready() -> void:
 func _apply_layout() -> void:
 	var pad := 10.0
 	var width := pad * 2.0 + label_width + bar_size.x + value_width
-	var rows := 3.0 if show_step_row else 2.0
-	var height := pad * 2.0 + bar_size.y * rows + row_gap * (rows - 1.0)
+	var height := pad * 2.0 + bar_size.y * 2.0 + row_gap
 	custom_minimum_size = Vector2(width, height)
 	offset_left = panel_offset.x - width
 	offset_top = panel_offset.y - height
@@ -95,7 +85,6 @@ func _process(delta: float) -> void:
 		return
 	_stamina_target = _read_stamina()
 	_darkness_target = _read_darkness()
-	_step = get_step()
 	var blend := 1.0 - exp(-maxf(0.1, fill_smoothing) * delta)
 	_stamina_display = lerpf(_stamina_display, _stamina_target, blend)
 	_darkness_display = lerpf(_darkness_display, _darkness_target, blend)
@@ -105,12 +94,6 @@ func _process(delta: float) -> void:
 	_stamina_flash = maxf(0.0, _stamina_flash - delta)
 	_pulse_time += delta
 	queue_redraw()
-
-## Current step for the counter (0 at the bottom).
-func get_step() -> int:
-	if _stepping and _stepping.has_method("get_step_count"):
-		return int(_stepping.call("get_step_count"))
-	return 0
 
 func _read_stamina() -> float:
 	if _stamina == null:
@@ -151,22 +134,6 @@ func _draw() -> void:
 	draw_string(font, Vector2(bar_x + bar_size.x + 8.0, second_baseline),
 		"%d%%" % roundi(_darkness_display * 100.0),
 		HORIZONTAL_ALIGNMENT_RIGHT, value_width, font_size, text_color)
-	if show_step_row:
-		var row_y := y + (bar_size.y + row_gap) * 2.0
-		var bar := Rect2(bar_x, row_y, bar_size.x, bar_size.y)
-		draw_rect(bar, bar_background_color)
-		var progress := clampf(float(_step) / maxf(1.0, float(Stairs.STEP_COUNT)),
-			0.0, 1.0)
-		if progress > 0.0:
-			draw_rect(Rect2(bar.position, Vector2(bar.size.x * progress,
-				bar.size.y)), step_color)
-		draw_rect(bar, Color(0.6, 0.55, 0.5, 0.3), false, 1.0)
-		var third_baseline := row_y + bar_size.y - 3.0
-		draw_string(font, Vector2(pad, third_baseline), "STEP",
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, text_color)
-		draw_string(font, Vector2(bar_x + bar_size.x + 8.0, third_baseline),
-			str(_step), HORIZONTAL_ALIGNMENT_RIGHT, value_width, font_size,
-			text_color)
 
 func _draw_row(x: float, y: float, ratio: float, is_stamina: bool) -> void:
 	var bar := Rect2(x, y, bar_size.x, bar_size.y)

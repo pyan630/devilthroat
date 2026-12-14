@@ -35,6 +35,7 @@
 [ext_resource type="PackedScene" uid="uid://bi5fka5dlofja" path="res://art/legs/legs.fbx" id="33_legs_model"]
 [ext_resource type="Script" uid="uid://brslmar3w4be0" path="res://model_legs.gd" id="34_model_legs"]
 [ext_resource type="Script" path="res://hit_feedback.gd" id="90_hit_feedback"]
+[ext_resource type="Script" path="res://step_number.gd" id="91_step_number"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -486,6 +487,24 @@ script = ExtResource("12_meter")
 events_path = NodePath("../../GameEvents")
 stamina_path = NodePath("../../Stamina")
 darkness_path = NodePath("../../DarknessLayer")
+
+[node name="StepNumber" type="Label" parent="UI"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -220.0
+offset_top = 14.0
+offset_right = -20.0
+offset_bottom = 60.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.9, 0.89, 0.85, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 32
+text = "0"
+horizontal_alignment = 2
+script = ExtResource("91_step_number")
 stepping_path = NodePath("../../Stepping")
 
 [node name="TrinketUI" type="Control" parent="UI" unique_id=1135122440]

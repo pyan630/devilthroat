@@ -135,7 +135,7 @@ func _case_cause_after_hit() -> void:
 	_main.apply_hit(2, 5.0, false, "BOULDER", Vector3.INF)
 	await _wait(0.2)
 	await _force_catch()
-	_expect_cause("cause after a hit", "after a boulder hit you")
+	_expect_cause("cause after a hit", "Caught by the darkness, a boulder hit you... time your step")
 
 func _case_cause_stood_still() -> void:
 	await _fresh_game("legs_lab", "", true)
@@ -148,7 +148,7 @@ func _case_cause_stumble() -> void:
 	_main.get_node("GameEvents").stumbled.emit()
 	await _wait(0.2)
 	await _force_catch()
-	_expect_cause("cause after a stumble", "after you stumbled")
+	_expect_cause("cause after a stumble", "you stumbled")
 
 func _case_cause_slip() -> void:
 	await _fresh_game("legs_lab", "", true)
@@ -166,7 +166,7 @@ func _case_cause_reading() -> void:
 	darkness.set_reading_mode(true, 1.0, 1.0, 1.0)
 	await _wait_caught(15.0)
 	darkness.set_reading_mode(false, 1.0, 1.0, 1.0)
-	_expect_cause("cause: reading", "while you were reading")
+	_expect_cause("cause: reading", "you stopped to read")
 
 func _case_cause_overhold() -> void:
 	await _fresh_game("legs_lab", "", true)
@@ -274,24 +274,31 @@ func _case_iron_shell_no_fall() -> void:
 func _case_step_counter() -> void:
 	await _fresh_game("full", "", true)
 	_main.get_node("ObstacleSpawner").set("enabled", false)
-	var meters: MeterBars = _main.get_node("UI/MeterBars")
+	var meters: Label = _main.get_node("UI/StepNumber")
 	await _click(0)
 	await _click(1)
 	await _wait(0.1)
-	var after_two := meters.get_step()
+	var after_two := int(meters.text)
 	_main.debug_teleport(30, 0)
 	await _wait(0.3)
 	_main.apply_hit(4, 0.0, false, "ROCK", Vector3.INF)
 	await _wait(1.0)
-	var after_hit := meters.get_step()
+	var after_hit := int(meters.text)
 	await _force_catch()
 	var cause: Label = _main.get_node("CaughtLayer/CaughtUI/CaughtCause")
 	_expect("step counter", after_two == 2 and after_hit == 26
-		and cause.text.findn("Reached step 26 of %d" % Stairs.STEP_COUNT) >= 0,
+		and cause.text.findn("You reached step 26") >= 0
+		and cause.text.findn(str(Stairs.STEP_COUNT)) < 0
+		and _hint_below(cause),
 		"after two steps %d, after a 4-step knockback from 30: %d, caught screen '%s'"
 		% [after_two, after_hit, cause.text.replace("\n", " / ")])
 
 # --- helpers ----------------------------------------------------------------
+
+## The restart hint sits under the cause text, never on top of it.
+func _hint_below(cause: Label) -> bool:
+	var hint: Control = _main.get_node("CaughtLayer/CaughtUI/CaughtHint")
+	return hint.get_global_rect().position.y >= cause.get_global_rect().end.y - 1.0
 
 func _feedback() -> HitFeedback:
 	return _main.get_node("HitFeedback") as HitFeedback
