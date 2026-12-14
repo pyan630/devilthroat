@@ -27,7 +27,7 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 
 @export_group("Remains")
 ## Three sites, roughly quarter/half/three-quarter height.
-@export var remain_target_steps: Array[int] = [290, 590, 990]
+@export var remain_target_steps: Array[int] = [305, 605, 990]
 @export var remain_jitter_steps := 30
 @export var shrine_clearance := 5
 ## Keep the side ledge clear of the widened fork transitions.
@@ -386,7 +386,11 @@ func _assign_trinket_site() -> void:
 	for i in _sites.size():
 		if int(_sites[i]["fork_index"]) < 0:
 			reachable.append(i)
-	var candidates := reachable if not reachable.is_empty() else range(_sites.size())
+	# Every site is on a fork path: any of them will do.
+	var candidates: Array[int] = reachable
+	if candidates.is_empty():
+		for i in _sites.size():
+			candidates.append(i)
 	_trinket_site_index = int(candidates[
 		_trinket_site_rng.randi_range(0, candidates.size() - 1)])
 

@@ -2,10 +2,10 @@ class_name SectionOne
 extends Node3D
 ## Section 1 fixed layout.
 ##
-## Steps 0-40 are the tutorial (see tutorial.gd); section 1 starts after it.
-## The break (55), boulder (68) and rock (80) are instances of the same reusable
+## Steps 0-55 are the tutorial (see tutorial.gd); section 1 starts after it.
+## The break (70), boulder (83) and rock (95) are instances of the same reusable
 ## obstacle scenes used by ObstacleSpawner. The gap is no longer fixed here; it
-## is a random spawner obstacle from step 130 onward. Silhouette, warning arrows,
+## is a random spawner obstacle from step 145 onward. Silhouette, warning arrows,
 ## beeps and spotlight gating live in the obstacle base.
 
 const BreakScene := preload("res://obstacles/breaking_step.tscn")
@@ -13,14 +13,14 @@ const BoulderScene := preload("res://obstacles/swinging_boulder.tscn")
 const RockScene := preload("res://obstacles/falling_rock.tscn")
 
 @export_group("Breaking step")
-@export var break_step := 55
+@export var break_step := 70
 @export var break_drop_delay := 1.2
 @export var break_knockback := 5
 @export var break_stamina_loss := 30.0
 @export var break_restore_delay := 0.6
 
 @export_group("Swinging boulder")
-@export var boulder_step := 68
+@export var boulder_step := 83
 @export var boulder_swing_period := 3.6
 @export var boulder_swing_angle_deg := 60.0
 @export var boulder_rope_length := 4.0
@@ -29,7 +29,7 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export var boulder_stamina_loss := 25.0
 
 @export_group("Falling rock")
-@export var rock_step := 80
+@export var rock_step := 95
 @export var rock_trigger_range := 3
 @export var rock_fall_delay := 1.4
 @export var rock_fall_time := 1.4

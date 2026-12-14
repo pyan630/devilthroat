@@ -4,6 +4,6 @@
 
 [node name="CollapsingStairs" type="Node3D"]
 script = ExtResource("1_collapse")
-min_spawn_step = 240
+min_spawn_step = 255
 beep_hz = 60.0
 beep_duration = 0.5

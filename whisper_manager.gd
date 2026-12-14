@@ -221,7 +221,7 @@ func is_data_fallback() -> bool:
 # --- Run lifecycle --------------------------------------------------------
 
 func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
-	var first := int(_spawner.first_step) if _spawner else 95
+	var first := int(_spawner.first_step) if _spawner else 110
 	if from_step <= first:
 		_begin_run(seed_value)
 	else:

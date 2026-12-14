@@ -10,18 +10,18 @@ const Stairs := preload("res://stairs.gd")
 
 @export_group("Shrines")
 @export var shrine_base_steps: Array[int] = [
-	100, 200, 310, 420, 530, 650, 770, 890, 1010, 1130]
+	115, 215, 325, 435, 545, 650, 770, 890, 1010, 1130]
 @export var shrine_shift_min := 15
 @export var shrine_shift_max := 20
 @export var shrine_min_gap := 80
-@export var shrine_min_step := 80
+@export var shrine_min_step := 95
 ## No shrine may enter section 1. The first allowed step is this last step plus
 ## the clearance.
-@export var section_one_last_step := 90
+@export var section_one_last_step := 105
 @export var section_one_clearance := 5
 ## The tutorial shrine: always at this step, never shifted, before the
 ## seed-shifted shrines. 0 turns it off.
-@export var tutorial_shrine_step := 25
+@export var tutorial_shrine_step := 40
 ## Index into shrine_base_steps that holds the save shrine.
 @export var save_shrine_index := 5
 @export var choice_lock_time := 1.5
@@ -159,7 +159,7 @@ func _generate_shrine_steps(seed_value: int) -> Array[int]:
 			steps.append(int(base) + direction * amount)
 		if _valid_shrine_steps(steps):
 			return steps
-	# The base layout is itself valid (gaps > 80, all after 80).
+	# The base layout is itself valid (gaps > 80, all after 95).
 	var fallback: Array[int] = []
 	for base in shrine_base_steps:
 		fallback.append(int(base))

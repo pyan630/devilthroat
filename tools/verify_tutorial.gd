@@ -47,17 +47,18 @@ func _case_layout() -> void:
 		and int(section.get("boulder_step")) > end_step \
 		and int(section.get("rock_step")) > end_step \
 		and int(spawner.get("first_step")) > end_step
-	var shrine_ok := steps.size() == 11 and int(steps[0]) == 25 \
+	var tutorial_shrine := int(shrine.get("tutorial_shrine_step"))
+	var shrine_ok := steps.size() == 11 and int(steps[0]) == tutorial_shrine \
 		and int(steps[1]) > end_step
 	var save_steps: Array = shrine.call("get_save_shrine_steps")
-	var save_ok := save_steps.size() == 1 and int(save_steps[0]) != 25
+	var save_ok := save_steps.size() == 1 and int(save_steps[0]) != tutorial_shrine
 	_expect("layout", fixed_ok and shrine_ok and save_ok,
 		"shrines %s, save %s, break %d boulder %d rock %d spawner %d" % [
 			str(steps.slice(0, 3)), str(save_steps), int(section.get("break_step")),
 			int(section.get("boulder_step")), int(section.get("rock_step")),
 			int(spawner.get("first_step"))])
-	# Walking up to step 25 opens the tutorial shrine.
-	_main.debug_teleport(24, 0)
+	# Walking up to the tutorial shrine opens it.
+	_main.debug_teleport(tutorial_shrine - 1, 0)
 	await _wait(0.3)
 	await _click(0)
 	await _wait(0.5)
@@ -215,7 +216,8 @@ func _case_brace_and_lane_prompts() -> void:
 	var tutorial := _tutorial()
 	var lanes: Lanes = _main.get_node("Lanes")
 	# Past the tutorial shrine (a skipped shrine within 4 steps would open).
-	_main.debug_teleport(30, 0)
+	var shrine_step := int(_main.get_node("Shrine").get("tutorial_shrine_step"))
+	_main.debug_teleport(shrine_step + 5, 0)
 	await _wait(0.2)
 	_main.get_node("GameEvents").emit_signal("shrine_finished")
 	await _click(0)

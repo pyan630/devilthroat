@@ -27,7 +27,7 @@ const SlidingRockScene := preload("res://obstacles/small_sliding_rock.tscn")
 ## ALWAYS is set.
 @export var prompt_mode := PromptMode.FIRST_RUN
 ## Last step of the tutorial stretch; section 1 starts after it.
-@export var tutorial_end_step := 40
+@export var tutorial_end_step := 55
 
 @export_group("Tutorial obstacle")
 ## The obstacle appears on the first landing at or above this step.
@@ -480,10 +480,10 @@ func _update_prompt() -> void:
 	elif _shrine_step() > 0 and step >= _shrine_step() - 4 \
 			and step <= _shrine_step() and not _shrine_done:
 		text = "A shrine ahead: step up to it and pick a gift"
-	elif _shrine_done and step < 33 and not _did_brace:
+	elif _shrine_done and step < _shrine_step() + 8 and not _did_brace:
 		text = "Hold both feet to brace: it keeps you steady in the wind"
 	elif _shrine_done and step < tutorial_end_step - 1 and not _did_lane \
-			and step >= 30:
+			and step >= _shrine_step() + 5:
 		text = "Look left or right and step with that foot to change lanes"
 	_show_prompt(text)
 

@@ -31,7 +31,7 @@ const PATH_LANE_COUNT := 2
 @export_group("Fork frequency")
 ## Nominal spacing between fork starts.
 @export var fork_interval := 100
-@export var first_fork_step := 140
+@export var first_fork_step := 155
 ## Every path is this many steps long; both paths share the same count.
 ## Phase 3 can shorten this and pass a local start/end to use the same fork
 ## geometry as a narrow passage contained inside one segment.
