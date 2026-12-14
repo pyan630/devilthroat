@@ -38,6 +38,7 @@ var _boulder_last_position := Vector3.ZERO
 var _boulder_has_last_position := false
 var _boulder_last_world := Vector3.ZERO
 var _hit_from := Vector3.INF
+var _to_center := INF
 
 func _build() -> void:
 	var step := _step_node(step_number)
@@ -70,6 +71,8 @@ func _build() -> void:
 	boulder.position = Vector3(0.0, -boulder_rope_length, 0.0)
 	boulder.material_override = _stone_material(Color(0.14, 0.12, 0.10))
 	_boulder_pivot.add_child(boulder)
+	if tutorial_mode:
+		attach_tutorial_light(boulder)
 
 	var silhouette_mesh := SphereMesh.new()
 	silhouette_mesh.radius = boulder_radius + 0.02
@@ -124,6 +127,7 @@ func _process_obstacle(delta: float) -> void:
 	var center_index := int(floor((_boulder_time - period * 0.25) / half)) + 1
 	var next_center := period * 0.25 + center_index * half
 	var to_center := next_center - _boulder_time
+	_to_center = to_center if on_step else INF
 	var lead := final_warning_time(boulder_warning_lead)
 	if on_step and to_center <= lead:
 		var urgency := clampf(1.0 - maxf(0.0, to_center) / maxf(0.01, lead),
@@ -159,6 +163,21 @@ func _process_obstacle(delta: float) -> void:
 		apply_hit(boulder_knockback, boulder_stamina_loss)
 	elif striding:
 		apply_hit_at_step(step_number, boulder_knockback, boulder_stamina_loss)
+
+func time_to_impact() -> float:
+	return _to_center
+
+func danger_point() -> Vector3:
+	if _boulder_pivot == null:
+		return Vector3.INF
+	return _boulder_pivot.to_global(Vector3(0.0, -boulder_rope_length, 0.0))
+
+## Start the swing at time t (seconds into the swing; 0 and period/2 are the
+## two ends, period/4 the first pass over the step). Used by the tutorial so
+## the boulder swings in from the dark.
+func set_swing_time(t: float) -> void:
+	_boulder_time = t
+	_boulder_has_last_position = false
 
 ## True when the boulder ball touches the player's body capsule.
 func touches_player(boulder_world: Vector3) -> bool:

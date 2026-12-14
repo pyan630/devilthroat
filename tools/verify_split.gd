@@ -759,7 +759,13 @@ func _check_checkpoint_route() -> void:
 		if landings[i] > save_step:
 			_expect(_segments.get_split_choice(i) == -1,
 				"checkpoint restart kept a future split choice")
-	_expect(_segments.get_split_preview_count() >= 2,
+	# Previews belong to the splits after the checkpoint; with every split
+	# below the save shrine there is nothing left to preview.
+	var future_splits := 0
+	for landing in landings:
+		if landing > save_step:
+			future_splits += 1
+	_expect(future_splits == 0 or _segments.get_split_preview_count() >= 2,
 		"checkpoint restart left no previews")
 	var route := _segments.get_current_route()
 	_expect(route.size() > 0, "checkpoint restart left an empty route")

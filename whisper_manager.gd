@@ -221,7 +221,7 @@ func is_data_fallback() -> bool:
 # --- Run lifecycle --------------------------------------------------------
 
 func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
-	var first := int(_spawner.first_step) if _spawner else 55
+	var first := int(_spawner.first_step) if _spawner else 95
 	if from_step <= first:
 		_begin_run(seed_value)
 	else:
@@ -449,6 +449,11 @@ func _environment_ok() -> bool:
 	if _start_screen and _start_screen.visible:
 		return false
 	if _biome_complete and _biome_complete.visible:
+		return false
+	# The guided tutorial has its own prompts: no whispers on top of them.
+	var tutorial := _main.get_node_or_null("Tutorial") if _main else null
+	if tutorial and tutorial.has_method("is_prompting") \
+			and bool(tutorial.call("is_prompting")):
 		return false
 	return true
 

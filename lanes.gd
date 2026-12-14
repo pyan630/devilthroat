@@ -143,6 +143,26 @@ func aim_at_point(point: Vector3) -> void:
 	_pitch = target_pitch - deg_to_rad(camera_default_pitch_deg)
 	apply_look()
 
+## Yaw and pitch (radians, as stored here) that would point the view at a
+## world position.
+func look_angles_to(point: Vector3) -> Vector2:
+	if _refs == null or _refs.head == null:
+		return Vector2(_yaw, _pitch)
+	var to := point - _refs.head.global_position
+	var horizontal := Vector2(to.x, to.z).length()
+	return Vector2(atan2(-to.x, -to.z),
+		atan2(to.y, maxf(0.001, horizontal)) - deg_to_rad(camera_default_pitch_deg))
+
+func get_look_angles() -> Vector2:
+	return Vector2(_yaw, _pitch)
+
+## Set the view (yaw, pitch in radians); clamped like mouse look.
+func set_look_angles(angles: Vector2) -> void:
+	cancel_recenter()
+	_yaw = angles.x
+	_pitch = angles.y
+	apply_look()
+
 func get_current_lane() -> int:
 	return _lane
 

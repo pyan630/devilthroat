@@ -6,9 +6,9 @@ extends Node
 ## off. The full obstacle plan is compared against the pre-switch main baseline.
 
 const SEED := 20251206
-const FULL_PLAN_COUNT := 179
+const FULL_PLAN_COUNT := 193
 const FULL_PLAN_HASH := \
-	"c0d6275a4fe92aa3cfad3ba34eb86e94ae547676ae6466a6413ea9036993ff67"
+	"35c32c3cdeb4149eed58e1a22c680b7bd7f4adabf14bab01b561c9c64dedce7c"
 const PRESETS := ["full", "legs_lab", "rhythm", "one_obstacle"]
 const CLIMB_STEPS := 100
 const STEP_WAIT_FRAMES := 30

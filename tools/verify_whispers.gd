@@ -152,7 +152,13 @@ func _check_fork_triggers_and_cooldowns() -> void:
 
 func _check_obstacle_trigger() -> void:
 	var target: Obstacle = null
-	for obstacle in _spawner.get_spawned():
+	# Loaded obstacles near the start: spawned ones, then section 1's fixed ones
+	# (the whisper manager watches both).
+	var candidates: Array[Obstacle] = []
+	candidates.append_array(_spawner.get_spawned())
+	candidates.append_array(
+		(_main.get_node("SectionOne") as SectionOne).get_fixed_obstacles())
+	for obstacle in candidates:
 		if obstacle.path_side < 0:
 			target = obstacle
 			break

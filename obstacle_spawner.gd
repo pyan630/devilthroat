@@ -29,7 +29,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 
 @export_group("Spawner")
 @export var enabled := true
-@export var first_step := 55
+@export var first_step := 95
 @export var last_step := 1200
 @export var obstacle_scenes: Array[PackedScene] = []
 @export var spawn_parent_path: NodePath
@@ -53,7 +53,7 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 
 @export_group("Small sliding rocks")
 ## From this step, a small sliding rock spawn may become a two-lane cluster.
-@export var small_sliding_rock_cluster_from_step := 200
+@export var small_sliding_rock_cluster_from_step := 240
 @export_range(0.0, 1.0, 0.01) var small_sliding_rock_cluster_chance := 0.35
 
 @export_group("Forks")

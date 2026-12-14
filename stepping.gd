@@ -68,6 +68,13 @@ enum State { IDLE, STEPPING, STUMBLING }
 @export_node_path("Node") var fork_path: NodePath
 @export_node_path("Node") var segments_path: NodePath
 
+## Set by the tutorial: while true, step requests are ignored (the player
+## stands still for the tutorial hit).
+var step_lock := false
+## Set by the tutorial: while true, hits add no darkness and crack no trinket
+## (the stamina loss is whatever the obstacle passes; the tutorial passes 0).
+var gentle_hits := false
+
 var _refs: GameRefs
 var _main: GameHost
 var _lanes: Lanes
@@ -247,9 +254,11 @@ func _can_start_big_charge(foot: int) -> bool:
 		return false
 	if not _can_use_big_step():
 		return false
-	var next_shrine := int(_shrine.next_shrine_step(_step_count))
-	if next_shrine > _step_count and _step_count + 2 > next_shrine:
-		return false
+	# A big step may not skip a shrine (only while shrines are switched on).
+	if Features.shrines:
+		var next_shrine := int(_shrine.next_shrine_step(_step_count))
+		if next_shrine > _step_count and _step_count + 2 > next_shrine:
+			return false
 	return true
 
 func end_hold_cue(reset_foot: bool = true) -> void:
@@ -280,8 +289,8 @@ func get_held_lane() -> int:
 
 func request_step(foot: int, wants_big_step: bool = false) -> void:
 	# Ignore everything while stepping, stumbling, caught, exhausted, at the
-	# shrine, or at the top.
-	if _caught or _shrine.is_active():
+	# shrine, at the top, or held still by the tutorial.
+	if _caught or _shrine.is_active() or step_lock:
 		_refs.feet.cancel_charge()
 		return
 	if _state != State.IDLE or _step_count >= Stairs.STEP_COUNT:
@@ -316,7 +325,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		if not use_big_step:
 			_refs.events.big_step_unaffordable.emit()
 	# A shrine is a landing, never something a stride can skip.
-	if use_big_step:
+	if use_big_step and Features.shrines:
 		var next_shrine := int(_shrine.next_shrine_step(_step_count))
 		if next_shrine > _step_count and _step_count + 2 > next_shrine:
 			use_big_step = false
@@ -567,10 +576,10 @@ func apply_hit(steps_back: int, stamina_loss: float,
 	_refs.stamina.drain(stamina_loss)
 	# Iron Shell cancels the darkness gain together with the knockback. A gap
 	# fall passes ignore_iron_shell and therefore always adds darkness.
-	if not blocked:
+	if not blocked and not gentle_hits:
 		_refs.darkness.add_hit_penalty(hit_darkness_gain)
 	_refs.events.debug_refresh_requested.emit()
-	if _refs.trinkets and not source.is_empty():
+	if _refs.trinkets and not source.is_empty() and not gentle_hits:
 		_refs.trinkets.try_crack(source)
 	_refs.events.player_hit.emit(steps_back, stamina_loss)
 

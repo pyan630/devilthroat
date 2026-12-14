@@ -314,6 +314,8 @@ func _handle_teleport(event: InputEventKey) -> bool:
 		return _teleport_split(1)
 	if code == KEY_LEFT or physical == KEY_LEFT:
 		return _teleport_split(-1)
+	if code == KEY_T or physical == KEY_T:
+		return _replay_tutorial()
 	if code == KEY_PAGEUP or physical == KEY_PAGEUP:
 		var last_steps := maxi(0, Stairs.STEP_COUNT - 3)
 		teleport(last_steps, 0,
@@ -345,6 +347,18 @@ func _handle_teleport(event: InputEventKey) -> bool:
 	if slot > steps.size():
 		return false
 	teleport(maxi(0, int(steps[slot - 1]) - 3), slot)
+	return true
+
+## T: forget that the tutorial was finished and restart the climb with it.
+func _replay_tutorial() -> bool:
+	var tutorial := get_parent().get_node_or_null("Tutorial") if get_parent() \
+		else null
+	if tutorial == null or _stepping == null:
+		return false
+	tutorial.call("reset_completed")
+	_stepping.restart_run()
+	if _hud:
+		_hud.show_teleport("Tutorial on: restarting the climb")
 	return true
 
 ## Arrow Up/Down: next/previous remain, teleporting five steps before it.
@@ -502,6 +516,7 @@ func refresh(_a = null, _b = null) -> void:
 				text += "\nShift+1-%d: shrine 10-%d (-3)" % [
 					mini(9, total - 9), total]
 		text += "\nPgUp: step %d" % maxi(0, Stairs.STEP_COUNT - 3)
+		text += "\nT: replay the tutorial"
 		text += "\nArrow Up/Down: next/previous remains"
 		text += "\nArrow Left/Right: previous/next split (-3)"
 		if _remains and _remains.notes_fallback:

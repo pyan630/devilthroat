@@ -10,15 +10,18 @@ const Stairs := preload("res://stairs.gd")
 
 @export_group("Shrines")
 @export var shrine_base_steps: Array[int] = [
-	60, 160, 270, 380, 490, 610, 730, 850, 970, 1090]
+	100, 200, 310, 420, 530, 650, 770, 890, 1010, 1130]
 @export var shrine_shift_min := 15
 @export var shrine_shift_max := 20
 @export var shrine_min_gap := 80
-@export var shrine_min_step := 40
+@export var shrine_min_step := 80
 ## No shrine may enter section 1. The first allowed step is this last step plus
 ## the clearance.
-@export var section_one_last_step := 50
+@export var section_one_last_step := 90
 @export var section_one_clearance := 5
+## The tutorial shrine: always at this step, never shifted, before the
+## seed-shifted shrines. 0 turns it off.
+@export var tutorial_shrine_step := 25
 ## Index into shrine_base_steps that holds the save shrine.
 @export var save_shrine_index := 5
 @export var choice_lock_time := 1.5
@@ -134,6 +137,12 @@ func prepare_run(seed_value: int) -> void:
 func _prepare_steps(seed_value: int) -> void:
 	_run_seed = seed_value
 	_current_steps = _generate_shrine_steps(seed_value)
+	if has_tutorial_shrine():
+		_current_steps.push_front(tutorial_shrine_step)
+
+## True when the fixed tutorial shrine is the first site.
+func has_tutorial_shrine() -> bool:
+	return tutorial_shrine_step > 0
 
 func _generate_shrine_steps(seed_value: int) -> Array[int]:
 	if shrine_base_steps.is_empty():
@@ -150,7 +159,7 @@ func _generate_shrine_steps(seed_value: int) -> Array[int]:
 			steps.append(int(base) + direction * amount)
 		if _valid_shrine_steps(steps):
 			return steps
-	# The base layout is itself valid (gaps > 80, all after 40).
+	# The base layout is itself valid (gaps > 80, all after 80).
 	var fallback: Array[int] = []
 	for base in shrine_base_steps:
 		fallback.append(int(base))
@@ -225,8 +234,10 @@ func _build_sites() -> void:
 		_build_site(i, steps[i], save_indices.has(i))
 
 func _save_site_indices(_steps: Array[int]) -> Array[int]:
-	if save_shrine_index >= 0 and save_shrine_index < _steps.size():
-		return [save_shrine_index]
+	# save_shrine_index counts the seed-shifted shrines only.
+	var index := save_shrine_index + (1 if has_tutorial_shrine() else 0)
+	if save_shrine_index >= 0 and index < _steps.size():
+		return [index]
 	return []
 
 func _build_site(index: int, step: int, is_save: bool) -> void:

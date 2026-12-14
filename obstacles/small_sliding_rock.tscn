@@ -4,7 +4,7 @@
 
 [node name="SmallSlidingRock" type="Node3D"]
 script = ExtResource("1_small_sliding_rock")
-min_spawn_step = 60
+min_spawn_step = 100
 rock_size = 0.46
 rock_knockback = 3
 rock_stamina_loss = 10.0

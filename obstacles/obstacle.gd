@@ -37,6 +37,13 @@ static var _beep_samples: Dictionary = {}
 @export var beep_hz := 880.0
 @export var beep_duration := 0.12
 
+@export_group("Tutorial")
+## Set by the tutorial: always visible (ignores the spotlight) and lit by its
+## own small light.
+@export var tutorial_mode := false
+@export var tutorial_light_energy := 1.6
+@export var tutorial_light_range := 3.0
+
 @export_group("Warning timing")
 ## No warning may be shortened below this, even with a cursed warning effect.
 @export var minimum_warning_time := 0.5
@@ -252,7 +259,23 @@ func _is_caught() -> bool:
 	return _main.is_caught() if _main else false
 
 func _is_in_spotlight(world_position: Vector3) -> bool:
+	# The tutorial obstacle is always shown (it carries its own light).
+	if tutorial_mode:
+		return true
 	return Lighting.is_in_spotlight(_spotlight, world_position)
+
+## Tutorial: a small warm light that travels with the moving part, so the
+## obstacle can be seen coming even outside the spotlight.
+func attach_tutorial_light(target: Node3D) -> void:
+	if target == null:
+		return
+	var light := OmniLight3D.new()
+	light.name = "TutorialLight"
+	light.light_color = Color(1.0, 0.78, 0.55)
+	light.light_energy = tutorial_light_energy
+	light.omni_range = tutorial_light_range
+	light.shadow_enabled = false
+	target.add_child(light)
 
 # --- Big-stride hazard helpers -------------------------------------------
 
@@ -287,6 +310,17 @@ func hit_name() -> String:
 ## World position the hit came from, for the screen-edge arc. Vector3.INF
 ## means "from below / no direction" (no arc). Obstacles override it.
 func hit_source() -> Vector3:
+	return Vector3.INF
+
+## Game seconds until this obstacle reaches the player, or INF when it is not
+## on its way. Used by the tutorial to start the slow-motion just before the
+## impact. Obstacles that can be the tutorial obstacle override it.
+func time_to_impact() -> float:
+	return INF
+
+## World position of the moving part the player should look at (the tutorial
+## turns the camera toward it). Vector3.INF when there is nothing to show.
+func danger_point() -> Vector3:
 	return Vector3.INF
 
 ## The player's head position (for sources described relative to the view).

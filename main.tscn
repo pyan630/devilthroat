@@ -36,6 +36,7 @@
 [ext_resource type="Script" uid="uid://brslmar3w4be0" path="res://model_legs.gd" id="34_model_legs"]
 [ext_resource type="Script" path="res://hit_feedback.gd" id="90_hit_feedback"]
 [ext_resource type="Script" path="res://step_number.gd" id="91_step_number"]
+[ext_resource type="Script" path="res://tutorial.gd" id="92_tutorial"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -145,6 +146,15 @@ script = ExtResource("23_game_events")
 script = ExtResource("90_hit_feedback")
 refs_path = NodePath("../GameRefs")
 stepping_path = NodePath("../Stepping")
+
+[node name="Tutorial" type="Node" parent="."]
+script = ExtResource("92_tutorial")
+refs_path = NodePath("../GameRefs")
+section_path = NodePath("../SectionOne")
+stepping_path = NodePath("../Stepping")
+input_path = NodePath("../PlayerInput")
+lanes_path = NodePath("../Lanes")
+shrine_path = NodePath("../Shrine")
 
 [node name="Lanes" type="Node" parent="." unique_id=71223387]
 script = ExtResource("15_lanes")

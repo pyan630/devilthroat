@@ -27,6 +27,7 @@ var _warning_time := 2.5
 var _warning_done := false
 var _has_hit := false
 var _last_step_coord := 0.0
+var _impact_time := INF
 
 func _build() -> void:
 	if _step_node(step_number) == null:
@@ -47,6 +48,8 @@ func _build() -> void:
 		deg_to_rad(-7.0))
 	_rock.visible = false
 	add_child(_rock)
+	if tutorial_mode:
+		attach_tutorial_light(_rock)
 	_scrape = AudioStreamPlayer.new()
 	_scrape.name = "ScrapeSound"
 	_scrape.volume_db = scrape_volume_db
@@ -114,11 +117,23 @@ func _start_slide(player_step: int) -> void:
 	_warning_time = maxf(minimum_warning_time,
 		(_start_step - float(player_step))
 		/ maxf(0.01, slide_speed_steps_per_sec))
+	_impact_time = (_start_step - float(player_step)) \
+		/ maxf(0.01, slide_speed_steps_per_sec)
 	_rock.position = _start_origin
 	_rock.visible = true
 	show_top_warning(true, 0.0)
 	_scrape.stream = _make_scrape_stream(_warning_time)
 	_scrape.play()
+
+func danger_point() -> Vector3:
+	if _rock == null or _state != SlideState.SLIDING:
+		return Vector3.INF
+	return _rock.global_position
+
+func time_to_impact() -> float:
+	if _state != SlideState.SLIDING or _has_hit:
+		return INF
+	return maxf(0.0, _impact_time - _elapsed)
 
 func _finish_slide() -> void:
 	_state = SlideState.SPENT

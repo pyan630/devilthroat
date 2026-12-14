@@ -45,7 +45,12 @@ func _check_stairs() -> void:
 		"stairs count %d" % stairs.get_step_count())
 
 func _check_shrines() -> void:
-	var steps: Array = _shrine.call("get_shrine_steps")
+	var all_steps: Array = _shrine.call("get_shrine_steps")
+	# The fixed tutorial shrine comes first; the seed-shifted ones follow.
+	var tutorial_step := int(_shrine.get("tutorial_shrine_step"))
+	_expect(all_steps.size() > 0 and int(all_steps[0]) == tutorial_step,
+		"first shrine is not the tutorial shrine at %d" % tutorial_step)
+	var steps: Array = all_steps.slice(1)
 	var base: Array = _shrine.get("shrine_base_steps")
 	var shift_min := int(_shrine.get("shrine_shift_min"))
 	var shift_max := int(_shrine.get("shrine_shift_max"))

@@ -2,9 +2,10 @@ class_name SectionOne
 extends Node3D
 ## Section 1 fixed layout.
 ##
-## The break (15), boulder (28) and rock (40) are instances of the same reusable
+## Steps 0-40 are the tutorial (see tutorial.gd); section 1 starts after it.
+## The break (55), boulder (68) and rock (80) are instances of the same reusable
 ## obstacle scenes used by ObstacleSpawner. The gap is no longer fixed here; it
-## is a random spawner obstacle from step 90 onward. Silhouette, warning arrows,
+## is a random spawner obstacle from step 130 onward. Silhouette, warning arrows,
 ## beeps and spotlight gating live in the obstacle base.
 
 const BreakScene := preload("res://obstacles/breaking_step.tscn")
@@ -12,14 +13,14 @@ const BoulderScene := preload("res://obstacles/swinging_boulder.tscn")
 const RockScene := preload("res://obstacles/falling_rock.tscn")
 
 @export_group("Breaking step")
-@export var break_step := 15
+@export var break_step := 55
 @export var break_drop_delay := 1.2
 @export var break_knockback := 5
 @export var break_stamina_loss := 30.0
 @export var break_restore_delay := 0.6
 
 @export_group("Swinging boulder")
-@export var boulder_step := 28
+@export var boulder_step := 68
 @export var boulder_swing_period := 3.6
 @export var boulder_swing_angle_deg := 60.0
 @export var boulder_rope_length := 4.0
@@ -28,7 +29,7 @@ const RockScene := preload("res://obstacles/falling_rock.tscn")
 @export var boulder_stamina_loss := 25.0
 
 @export_group("Falling rock")
-@export var rock_step := 40
+@export var rock_step := 80
 @export var rock_trigger_range := 3
 @export var rock_fall_delay := 1.4
 @export var rock_fall_time := 1.4
@@ -144,6 +145,17 @@ func _configure_fixed(obstacle: Obstacle, step: int) -> void:
 		add_child(obstacle)
 	_fixed_obstacles.append(obstacle)
 
+## Add a one-off obstacle (the tutorial hit) at `step`. It is not one of the
+## fixed obstacles: segments and whispers ignore it, and the caller frees it.
+func spawn_extra_obstacle(obstacle: Obstacle, step: int) -> void:
+	obstacle.beep_hz = beep_hz
+	obstacle.beep_duration = beep_duration
+	obstacle.configure(
+		step, _context, silhouette_strength, silhouette_distance_steps)
+	add_child(obstacle)
+	if _frozen:
+		obstacle.process_mode = Node.PROCESS_MODE_DISABLED
+
 ## Called by main.gd after a step animation lands.
 func set_segment_loaded(value: bool) -> void:
 	_segment_loaded = value
@@ -241,12 +253,22 @@ func reset_section() -> void:
 ## Freeze the fixed hazards while the biome-complete screen is up.
 func set_frozen(value: bool) -> void:
 	_frozen = value
+	# One-off extra obstacles (the tutorial hit) live directly under this node.
+	for child in get_children():
+		if child is Obstacle and not _fixed_obstacles.has(child):
+			child.process_mode = Node.PROCESS_MODE_DISABLED if value \
+				else Node.PROCESS_MODE_INHERIT
 	if not _segment_loaded:
 		return
 	for obstacle in _fixed_obstacles:
 		if is_instance_valid(obstacle):
 			obstacle.process_mode = Node.PROCESS_MODE_DISABLED if value \
 				else Node.PROCESS_MODE_INHERIT
+
+## Highest step that holds a fixed section-1 obstacle. Segment 0 must reach
+## past it, because the fixed obstacles only load with segment 0.
+func get_last_fixed_step() -> int:
+	return maxi(break_step, maxi(boulder_step, rock_step))
 
 ## Read-only view for the headless regression harness.
 func get_fixed_obstacles() -> Array[Obstacle]:

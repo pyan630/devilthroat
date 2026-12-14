@@ -21,6 +21,10 @@ enum RockState { IDLE, WARNING, FALLING, SPENT }
 @export var rock_shadow_size := 0.9
 @export_range(0, 40, 1) var rock_pebble_count := 16
 @export_range(0.01, 0.2, 0.005) var rock_pebble_size := 0.065
+## Hang the rock this far up the stairs (ahead of the target step) and let it
+## fall on a slant onto the target step. 0 = straight down. The tutorial uses
+## it so a rock falling on the player's own step is in view.
+@export var rock_fall_from_ahead := 0.0
 
 var _rock_root: Node3D
 var _rock_body: Node3D
@@ -53,7 +57,7 @@ func _build() -> void:
 	add_child(_rock_root)
 	_rock_root.position = Vector3(
 		path_center(), _step_top(step) + rock_hang_height,
-		step.position.z)
+		step.position.z - rock_fall_from_ahead)
 	_rock_base_position = _rock_root.position
 
 	var rock_mesh := _irregular_rock_mesh(rock_size)
@@ -87,6 +91,8 @@ func _build() -> void:
 		deg_to_rad(-7.0))
 	_rock_body.rotation = _rock_tumble_base
 	_rock_root.visible = false
+	if tutorial_mode:
+		attach_tutorial_light(_rock_root)
 
 	_pebble_material = _stone_material(Color(0.19, 0.165, 0.14))
 	_pebble_rng.seed = step_number * 7919 + 13
@@ -143,7 +149,8 @@ func _process_obstacle(delta: float) -> void:
 			_reset_rock()
 
 	# Deliberately no silhouette/detail until the rock drops into the spotlight.
-	_rock_root.visible = _rock_state == RockState.FALLING \
+	_rock_root.visible = (_rock_state == RockState.FALLING \
+		or (tutorial_mode and _rock_state == RockState.WARNING)) \
 		and _is_in_spotlight(_rock_root.global_position)
 	if _rock_shadow:
 		if _rock_state == RockState.WARNING:
@@ -201,6 +208,9 @@ func _start_falling_rock() -> void:
 	_rock_fall_tween = create_tween()
 	_rock_fall_tween.tween_property(_rock_root, "position:y", _landing_y, fall_time) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	if not is_zero_approx(rock_fall_from_ahead):
+		_rock_fall_tween.parallel().tween_property(_rock_root, "position:z",
+			step.position.z, fall_time)
 	await _rock_fall_tween.finished
 
 	if _rock_state != RockState.FALLING:
@@ -220,6 +230,16 @@ func _hits_target_at_impact() -> bool:
 
 func _hits_stride_at_impact() -> bool:
 	return is_striding_over(step_number) and player_on_path()
+
+func danger_point() -> Vector3:
+	if _rock_root == null or _rock_state == RockState.SPENT:
+		return Vector3.INF
+	return _rock_root.global_position
+
+func time_to_impact() -> float:
+	if _rock_state == RockState.WARNING or _rock_state == RockState.FALLING:
+		return maxf(0.0, _fall_warning_total - _fall_warning_elapsed)
+	return INF
 
 func _reset_rock() -> void:
 	if _rock_fall_tween and _rock_fall_tween.is_valid():

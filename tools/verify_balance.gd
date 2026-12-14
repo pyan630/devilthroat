@@ -39,7 +39,18 @@ func _ready() -> void:
 # --- Shrines --------------------------------------------------------------
 
 func _check_shrines() -> void:
-	var steps := _shrine.get_shrine_steps()
+	var all_steps := _shrine.get_shrine_steps()
+	# The tutorial shrine comes first at its fixed step; the ten seed-shifted
+	# shrines follow.
+	var tutorial_step := int(_shrine.get("tutorial_shrine_step"))
+	_expect(all_steps.size() > 0 and int(all_steps[0]) == tutorial_step,
+		"first shrine %s is not the tutorial shrine at %d" % [
+			str(all_steps[0]) if all_steps.size() > 0 else "-", tutorial_step])
+	if all_steps.size() > 1:
+		_expect(int(all_steps[1]) - tutorial_step \
+			>= int(_shrine.get("shrine_min_gap")),
+			"first random shrine is too close to the tutorial shrine")
+	var steps := all_steps.slice(1)
 	var base := _shrine.get("shrine_base_steps") as Array
 	var min_step := maxi(int(_shrine.get("shrine_min_step")),
 		int(_shrine.get("section_one_last_step")) \
@@ -76,7 +87,7 @@ func _check_shrines() -> void:
 	var save_index := int(_shrine.get("save_shrine_index"))
 	_expect(save.size() == 1 and int(save[0]) == int(steps[save_index]),
 		"save shrine is not shrine index %d" % save_index)
-	_lines.append("INFO shrines %s save %s" % [str(steps), str(save)])
+	_lines.append("INFO shrines %s save %s" % [str(all_steps), str(save)])
 
 func _check_shrine_determinism() -> void:
 	var first := _shrine.get_shrine_steps()

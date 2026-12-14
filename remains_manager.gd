@@ -27,7 +27,7 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 
 @export_group("Remains")
 ## Three sites, roughly quarter/half/three-quarter height.
-@export var remain_target_steps: Array[int] = [250, 550, 950]
+@export var remain_target_steps: Array[int] = [290, 590, 990]
 @export var remain_jitter_steps := 30
 @export var shrine_clearance := 5
 ## Keep the side ledge clear of the widened fork transitions.

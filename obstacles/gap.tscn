@@ -4,4 +4,4 @@
 
 [node name="Gap" type="Node3D"]
 script = ExtResource("1_gap")
-min_spawn_step = 90
+min_spawn_step = 130

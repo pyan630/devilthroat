@@ -68,7 +68,7 @@ enum SplitSide { LEFT, RIGHT }
 ## normal plan cannot fit three 150-step split landings.
 @export var split_min_branch_steps := 30
 ## The first split landing never comes before this height.
-@export var split_min_step := 150
+@export var split_min_step := 190
 ## Shrines, the save shrine and remains stay this far from a split landing.
 @export var split_content_clearance := 10
 ## Keep split landings this far from obstacles and forks.
@@ -166,7 +166,7 @@ func _process(_delta: float) -> void:
 
 func _on_obstacles_planned(seed_value: int, from_step: int) -> void:
 	_run_seed = seed_value
-	var first := int(_spawner.first_step) if _spawner else 55
+	var first := int(_spawner.first_step) if _spawner else 95
 	if from_step <= first:
 		_build_segments()
 		return
@@ -806,6 +806,12 @@ func _is_landing_clear(step: int) -> bool:
 	if step < 2 or step > Stairs.STEP_COUNT:
 		return false
 	var clearance := maxi(0, landing_clearance)
+	# Section 1's fixed obstacles only ever load with segment 0, so the first
+	# landing must come after the last of them (they may not be built yet).
+	if _section and _section.has_method("get_last_fixed_step") \
+			and step <= int(_section.call("get_last_fixed_step")) \
+				+ segment_end_clear_steps:
+		return false
 	for shrine_step in _shrine.get_shrine_steps() if _shrine else []:
 		if absi(step - int(shrine_step)) <= clearance:
 			return false
