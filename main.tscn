@@ -39,6 +39,7 @@
 [ext_resource type="Script" path="res://tutorial.gd" id="92_tutorial"]
 [ext_resource type="Script" path="res://progress.gd" id="93_progress"]
 [ext_resource type="Script" path="res://trinket_choice.gd" id="94_trinket_choice"]
+[ext_resource type="Script" path="res://caught_stairs.gd" id="95_caught_stairs"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -352,6 +353,7 @@ mouse_filter = 2
 
 [node name="CaughtLabel" type="Label" parent="CaughtLayer/CaughtUI" unique_id=1810987986]
 layout_mode = 0
+anchor_left = 0.36
 anchor_top = 0.38
 anchor_right = 1.0
 anchor_bottom = 0.5
@@ -366,6 +368,7 @@ vertical_alignment = 1
 
 [node name="CaughtHint" type="Label" parent="CaughtLayer/CaughtUI" unique_id=228902591]
 layout_mode = 0
+anchor_left = 0.36
 anchor_top = 0.52
 anchor_right = 1.0
 anchor_bottom = 0.6
@@ -377,6 +380,17 @@ theme_override_font_sizes/font_size = 20
 text = "Press any step button to restart"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="CaughtStairs" type="Control" parent="CaughtLayer/CaughtUI"]
+layout_mode = 0
+anchor_right = 0.36
+anchor_bottom = 1.0
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("95_caught_stairs")
+refs_path = NodePath("../../../GameRefs")
+stepping_path = NodePath("../../../Stepping")
+shrine_path = NodePath("../../../Shrine")
 
 [node name="Progress" type="Node" parent="."]
 script = ExtResource("93_progress")

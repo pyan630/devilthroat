@@ -338,8 +338,8 @@ func _build_cause_label() -> void:
 		return
 	_cause_label = Label.new()
 	_cause_label.name = "CaughtCause"
-	_cause_label.anchor_left = 0.05
-	_cause_label.anchor_right = 0.95
+	_cause_label.anchor_left = 0.35
+	_cause_label.anchor_right = 0.995
 	_cause_label.anchor_top = 0.5
 	_cause_label.anchor_bottom = 0.5
 	_cause_label.grow_vertical = Control.GROW_DIRECTION_END
@@ -350,7 +350,7 @@ func _build_cause_label() -> void:
 	_cause_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.62, 1))
 	_cause_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
 	_cause_label.add_theme_constant_override("outline_size", 6)
-	_cause_label.add_theme_font_size_override("font_size", 26)
+	_cause_label.add_theme_font_size_override("font_size", 24)
 	_cause_label.visible = false
 	caught_ui.add_child(_cause_label)
 	# The restart hint is placed under the cause text on each catch, so a

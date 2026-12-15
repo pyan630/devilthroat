@@ -26,6 +26,13 @@ signal caught
 @export_range(0.0, 1.0, 0.01) var pulse_strength := 0.35
 @export_range(0.0, 1.0, 0.01) var pulse_threshold := 0.55
 
+@export_group("Corruption")
+## Darkness at which the corrupted veins start creeping in from the edges
+## (0.45 = the darkness bar at 50%, since the bar is full at the catch).
+@export_range(0.0, 1.0, 0.01) var corruption_start := 0.45
+## How far the veins reach at the catch (0-1).
+@export_range(0.0, 1.0, 0.01) var corruption_max := 0.95
+
 @export_group("Stumble / hit pulse")
 @export_range(0.05, 2.0, 0.01) var stumble_pulse_time := 0.35
 @export_range(0.0, 1.0, 0.01) var stumble_pulse_strength := 0.8
@@ -314,6 +321,17 @@ func _apply_visuals() -> void:
 	_material.set_shader_parameter("pulse", pulse)
 	_material.set_shader_parameter("stumble_pulse",
 		clampf(_stumble_pulse * stumble_pulse_strength, 0.0, 1.0))
+	_material.set_shader_parameter("corruption", get_corruption_level())
+	_material.set_shader_parameter("corruption_time", _time)
+
+## Corrupted-vein strength: 0 below corruption_start, corruption_max at the
+## catch threshold. 0 on the caught screen (the screen is black there).
+func get_corruption_level() -> float:
+	if _caught or not Features.darkness:
+		return 0.0
+	var span := maxf(0.0001, catch_threshold - corruption_start)
+	var t := clampf((_darkness - corruption_start) / span, 0.0, 1.0)
+	return t * corruption_max
 
 func _update_debug_label() -> void:
 	if _debug_label == null:

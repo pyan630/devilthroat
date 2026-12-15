@@ -19,6 +19,15 @@ extends Node3D
 ## Outward yaw of each leg; 0 keeps the FBX rest direction.
 @export_range(0.0, 30.0, 0.5) var leg_turn_out_deg := 6.0
 
+@export_group("Near fade")
+## The part of the legs closest to the camera turns see-through, so the legs
+## seem to come out of the dark instead of being cut off by the screen edge.
+@export var near_fade_enabled := true
+## Closer than this (metres from the camera) the leg is fully see-through.
+@export_range(0.0, 3.0, 0.01) var near_fade_min := 0.35
+## Farther than this the leg is fully solid.
+@export_range(0.0, 3.0, 0.01) var near_fade_max := 0.95
+
 var _skeleton: Skeleton3D
 var _left_foot: Node3D
 var _right_foot: Node3D
@@ -38,6 +47,7 @@ var _left_foot_rest := Basis.IDENTITY
 var _right_foot_rest := Basis.IDENTITY
 
 func _ready() -> void:
+	_apply_near_fade()
 	_skeleton = get_node_or_null(skeleton_path) as Skeleton3D
 	_left_foot = get_node_or_null(left_foot_path) as Node3D
 	_right_foot = get_node_or_null(right_foot_path) as Node3D
@@ -221,6 +231,51 @@ func _add_ankle_copy(node_name: String, bone: String,
 	copy.set_amount(0, 1.0)
 	copy.active = true
 	return copy
+
+# --- Near fade ------------------------------------------------------------
+
+## Give every leg mesh a copy of its material that fades out near the camera.
+## The boots are not under this node, so they stay fully solid.
+func _apply_near_fade() -> void:
+	if not near_fade_enabled:
+		return
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(self, meshes)
+	for mesh in meshes:
+		if mesh.mesh == null:
+			continue
+		for surface in mesh.mesh.get_surface_count():
+			var source := mesh.get_active_material(surface) as BaseMaterial3D
+			if source == null:
+				continue
+			var mat := source.duplicate() as BaseMaterial3D
+			mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+			mat.distance_fade_min_distance = near_fade_min
+			mat.distance_fade_max_distance = near_fade_max
+			# Only the nearest leg surface is drawn, so the inside of the
+			# thigh never shows through its own see-through front.
+			mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+			mesh.set_surface_override_material(surface, mat)
+
+func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
+	if node is MeshInstance3D:
+		out.append(node)
+	for child in node.get_children():
+		_collect_meshes(child, out)
+
+## Leg materials that fade near the camera (tests).
+func get_near_fade_materials() -> Array[BaseMaterial3D]:
+	var out: Array[BaseMaterial3D] = []
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(self, meshes)
+	for mesh in meshes:
+		if mesh.mesh == null:
+			continue
+		for surface in mesh.mesh.get_surface_count():
+			var mat := mesh.get_surface_override_material(surface) as BaseMaterial3D
+			if mat and mat.distance_fade_mode != BaseMaterial3D.DISTANCE_FADE_DISABLED:
+				out.append(mat)
+	return out
 
 func get_skeleton() -> Skeleton3D:
 	return _skeleton
