@@ -49,10 +49,10 @@ func _ready() -> void:
 	_summary = _label("", 24, Color(0.20, 0.10, 0.04))
 	box.add_child(_summary)
 	box.add_child(_spacer(10.0))
-	_play_hint = _label("Left click / L1 — Play again", 22,
+	_play_hint = _label("Left click / A / L1 — Play again", 22,
 		Color(0.16, 0.07, 0.02))
 	box.add_child(_play_hint)
-	_quit_hint = _label("Right click / R1 — Quit", 22,
+	_quit_hint = _label("Right click / D / R1 — Quit", 22,
 		Color(0.16, 0.07, 0.02))
 	_quit_hint.visible = not OS.has_feature("web")
 	box.add_child(_quit_hint)

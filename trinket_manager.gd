@@ -3,8 +3,11 @@ extends Node
 ## One biome trinket slot, its crack states and its per-state effects.
 ##
 ## Trinkets are separate from shrine items. The manager owns the data-driven
-## trinket pool, the automatic pickup, the 10% crack roll, catch/restart rules
-## and the cleansing option used by shrines.
+## trinket pool, the pickup (automatic into an empty slot, a keep/take choice
+## when one is already carried), the crack roll, and the cleansing option used
+## by shrines. The carried trinket stays with the player: through catches,
+## restarts and (via Progress) between sessions. A broken trinket blocks new
+## ones until a shrine cleanses it.
 
 signal slots_changed
 signal state_changed(slot: int, old_state: int, new_state: int)
@@ -21,14 +24,17 @@ const STATE_NAMES := [
 @export var trinket_pool: Array[TrinketData] = []
 ## More slots can be added later; this biome only fills slot 0.
 @export var slot_count := 1
-## Chance that a hit, stumble or slip cracks the trinket one state.
-@export_range(0.0, 1.0, 0.01) var crack_chance := 0.2
+## Chance that a hit or a slip cracks the trinket one state (stumbles never
+## crack it).
+@export_range(0.0, 1.0, 0.01) var crack_chance := 0.1
 ## "Per section" trinket effects use this many steps per section.
 @export var section_length := 70
 
 @export_group("References")
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var darkness_path: NodePath
+## Progress store: the carried trinket is saved there and restored on start.
+@export_node_path("Node") var progress_path: NodePath
 
 const TINT_VERY_CRACKED := Color(0.82, 0.46, 1.0)
 const TINT_BROKEN := Color(1.0, 0.34, 0.28)
@@ -44,6 +50,7 @@ var _system_rng := RandomNumberGenerator.new()
 ## Untyped to avoid a GameRefs <-> HudFeedback class-reference cycle.
 var _hud = null
 var _darkness: Darkness
+var _progress: Node
 var _slot_trinkets: Array[TrinketData] = []
 var _slot_states: Array[int] = []
 var _gap_ignored_sections: Dictionary = {}
@@ -62,8 +69,35 @@ func _ready() -> void:
 	var boot_rng := RandomNumberGenerator.new()
 	boot_rng.randomize()
 	seed_run(boot_rng.seed)
+	_progress = get_node_or_null(progress_path)
+	_restore_from_progress()
+	slots_changed.connect(_store_to_progress)
 	_apply_darkness_effect()
 	slots_changed.emit()
+
+## The trinket carried at the end of the last session comes back.
+func _restore_from_progress() -> void:
+	if _progress == null or not _progress.has_method("get_trinket_id"):
+		return
+	var id := str(_progress.call("get_trinket_id"))
+	if id.is_empty():
+		return
+	for trinket in trinket_pool:
+		if str(trinket.id) == id:
+			_slot_trinkets[0] = trinket
+			_slot_states[0] = clampi(int(_progress.call("get_trinket_state")),
+				State.INTACT, State.BROKEN)
+			return
+
+func _store_to_progress() -> void:
+	if _progress == null or not _progress.has_method("set_trinket"):
+		return
+	var slot := _first_occupied_slot()
+	if slot < 0:
+		_progress.call("set_trinket", "", 0)
+	else:
+		_progress.call("set_trinket", str(_slot_trinkets[slot].id),
+			_slot_states[slot])
 
 func _load_pool() -> void:
 	var dir := DirAccess.open(trinket_dir)
@@ -116,7 +150,17 @@ func reseed_run() -> void:
 	seed_run(boot_rng.seed)
 	reset_run()
 
-## Full bottom restart / Play Again: the trinket is lost.
+## A new climb (bottom restart / Play Again): the carried trinket stays, with
+## its crack state; only the per-run rules start over.
+func new_climb() -> void:
+	_gap_ignored_sections.clear()
+	_cleansing_used = false
+	_cleansing_offered = false
+	_cleansing_target_step = -1
+	_apply_darkness_effect()
+	slots_changed.emit()
+
+## Full reset (tests, debug): the trinket is dropped too.
 func reset_run() -> void:
 	for i in slot_count:
 		_slot_trinkets[i] = null
@@ -178,9 +222,12 @@ func equip_random(slot: int = -1, show_notice := true) -> bool:
 	slots_changed.emit()
 	return true
 
-## Every hit, stumble or slip calls this once; the export controls the roll.
-func try_crack(_reason: String = "") -> bool:
+## Every hit or slip calls this once; the export controls the roll.
+## Stumbles never crack the trinket.
+func try_crack(reason: String = "") -> bool:
 	if not Features.remains_and_trinkets:
+		return false
+	if reason == "stumble":
 		return false
 	var slot := _first_occupied_slot()
 	if slot < 0 or _slot_states[slot] >= State.BROKEN:
@@ -189,13 +236,41 @@ func try_crack(_reason: String = "") -> bool:
 		return false
 	return _crack_slot(slot)
 
-## Save-shrine catch: always one state, and the trinket is kept.
+## Save-shrine catch: the trinket is kept exactly as it is.
 func on_checkpoint_restart() -> void:
-	if not Features.remains_and_trinkets:
-		return
-	for i in slot_count:
-		if _slot_trinkets[i] != null:
-			_crack_slot(i)
+	pass
+
+# --- Keep or take (a new trinket while one is carried) ---------------------
+
+## True when the carried trinket is broken: it blocks new ones until cleansed.
+func is_carried_broken() -> bool:
+	var slot := _first_occupied_slot()
+	return slot >= 0 and _slot_states[slot] >= State.BROKEN
+
+## A random trinket other than the carried one (null if there is none).
+func pick_offer() -> TrinketData:
+	var held := get_active_trinket()
+	var options: Array[TrinketData] = []
+	for trinket in trinket_pool:
+		if held == null or trinket.id != held.id:
+			options.append(trinket)
+	if options.is_empty():
+		return null
+	return options[_select_rng.randi_range(0, options.size() - 1)]
+
+## Replace the carried trinket with `trinket`, intact.
+func take_trinket(trinket: TrinketData) -> bool:
+	if trinket == null or not Features.remains_and_trinkets:
+		return false
+	var slot := _first_occupied_slot()
+	if slot < 0:
+		slot = 0
+	_slot_trinkets[slot] = trinket
+	_slot_states[slot] = State.INTACT
+	_gap_ignored_sections.clear()
+	_apply_darkness_effect()
+	slots_changed.emit()
+	return true
 
 func _crack_slot(slot: int) -> bool:
 	var old_state: int = _slot_states[slot]

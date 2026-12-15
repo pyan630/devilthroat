@@ -182,12 +182,13 @@ func _check_caught() -> void:
 	_expect(not _caught_ui.visible, "caught centre UI stayed after restart")
 	_expect(_controls.visible and _meters.visible,
 		"bars/control hints did not return after restart")
-	# Bottom restart clears the run's items/trinket, so the groups hide again.
-	_expect(not _trinket_ui.visible,
-		"bottom restart left the trinket/item UI visible")
-	_expect(not _trinket_ui.is_item_slots_visible()
-		and not _trinket_ui.is_trinket_visible(),
-		"bottom restart did not reset the HUD visibility groups")
+	# Bottom restart clears the run's items; the trinket is kept, so only its
+	# group stays visible.
+	_expect(not _trinket_ui.is_item_slots_visible(),
+		"bottom restart left the item slots visible")
+	_expect(_trinket_ui.is_trinket_visible() == _trinkets.has_trinket(),
+		"bottom restart: trinket group visible %s, trinket carried %s" % [
+			_trinket_ui.is_trinket_visible(), _trinkets.has_trinket()])
 
 func _wait(frames: int) -> void:
 	for i in frames:

@@ -134,6 +134,27 @@ func _unhandled_input(event: InputEvent) -> void:
 			shrine.choose(1)
 		return
 
+	# Keep-or-take trinket choice: modal like the shrine.
+	var remains := get_node_or_null("RemainsManager")
+	if remains and remains.is_choosing_trinket():
+		if event.is_action_pressed("ui_cancel"):
+			input.release_mouse()
+		elif event.is_action_pressed("step_left"):
+			input.capture_mouse()
+			remains.choose_swap(0)
+		elif event.is_action_pressed("step_right"):
+			input.capture_mouse()
+			remains.choose_swap(1)
+		return
+	# A note that offers a second trinket: the step press opens the choice.
+	if remains and remains.is_swap_waiting() \
+			and (event.is_action_pressed("step_left")
+				or event.is_action_pressed("step_right")):
+		input.capture_mouse()
+		input.cancel_hold()
+		remains.begin_swap_choice()
+		return
+
 	input.handle_event(event)
 
 # --- Menus / world pause --------------------------------------------------
@@ -239,7 +260,7 @@ func _format_time(seconds: float) -> String:
 
 func _on_bottom_restart() -> void:
 	upgrades.reset_upgrades()
-	trinket_manager.reset_run()
+	trinket_manager.new_climb()
 	section.reset_section()
 	# Lay out the new forks before the spawner builds their path obstacles.
 	fork_manager.reseed_run()

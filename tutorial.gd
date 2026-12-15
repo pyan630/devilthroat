@@ -470,7 +470,7 @@ func _update_prompt() -> void:
 	elif step > tutorial_end_step:
 		text = ""
 	elif step < 4:
-		text = "Left mouse / L1: left foot     Right mouse / R1: right foot\n" \
+		text = "Left mouse / A / L1: left foot     Right mouse / D / R1: right foot\n" \
 			+ "Alternate them to climb"
 	elif step < 9:
 		text = "Keep moving: the darkness creeps in when you stop"

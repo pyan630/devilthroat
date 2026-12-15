@@ -74,6 +74,9 @@ var step_lock := false
 ## Set by the tutorial: while true, hits add no darkness and crack no trinket
 ## (the stamina loss is whatever the obstacle passes; the tutorial passes 0).
 var gentle_hits := false
+## Set after reading a note: the next step can't stumble (same foot, mash) or
+## slip on a wet step. Cleared when a step is taken.
+var _forgive_next := false
 
 var _refs: GameRefs
 var _main: GameHost
@@ -165,7 +168,16 @@ func allow_any_foot_once() -> void:
 
 ## Input assist: a repeated too-fast click is a full stumble with normal cost.
 func force_stumble(foot: int) -> void:
+	if _forgive_next:
+		return
 	_stumble(foot)
+
+## The next step can't stumble or slip (after reading a note).
+func forgive_next_step() -> void:
+	_forgive_next = true
+
+func is_next_step_forgiven() -> bool:
+	return _forgive_next
 
 func is_holding_charge() -> bool:
 	return _big_charge_active
@@ -302,6 +314,8 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 
 	# Same foot twice in a row: stumble instead of climbing, unless the player
 	# has rested long enough for either foot to start again.
+	if foot == _last_foot and _forgive_next:
+		_last_foot = -1
 	if foot == _last_foot:
 		var rest_free := get_effective_rest_free_foot_time()
 		if rest_free > 0.0 \
@@ -330,7 +344,7 @@ func request_step(foot: int, wants_big_step: bool = false) -> void:
 		if next_shrine > _step_count and _step_count + 2 > next_shrine:
 			use_big_step = false
 	var target_lane := _lane_for_foot(foot, _lanes.get_aim_lane())
-	var wet := _is_current_step_wet()
+	var wet := _is_current_step_wet() and not _forgive_next
 	if use_big_step and wet:
 		# A wet big step slips. Grip Wraps lowers the chance; Sure Footing can
 		# absorb the slip entirely.
@@ -389,6 +403,7 @@ func _perform_step(foot: int, step_size: int = 1, is_big_step: bool = false,
 	_stride_end = _step_count
 	_last_foot = foot
 	_is_big_step = is_big_step
+	_forgive_next = false
 	_refs.events.debug_refresh_requested.emit()
 	step_started.emit(_step_count)
 
@@ -475,8 +490,6 @@ func apply_hit_at_step(step_number: int, steps_back: int, stamina_loss: float,
 
 func _stumble(foot: int) -> void:
 	_stumble_count += 1
-	if _refs.trinkets:
-		_refs.trinkets.try_crack("stumble")
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	# A real stumble costs stamina and instantly feeds the darkness. Sure
@@ -652,6 +665,7 @@ func restart_after_caught() -> void:
 		bottom_restart_requested.emit()
 
 func prepare_restart_position(step: int) -> void:
+	_forgive_next = false
 	cancel_hold_requested.emit()
 	_target_preview.hide()
 	_camera_fx.prepare_for_restart()

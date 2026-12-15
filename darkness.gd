@@ -75,6 +75,10 @@ var _debug_label: Label
 var _debug_panel: Control
 var _dread_player: AudioStreamPlayer
 var _reading := false
+## While reading, darkness at or above this level does not rise at all.
+var _reading_freeze_level := 1.1
+## Seconds left in which the darkness does not rise (after a note closes).
+var _hold_left := 0.0
 var _reading_rise_scale := 0.15
 var _reading_pulse_scale := 0.3
 var _reading_audio_pitch := 0.72
@@ -115,7 +119,11 @@ func _process(delta: float) -> void:
 		return
 
 	_time_since_step += delta
-	if _time_since_step >= grace_time:
+	if _hold_left > 0.0:
+		_hold_left = maxf(0.0, _hold_left - delta)
+	var frozen := _hold_left > 0.0 \
+		or (_reading and _darkness >= _reading_freeze_level)
+	if _time_since_step >= grace_time and not frozen:
 		var rise := rise_speed * _rise_speed_multiplier \
 			* _height_speed_multiplier * _trinket_rise_speed_multiplier
 		if _reading:
@@ -207,6 +215,17 @@ func set_reading_mode(enabled: bool, rise_scale: float, pulse_scale: float,
 	_reading_audio_db = reading_audio_db if enabled else 0.0
 	_update_dread_audio()
 
+## Reading: darkness at or above `level` stops rising (1.1 = never freezes).
+func set_reading_freeze_level(level: float) -> void:
+	_reading_freeze_level = level
+
+## Keep the darkness from rising for `seconds` (after a note closes).
+func hold_rise(seconds: float) -> void:
+	_hold_left = maxf(_hold_left, seconds)
+
+func get_hold_left() -> float:
+	return _hold_left
+
 func is_reading_mode() -> bool:
 	return _reading
 
@@ -247,6 +266,7 @@ func reset_darkness() -> void:
 	_time_since_step = 0.0
 	_stumble_pulse = 0.0
 	_overhold_active = false
+	_hold_left = 0.0
 	if _fade_tween and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = null

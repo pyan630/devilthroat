@@ -86,16 +86,16 @@ func _process(delta: float) -> void:
 func show_start() -> void:
 	_mode = "start"
 	_title.text = "Climbing Through Devil's Throat"
-	_primary.text = "Left click / L1 — Start"
-	_secondary.text = "Right click / R1 — Quit"
+	_primary.text = "Left click / A / L1 — Start"
+	_secondary.text = "Right click / D / R1 — Quit"
 	_secondary.visible = not OS.has_feature("web")
 	_show(DARK_START, START_DELAY)
 
 func show_pause() -> void:
 	_mode = "pause"
 	_title.text = "PAUSED"
-	_primary.text = "Left click — Resume"
-	_secondary.text = "Right click — Back to start screen"
+	_primary.text = "Left click / A — Resume"
+	_secondary.text = "Right click / D — Back to start screen"
 	_secondary.visible = true
 	_show(DARK_PAUSE, PAUSE_DELAY)
 

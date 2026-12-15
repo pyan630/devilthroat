@@ -95,8 +95,8 @@ func _check_plan() -> void:
 	_expect(trinket_count == 1, "expected exactly one trinket remain, got %d" % trinket_count)
 	_expect(_trinkets.trinket_pool.size() == 3,
 		"expected 3 trinket resources, got %d" % _trinkets.trinket_pool.size())
-	_expect(is_equal_approx(_trinkets.crack_chance, 0.2),
-		"default crack chance is not 20%")
+	_expect(is_equal_approx(_trinkets.crack_chance, 0.1),
+		"default crack chance is not 10%")
 	_expect(load("res://data/climber_notes.json") is JSON,
 		"notes JSON did not load as a resource")
 	_expect(_remains.get_notes().size() >= 3,
@@ -462,12 +462,13 @@ func _check_catch_rules() -> void:
 		int(_shrine.get_save_shrine_steps()[0]))
 	await _wait(3)
 	_expect(_trinkets.has_trinket(), "trinket was lost on a save-shrine catch")
-	_expect(_trinkets.get_active_state() == TrinketManager.State.SLIGHTLY_CRACKED,
-		"save-shrine catch did not crack the trinket once")
+	_expect(_trinkets.get_active_state() == TrinketManager.State.INTACT,
+		"save-shrine catch changed the trinket's state")
 	_main.call("_on_bottom_restart")
 	await _wait(3)
-	_expect(not _trinkets.has_trinket(),
-		"pre-save catch did not lose the trinket")
+	_expect(_trinkets.has_trinket()
+		and _trinkets.get_active_state() == TrinketManager.State.INTACT,
+		"bottom restart did not keep the trinket as it was")
 	_expect(_remains.get_site_count() == 3,
 		"bottom restart did not rebuild three remains")
 	var new_trinket_sites := 0

@@ -37,6 +37,8 @@
 [ext_resource type="Script" path="res://hit_feedback.gd" id="90_hit_feedback"]
 [ext_resource type="Script" path="res://step_number.gd" id="91_step_number"]
 [ext_resource type="Script" path="res://tutorial.gd" id="92_tutorial"]
+[ext_resource type="Script" path="res://progress.gd" id="93_progress"]
+[ext_resource type="Script" path="res://trinket_choice.gd" id="94_trinket_choice"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -376,10 +378,14 @@ text = "Press any step button to restart"
 horizontal_alignment = 1
 vertical_alignment = 1
 
+[node name="Progress" type="Node" parent="."]
+script = ExtResource("93_progress")
+
 [node name="TrinketManager" type="Node" parent="." unique_id=1470184712]
 script = ExtResource("27_trinket_manager")
 hud_path = NodePath("../HudFeedback")
 darkness_path = NodePath("../DarknessLayer")
+progress_path = NodePath("../Progress")
 
 [node name="Upgrades" type="Node" parent="." unique_id=1904041912]
 script = ExtResource("8_upgrades")
@@ -430,6 +436,7 @@ shrine_path = NodePath("../Shrine")
 trinkets_path = NodePath("../TrinketManager")
 hud_path = NodePath("../HudFeedback")
 segments_path = NodePath("../SegmentManager")
+trinket_choice_path = NodePath("../UI/TrinketChoice")
 
 [node name="SegmentManager" type="Node3D" parent="." unique_id=21305553]
 script = ExtResource("31_segments")
@@ -480,7 +487,7 @@ theme_override_colors/font_color = Color(0.85, 0.87, 0.9, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 12
-text = "Left mouse / L1 = left foot   |   Right mouse / R1 = right foot
+text = "Left mouse / A / L1 = left foot   |   Right mouse / D / R1 = right foot
 Mouse = look   |   Esc = pause   |   Hold both feet = brace"
 
 [node name="MeterBars" type="Control" parent="UI" unique_id=542092500]
@@ -516,6 +523,8 @@ text = "0"
 horizontal_alignment = 2
 script = ExtResource("91_step_number")
 stepping_path = NodePath("../../Stepping")
+progress_path = NodePath("../../Progress")
+refs_path = NodePath("../../GameRefs")
 
 [node name="TrinketUI" type="Control" parent="UI" unique_id=1135122440]
 layout_mode = 3
@@ -667,6 +676,17 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("13_warning_curves")
 
+[node name="TrinketChoice" type="Control" parent="UI"]
+visible = false
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("94_trinket_choice")
+
 [node name="ShrineUI" type="Control" parent="UI" unique_id=252739980]
 visible = false
 layout_mode = 3
@@ -721,7 +741,7 @@ theme_override_colors/font_color = Color(0.9, 0.65, 0.4, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 15
-text = "LEFT CLICK / L1"
+text = "LEFT CLICK / A / L1"
 horizontal_alignment = 1
 vertical_alignment = 1
 
@@ -765,7 +785,7 @@ theme_override_colors/font_color = Color(0.9, 0.65, 0.4, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 3
 theme_override_font_sizes/font_size = 15
-text = "RIGHT CLICK / R1"
+text = "RIGHT CLICK / D / R1"
 horizontal_alignment = 1
 vertical_alignment = 1
 

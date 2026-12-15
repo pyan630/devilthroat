@@ -458,6 +458,11 @@ func _teleport_split(direction: int) -> bool:
 	return true
 
 func teleport(target_step: int, shrine_slot: int, message := "") -> void:
+	# A teleported climb never counts toward the best step.
+	var progress := get_parent().get_node_or_null("Progress") if get_parent() \
+		else null
+	if progress:
+		progress.call("mark_debug_climb")
 	if _remains:
 		_remains.close_reading()
 	_stepping.prepare_restart_position(target_step)

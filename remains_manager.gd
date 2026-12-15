@@ -60,6 +60,11 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 @export_range(0.0, 1.0, 0.01) var reading_stamina_regen_scale := 0.0
 ## Audio pitch while reading (the "slow-mo" drone/breath).
 @export_range(0.25, 1.0, 0.01) var reading_audio_pitch := 0.72
+## Darkness at or above this level stops rising completely while reading,
+## so reading can never get you caught.
+@export_range(0.0, 1.0, 0.01) var reading_freeze_level := 0.7
+## After a note closes, the darkness waits this long before rising again.
+@export_range(0.0, 10.0, 0.1) var after_read_darkness_hold := 2.0
 
 @export_group("References")
 @export_node_path("Node") var main_path: NodePath
@@ -73,6 +78,8 @@ const FALLBACK_NOTES: Array[Dictionary] = [
 @export_node_path("Node") var trinkets_path: NodePath
 @export_node_path("Node") var hud_path: NodePath
 @export_node_path("Node") var segments_path: NodePath
+## Keep-or-take choice shown when a trinket is found while one is carried.
+@export_node_path("Control") var trinket_choice_path: NodePath
 
 var _main: Node
 var _refs: GameRefs
@@ -105,6 +112,11 @@ var _reading := false
 var _reading_index := -1
 var _read_cooldown := 0.0
 var _pending_trinket_notice: Dictionary = {}
+## A trinket offered at this reading while another one is carried.
+var _pending_swap: TrinketData = null
+var _swap_site := -1
+var _choosing := false
+var _trinket_choice: Node
 
 func _ready() -> void:
 	_main = get_node_or_null(main_path)
@@ -118,6 +130,9 @@ func _ready() -> void:
 	_trinkets = get_node_or_null(trinkets_path) as TrinketManager
 	_hud = get_node_or_null(hud_path) as HudFeedback
 	_segments = get_node_or_null(segments_path) as SegmentManager
+	_trinket_choice = get_node_or_null(trinket_choice_path)
+	if _trinket_choice and _trinket_choice.has_signal("chosen"):
+		_trinket_choice.connect("chosen", _on_swap_chosen)
 	_load_notes()
 	if _refs and _refs.events:
 		_refs.events.step_taken.connect(_on_step_taken)
@@ -558,7 +573,7 @@ func _process(delta: float) -> void:
 	_update_site_visibility(player_step)
 	if _read_cooldown > 0.0:
 		_read_cooldown = maxf(0.0, _read_cooldown - delta)
-	if _reading:
+	if _reading or _choosing:
 		return
 	if player_step != _last_player_step:
 		_last_player_step = player_step
@@ -702,7 +717,25 @@ func _open_reading(index: int) -> void:
 	_active_note_index = index
 	_active_note_text = str(site.get("note", ""))
 	_set_reading_effects(true)
-	if _trinkets and has_trinket_site(index) and not bool(site["trinket_taken"]):
+	# The step that closes the note never stumbles or slips.
+	_forgive_next_step()
+	_pending_swap = null
+	_swap_site = -1
+	if _trinkets and has_trinket_site(index) and not bool(site["trinket_taken"]) \
+			and _trinkets.has_trinket():
+		if _trinkets.is_carried_broken():
+			# A broken trinket won't let go: no new one until it is cleansed.
+			site["trinket_taken"] = true
+			var held := _trinkets.get_active_trinket()
+			_pending_trinket_notice = {
+				"broken": true,
+				"name": held.display_name if held else "trinket",
+			}
+		else:
+			# Keep or take: offered once the player presses a step button.
+			_pending_swap = _trinkets.pick_offer()
+			_swap_site = index if _pending_swap else -1
+	elif _trinkets and has_trinket_site(index) and not bool(site["trinket_taken"]):
 		var gained := _trinkets.equip_random(-1, false)
 		site["trinket_taken"] = true
 		if gained:
@@ -743,11 +776,96 @@ func close_reading(show_pending_notice := true) -> void:
 	if _refs and _refs.reading_panel:
 		_refs.reading_panel.visible = false
 	_set_reading_effects(false)
+	_pending_swap = null
+	_swap_site = -1
+	if show_pending_notice:
+		_hold_darkness_after_reading()
 	var pending := _pending_trinket_notice.duplicate()
 	_pending_trinket_notice.clear()
 	if show_pending_notice and not pending.is_empty() and _hud:
-		_hud.show_trinket_found(str(pending["name"]),
-			str(pending["description"]), str(pending["effect"]))
+		if pending.has("broken"):
+			_hud.show_trinket_state(
+				"Your broken %s won't let go:" % str(pending["name"]),
+				"Only a shrine's cleansing can free it.",
+				TrinketManager.TINT_BROKEN)
+		else:
+			_hud.show_trinket_found(str(pending["name"]),
+				str(pending["description"]), str(pending["effect"]))
+
+# --- Keep or take a trinket ------------------------------------------------
+
+## True while a note offering a second trinket is open: the next step press
+## opens the keep-or-take choice instead of stepping.
+func is_swap_waiting() -> bool:
+	return _reading and _pending_swap != null
+
+func is_choosing_trinket() -> bool:
+	return _choosing
+
+## Called by main.gd on a step press while is_swap_waiting().
+func begin_swap_choice() -> void:
+	if not is_swap_waiting() or _trinket_choice == null or _trinkets == null:
+		return
+	var offer := _pending_swap
+	var site_index := _swap_site
+	var held := _trinkets.get_active_trinket()
+	var held_state := _trinkets.get_active_state()
+	# The note closes; the reading effects (slow darkness) stay on while the
+	# player chooses.
+	_reading = false
+	_reading_index = -1
+	_still_time = 0.0
+	_candidate_index = -1
+	if _refs and _refs.reading_panel:
+		_refs.reading_panel.visible = false
+	_pending_swap = offer
+	_swap_site = site_index
+	_choosing = true
+	_trinket_choice.call("open",
+		"%s (%s)" % [held.display_name, _trinkets.get_state_name(held_state)],
+		"%s\n%s" % [held.description, held.get_effect_text(held_state)],
+		offer.display_name,
+		"%s\n%s" % [offer.description, offer.get_effect_text(
+			TrinketManager.State.INTACT)])
+
+## Choose without the UI (tests, probes): 0 keep, 1 take.
+func choose_swap(side: int) -> void:
+	if _choosing and _trinket_choice:
+		_trinket_choice.call("choose", side)
+
+func _on_swap_chosen(take_new: bool) -> void:
+	if not _choosing:
+		return
+	if take_new and _trinkets and _pending_swap:
+		_trinkets.take_trinket(_pending_swap)
+	if _swap_site >= 0 and _swap_site < _sites.size():
+		_sites[_swap_site]["trinket_taken"] = true
+	_end_swap(true)
+
+func _end_swap(finished: bool) -> void:
+	_choosing = false
+	_pending_swap = null
+	_swap_site = -1
+	_read_cooldown = 0.35
+	if _trinket_choice and not finished:
+		_trinket_choice.call("cancel")
+	_set_reading_effects(false)
+	if finished:
+		_forgive_next_step()
+		_hold_darkness_after_reading()
+
+# --- After reading -------------------------------------------------------------
+
+## The next step after a note can't stumble or slip.
+func _forgive_next_step() -> void:
+	var stepping := _main.get_node_or_null("Stepping") if _main else null
+	if stepping and stepping.has_method("forgive_next_step"):
+		stepping.call("forgive_next_step")
+
+## The darkness waits a moment after a note closes.
+func _hold_darkness_after_reading() -> void:
+	if _refs and _refs.darkness and _refs.darkness.has_method("hold_rise"):
+		_refs.darkness.call("hold_rise", after_read_darkness_hold)
 
 ## Probe hook: open this body's note as if the player had looked and waited.
 func debug_open_reading(index: int) -> bool:
@@ -762,6 +880,8 @@ func _set_reading_effects(enabled: bool) -> void:
 	if _refs.darkness:
 		_refs.darkness.set_reading_mode(enabled, reading_darkness_scale,
 			reading_pulse_scale, reading_audio_pitch)
+		if _refs.darkness.has_method("set_reading_freeze_level"):
+			_refs.darkness.call("set_reading_freeze_level", reading_freeze_level)
 	if _refs.stamina:
 		_refs.stamina.set_reading_mode(enabled, reading_stamina_regen_scale,
 			reading_audio_pitch)
@@ -778,11 +898,15 @@ func _on_step_taken(step_count: int) -> void:
 
 func _on_restarted(_at_checkpoint: bool, _step: int) -> void:
 	_close_reading_for_event(false)
+	if _choosing:
+		_end_swap(false)
 	_last_player_step = -1
 	_still_time = 0.0
 
 func _on_caught() -> void:
 	_close_reading_for_event(false)
+	if _choosing:
+		_end_swap(false)
 
 func _on_shrine_entered(_step: int, _cube_x: float) -> void:
 	_close_reading_for_event(false)
