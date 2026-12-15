@@ -14,12 +14,18 @@ signal best_changed(best_step: int)
 @export var persist := true
 ## Save even in headless runs (tests set this, together with their own path).
 @export var persist_when_headless := false
+## A new best is written to disk at most this often (seconds), so it is kept
+## even when the game is closed without a normal quit (the editor's Stop
+## button, a crash, a closed browser tab).
+@export_range(0.5, 60.0, 0.5) var best_save_interval := 2.0
 
 var _enabled := false
 var _best_step := 0
 var _trinket_id := ""
 var _trinket_state := 0
 var _debug_climb := false
+var _dirty := false
+var _save_cooldown := 0.0
 
 func _enter_tree() -> void:
 	# Loaded before any _ready, so the trinket manager and the step number can
@@ -43,8 +49,14 @@ func report_step(step: int) -> bool:
 	if _debug_climb or step <= _best_step:
 		return false
 	_best_step = step
+	_dirty = true
 	best_changed.emit(_best_step)
 	return true
+
+func _process(delta: float) -> void:
+	_save_cooldown = maxf(0.0, _save_cooldown - delta)
+	if _dirty and _save_cooldown <= 0.0:
+		save_progress()
 
 ## Mark the current climb as a debug climb (a teleport happened). Cleared on
 ## the next fresh climb.
@@ -92,6 +104,8 @@ func load_progress() -> void:
 	_trinket_state = int(config.get_value("trinket", "state", 0))
 
 func save_progress() -> void:
+	_dirty = false
+	_save_cooldown = best_save_interval
 	if not _enabled:
 		return
 	var config := ConfigFile.new()

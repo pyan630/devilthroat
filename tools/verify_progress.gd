@@ -59,15 +59,22 @@ func _case_save_file() -> void:
 	var trinkets := _trinkets()
 	trinkets.debug_equip("ember_heart")
 	trinkets.debug_set_state(0, TrinketManager.State.CRACKED)
-	progress.call("report_step", 321)
 	progress.call("save_progress")
+	progress.call("report_step", 321)
+	# A new best reaches the disk by itself within a few seconds (the editor's
+	# Stop button ends the game without a normal quit).
+	await _wait(2.5)
+	var on_disk := ConfigFile.new()
+	var saved_alone := on_disk.load(TEST_SAVE) == OK \
+		and int(on_disk.get_value("climb", "best_step", 0)) == 321
 	await _fresh_game(true)
 	var loaded_best := int(_main.get_node("Progress").call("get_best_step"))
 	var held := _trinkets().get_active_trinket()
 	var state := _trinkets().get_active_state()
-	_expect("save file", loaded_best == 321 and held != null
+	_expect("save file", saved_alone and loaded_best == 321 and held != null
 		and str(held.id) == "ember_heart" and state == TrinketManager.State.CRACKED,
-		"best %d, trinket %s, state %s" % [loaded_best,
+		"saved without quitting %s, best %d, trinket %s, state %s" % [
+			saved_alone, loaded_best,
 			str(held.id) if held else "-", _trinkets().get_state_name(state)])
 
 ## The trinket stays exactly as it is through a catch and a bottom restart,
