@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://wymoxd72t821"]
 
-[ext_resource type="Script" path="res://tools/verify_feet_trace.gd" id="1_verify"]
+[ext_resource type="Script" uid="uid://c8pvlmaga1vni" path="res://tools/verify_feet_trace.gd" id="1_verify"]
 
-[node name="VerifyFeetTrace" type="Node"]
+[node name="VerifyFeetTrace" type="Node" unique_id=219230045]
 script = ExtResource("1_verify")

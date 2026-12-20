@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://ddvl321oewia6"]
 
-[ext_resource type="Script" path="res://tools/verify_split.gd" id="1_split"]
+[ext_resource type="Script" uid="uid://bh8f7y3pfidj2" path="res://tools/verify_split.gd" id="1_split"]
 
-[node name="VerifySplit" type="Node"]
+[node name="VerifySplit" type="Node" unique_id=1695917974]
 script = ExtResource("1_split")

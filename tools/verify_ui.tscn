@@ -1,4 +1,6 @@
-[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://tools/verify_ui.gd" id="1_ui"]
-[node name="VerifyUI" type="Node"]
+[gd_scene format=3 uid="uid://cg8kbg0c4n3rc"]
+
+[ext_resource type="Script" uid="uid://p5gkaluv6d0e" path="res://tools/verify_ui.gd" id="1_ui"]
+
+[node name="VerifyUI" type="Node" unique_id=564979705]
 script = ExtResource("1_ui")

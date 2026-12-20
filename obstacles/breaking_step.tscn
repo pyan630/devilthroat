@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://ccualubg8nmoo"]
 
-[ext_resource type="Script" path="res://obstacles/breaking_step.gd" id="1_break"]
+[ext_resource type="Script" uid="uid://bqdslu3f0qnmw" path="res://obstacles/breaking_step.gd" id="1_break"]
 
-[node name="BreakingStep" type="Node3D"]
+[node name="BreakingStep" type="Node3D" unique_id=750644523]
 script = ExtResource("1_break")

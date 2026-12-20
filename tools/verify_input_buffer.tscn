@@ -1,4 +1,6 @@
-[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://tools/verify_input_buffer.gd" id="1_input"]
-[node name="VerifyInputBuffer" type="Node"]
+[gd_scene format=3 uid="uid://1gw1irxe71fc"]
+
+[ext_resource type="Script" uid="uid://dkehlg3tfyh3g" path="res://tools/verify_input_buffer.gd" id="1_input"]
+
+[node name="VerifyInputBuffer" type="Node" unique_id=1105961025]
 script = ExtResource("1_input")

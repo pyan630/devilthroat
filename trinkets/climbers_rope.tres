@@ -1,6 +1,6 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="TrinketData" format=3 uid="uid://ymt5r53wypsf"]
 
-[ext_resource type="Script" path="res://trinkets/trinket_data.gd" id="1_trinket"]
+[ext_resource type="Script" uid="uid://eggrhx0i7ho3" path="res://trinkets/trinket_data.gd" id="1_trinket"]
 
 [resource]
 script = ExtResource("1_trinket")

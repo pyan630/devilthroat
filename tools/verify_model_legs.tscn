@@ -1,4 +1,6 @@
-[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://tools/verify_model_legs.gd" id="1_model"]
-[node name="VerifyModelLegs" type="Node"]
+[gd_scene format=3 uid="uid://coskgcxhr0oyp"]
+
+[ext_resource type="Script" uid="uid://rklb0ma8sp6p" path="res://tools/verify_model_legs.gd" id="1_model"]
+
+[node name="VerifyModelLegs" type="Node" unique_id=1754209113]
 script = ExtResource("1_model")

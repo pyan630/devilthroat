@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://ifei8bleyxs8"]
 
-[ext_resource type="Script" path="res://tools/verify_low_stamina_charge.gd" id="1_verify"]
+[ext_resource type="Script" uid="uid://bsiv5aaqt5mxb" path="res://tools/verify_low_stamina_charge.gd" id="1_verify"]
 
-[node name="VerifyLowStaminaCharge" type="Node"]
+[node name="VerifyLowStaminaCharge" type="Node" unique_id=1038694026]
 script = ExtResource("1_verify")

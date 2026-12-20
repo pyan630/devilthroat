@@ -1,12 +1,12 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="ItemData" format=3 uid="uid://cqp5yernkhgce"]
 
-[ext_resource type="Script" path="res://item_data.gd" id="1_item"]
+[ext_resource type="Script" uid="uid://8b6jrfg8suln" path="res://item_data.gd" id="1_item"]
 
 [resource]
 script = ExtResource("1_item")
 id = &"grip_wraps"
 display_name = "Grip Wraps"
 description = "Normal steps never slip on wet steps; big-step wet slip chance drops to 20%. Stamina regeneration is 10% slower."
+regen_percent = -0.1
 wet_normal_slip_immunity = true
 wet_big_slip_chance_override = 0.2
-regen_percent = -0.1

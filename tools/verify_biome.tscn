@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://y3hcs2whj817"]
 
-[ext_resource type="Script" path="res://tools/verify_biome.gd" id="1_verify"]
+[ext_resource type="Script" uid="uid://cledrlgdxryc7" path="res://tools/verify_biome.gd" id="1_verify"]
 
-[node name="VerifyBiome" type="Node"]
+[node name="VerifyBiome" type="Node" unique_id=419294493]
 script = ExtResource("1_verify")

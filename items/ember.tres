@@ -1,6 +1,6 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="ItemData" format=3 uid="uid://bn65g3ied31o5"]
 
-[ext_resource type="Script" path="res://item_data.gd" id="1_item"]
+[ext_resource type="Script" uid="uid://8b6jrfg8suln" path="res://item_data.gd" id="1_item"]
 
 [resource]
 script = ExtResource("1_item")

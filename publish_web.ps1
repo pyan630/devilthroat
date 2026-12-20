@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$GodotExe = $(if ($env:GODOT_EXE) { $env:GODOT_EXE } else { 'F:\Gadot\Godot_v4.7.2-stable_win64.exe' }),
+    [string]$GodotExe = $(if ($env:GODOT_EXE) { $env:GODOT_EXE } else { 'C:\GADOT\Godot_v4.8-stable_win64.exe' }),
     [string]$GodotPreset = 'Web',
     [string]$PagesBranch = 'gh-pages',
     [string]$Remote = 'origin',

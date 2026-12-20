@@ -1,4 +1,6 @@
-[gd_scene load_steps=2 format=3]
-[ext_resource type="Script" path="res://tools/verify_debug_menu.gd" id="1_d"]
-[node name="VerifyDebugMenu" type="Node"]
+[gd_scene format=3 uid="uid://3somabpsu54j"]
+
+[ext_resource type="Script" uid="uid://dx4sx4m648nyf" path="res://tools/verify_debug_menu.gd" id="1_d"]
+
+[node name="VerifyDebugMenu" type="Node" unique_id=78527208]
 script = ExtResource("1_d")

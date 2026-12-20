@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://duetrgqd3v2qf"]
 
-[ext_resource type="Script" path="res://obstacles/falling_rock.gd" id="1_rock"]
+[ext_resource type="Script" uid="uid://bnrbshn6oreua" path="res://obstacles/falling_rock.gd" id="1_rock"]
 
-[node name="FallingRock" type="Node3D"]
+[node name="FallingRock" type="Node3D" unique_id=598097370]
 script = ExtResource("1_rock")

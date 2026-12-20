@@ -1,13 +1,11 @@
-[gd_resource type="Resource" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="TrinketData" format=3 uid="uid://cx1aswec2dlr5"]
 
-[ext_resource type="Script" path="res://trinkets/trinket_data.gd" id="1_trinket"]
+[ext_resource type="Script" uid="uid://eggrhx0i7ho3" path="res://trinkets/trinket_data.gd" id="1_trinket"]
 
 [resource]
 script = ExtResource("1_trinket")
 id = &"old_compass"
 display_name = "Old Compass"
 description = "Its needle trembles toward danger long before you see it."
-effect_type = "warning_lead"
 state_values = [1.0, 0.6, 0.0, -0.5, -1.0]
-state_modes = ["", "", "", "", ""]
 state_effects = ["Warnings come 1 s earlier", "Warnings come 0.6 s earlier", "No effect anymore", "Leaking dark energy: warnings come 0.5 s later", "Cursed: warnings come 1 s later"]

@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://s4on3ryeuls6"]
 
-[ext_resource type="Script" path="res://tools/verify_start_screen.gd" id="1_verify"]
+[ext_resource type="Script" uid="uid://bg2027en3jyns" path="res://tools/verify_start_screen.gd" id="1_verify"]
 
-[node name="VerifyStartScreen" type="Node"]
+[node name="VerifyStartScreen" type="Node" unique_id=176689882]
 script = ExtResource("1_verify")

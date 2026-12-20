@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://d2p4ai1gstcvs"]
 
-[ext_resource type="Script" path="res://tools/verify_progress.gd" id="1"]
+[ext_resource type="Script" uid="uid://dbih34sl0fmbb" path="res://tools/verify_progress.gd" id="1"]
 
-[node name="VerifyProgress" type="Node"]
+[node name="VerifyProgress" type="Node" unique_id=1088346437]
 script = ExtResource("1")

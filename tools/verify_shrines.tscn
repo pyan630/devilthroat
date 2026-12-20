@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://80s6pceqpw6m"]
 
-[ext_resource type="Script" path="res://tools/verify_shrines.gd" id="1_shrines"]
+[ext_resource type="Script" uid="uid://cbwjv6hpkbkap" path="res://tools/verify_shrines.gd" id="1_shrines"]
 
-[node name="VerifyShrines" type="Node"]
+[node name="VerifyShrines" type="Node" unique_id=800696381]
 script = ExtResource("1_shrines")

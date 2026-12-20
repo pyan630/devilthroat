@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://dsp3lfh0okx6j"]
 
-[ext_resource type="Script" path="res://tools/verify_step_feel.gd" id="1"]
+[ext_resource type="Script" uid="uid://cwfxm0pw4h5og" path="res://tools/verify_step_feel.gd" id="1"]
 
-[node name="VerifyStepFeel" type="Node"]
+[node name="VerifyStepFeel" type="Node" unique_id=1241202185]
 script = ExtResource("1")

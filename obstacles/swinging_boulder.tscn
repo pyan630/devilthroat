@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bgphlsp56bdv2"]
 
-[ext_resource type="Script" path="res://obstacles/swinging_boulder.gd" id="1_boulder"]
+[ext_resource type="Script" uid="uid://dpk3kjg8i643c" path="res://obstacles/swinging_boulder.gd" id="1_boulder"]
 
-[node name="SwingingBoulder" type="Node3D"]
+[node name="SwingingBoulder" type="Node3D" unique_id=2060605213]
 script = ExtResource("1_boulder")

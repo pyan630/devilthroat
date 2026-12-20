@@ -33,13 +33,13 @@
 [ext_resource type="Script" uid="uid://c7tstmbpkjaaj" path="res://segment_manager.gd" id="31_segments"]
 [ext_resource type="Script" uid="uid://dlrrmpa8aci0b" path="res://hud_dimmer.gd" id="32_hud_dimmer"]
 [ext_resource type="PackedScene" uid="uid://bi5fka5dlofja" path="res://art/legs/legs.fbx" id="33_legs_model"]
-[ext_resource type="Script" uid="uid://brslmar3w4be0" path="res://model_legs.gd" id="34_model_legs"]
-[ext_resource type="Script" path="res://hit_feedback.gd" id="90_hit_feedback"]
-[ext_resource type="Script" path="res://step_number.gd" id="91_step_number"]
-[ext_resource type="Script" path="res://tutorial.gd" id="92_tutorial"]
-[ext_resource type="Script" path="res://progress.gd" id="93_progress"]
-[ext_resource type="Script" path="res://trinket_choice.gd" id="94_trinket_choice"]
-[ext_resource type="Script" path="res://caught_stairs.gd" id="95_caught_stairs"]
+[ext_resource type="Script" uid="uid://dg06cy0eol2xl" path="res://model_legs.gd" id="34_model_legs"]
+[ext_resource type="Script" uid="uid://cwqio2vwoxb6u" path="res://hit_feedback.gd" id="90_hit_feedback"]
+[ext_resource type="Script" uid="uid://bdtdpefjcc4p7" path="res://step_number.gd" id="91_step_number"]
+[ext_resource type="Script" uid="uid://ichstn63pv38" path="res://tutorial.gd" id="92_tutorial"]
+[ext_resource type="Script" uid="uid://b27f2ccclinf1" path="res://progress.gd" id="93_progress"]
+[ext_resource type="Script" uid="uid://ccdhqr1axmfwi" path="res://trinket_choice.gd" id="94_trinket_choice"]
+[ext_resource type="Script" uid="uid://4okp3qnto2q6" path="res://caught_stairs.gd" id="95_caught_stairs"]
 
 [sub_resource type="Environment" id="Environment_main"]
 background_mode = 1
@@ -80,6 +80,10 @@ shader_parameter/darkness = 0.0
 shader_parameter/desaturation = 0.0
 shader_parameter/pulse = 0.0
 shader_parameter/stumble_pulse = 0.0
+shader_parameter/corruption = 0.0
+shader_parameter/corruption_time = 0.0
+shader_parameter/vein_color = Color(0.38, 0.03, 0.2, 1)
+shader_parameter/vein_glow_color = Color(0.48, 0.1, 0.62, 1)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_debug_panel"]
 content_margin_left = 12.0
@@ -145,12 +149,12 @@ segments_path = NodePath("../SegmentManager")
 [node name="GameEvents" type="Node" parent="." unique_id=1057706354]
 script = ExtResource("23_game_events")
 
-[node name="HitFeedback" type="Node" parent="."]
+[node name="HitFeedback" type="Node" parent="." unique_id=318332036]
 script = ExtResource("90_hit_feedback")
 refs_path = NodePath("../GameRefs")
 stepping_path = NodePath("../Stepping")
 
-[node name="Tutorial" type="Node" parent="."]
+[node name="Tutorial" type="Node" parent="." unique_id=1981604391]
 script = ExtResource("92_tutorial")
 refs_path = NodePath("../GameRefs")
 section_path = NodePath("../SectionOne")
@@ -381,8 +385,8 @@ text = "Press any step button to restart"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="CaughtStairs" type="Control" parent="CaughtLayer/CaughtUI"]
-layout_mode = 0
+[node name="CaughtStairs" type="Control" parent="CaughtLayer/CaughtUI" unique_id=1087034218]
+anchors_preset = 0
 anchor_right = 0.36
 anchor_bottom = 1.0
 grow_vertical = 2
@@ -392,7 +396,7 @@ refs_path = NodePath("../../../GameRefs")
 stepping_path = NodePath("../../../Stepping")
 shrine_path = NodePath("../../../Shrine")
 
-[node name="Progress" type="Node" parent="."]
+[node name="Progress" type="Node" parent="." unique_id=1078818521]
 script = ExtResource("93_progress")
 
 [node name="TrinketManager" type="Node" parent="." unique_id=1470184712]
@@ -519,7 +523,7 @@ events_path = NodePath("../../GameEvents")
 stamina_path = NodePath("../../Stamina")
 darkness_path = NodePath("../../DarknessLayer")
 
-[node name="StepNumber" type="Label" parent="UI"]
+[node name="StepNumber" type="Label" parent="UI" unique_id=787677240]
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
@@ -528,7 +532,6 @@ offset_top = 14.0
 offset_right = -20.0
 offset_bottom = 60.0
 grow_horizontal = 0
-mouse_filter = 2
 theme_override_colors/font_color = Color(0.9, 0.89, 0.85, 1)
 theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
 theme_override_constants/outline_size = 5
@@ -690,7 +693,7 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("13_warning_curves")
 
-[node name="TrinketChoice" type="Control" parent="UI"]
+[node name="TrinketChoice" type="Control" parent="UI" unique_id=1883762128]
 visible = false
 layout_mode = 3
 anchors_preset = 15

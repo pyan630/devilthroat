@@ -1,6 +1,6 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://cr3md6dg7osac"]
 
-[ext_resource type="Script" path="res://tools/verify_visuals.gd" id="1"]
+[ext_resource type="Script" uid="uid://sbgsc6greump" path="res://tools/verify_visuals.gd" id="1"]
 
-[node name="VerifyVisuals" type="Node"]
+[node name="VerifyVisuals" type="Node" unique_id=1537994126]
 script = ExtResource("1")

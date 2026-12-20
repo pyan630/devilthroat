@@ -1,7 +1,7 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://dm3koineiivof"]
 
-[ext_resource type="Script" path="res://obstacles/gap.gd" id="1_gap"]
+[ext_resource type="Script" uid="uid://dnuhrdq0b1150" path="res://obstacles/gap.gd" id="1_gap"]
 
-[node name="Gap" type="Node3D"]
+[node name="Gap" type="Node3D" unique_id=355470540]
 script = ExtResource("1_gap")
 min_spawn_step = 145

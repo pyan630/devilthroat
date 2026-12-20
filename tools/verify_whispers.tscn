@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://b7o5gdd1jsqmi"]
 
-[ext_resource type="Script" path="res://tools/verify_whispers.gd" id="1_whispers"]
+[ext_resource type="Script" uid="uid://bqqdph3ayy00b" path="res://tools/verify_whispers.gd" id="1_whispers"]
 
-[node name="VerifyWhispers" type="Node"]
+[node name="VerifyWhispers" type="Node" unique_id=2047512566]
 script = ExtResource("1_whispers")
