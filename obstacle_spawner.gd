@@ -46,6 +46,10 @@ const DEFAULT_SCENES: Array[PackedScene] = [
 ## calibrated amount; quiet chance and 10-20 step quiet gaps stay unchanged.
 @export_range(0.5, 2.0, 0.01) var obstacle_density_multiplier := 1.25
 @export var shrine_clearance_steps := 5
+## The last steps before the summit stay free of obstacles, so the top can
+## always be reached. (A gap on the summit step itself could never be crossed:
+## a big stride cannot go past the last step.)
+@export var summit_clearance_steps := 10
 
 @export_group("Wet runs")
 @export var wet_run_min := 4
@@ -376,6 +380,7 @@ func _place_plan_step(step: int, parent: Node) -> void:
 func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 	var steps: Array[int] = []
 	var step := maxi(from_step, first_step)
+	to_step = mini(to_step, _summit_limit())
 	while step <= to_step:
 		if _near_landing(step):
 			step += 1
@@ -400,6 +405,10 @@ func _build_plan(from_step: int, to_step: int = last_step) -> Array[int]:
 			step += _rng.randi_range(mini(gap_min, gap_max), maxi(gap_min, gap_max))
 	return steps
 
+## Highest step any obstacle (or its danger range) may reach.
+func _summit_limit() -> int:
+	return mini(last_step, Stairs.STEP_COUNT) - summit_clearance_steps
+
 func _near_shrine(step: int) -> bool:
 	for shrine_step in _shrine_steps:
 		if absi(step - shrine_step) <= shrine_clearance_steps:
@@ -419,6 +428,8 @@ func _pick_scene(step: int, excluded_path := "") -> PackedScene:
 		if scene.resource_path == _last_scene_path:
 			continue
 		var reserved := Vector2i(step + int(info["low"]), step + int(info["high"]))
+		if reserved.y > _summit_limit():
+			continue
 		if _range_blocked(reserved):
 			continue
 		if scene.resource_path == GAP_PATH and _gap_clearance_blocked(step):
@@ -507,7 +518,7 @@ func _wet_fit_length(start_step: int) -> int:
 		else last_step
 	for offset in wet_run_max:
 		var step := start_step + offset
-		if step > limit_step or _near_landing(step) \
+		if step > limit_step or step > _summit_limit() or _near_landing(step) \
 				or _near_shrine(step) or _in_reserved(step) \
 				or _step_in_gap_clearance(step):
 			break
